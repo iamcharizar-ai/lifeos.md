@@ -4,7 +4,9 @@
 // thrown away after a week, which bounds anything a late-committing row could have slipped past.
 import type { LifeEvent } from './cloudSync'
 
-const DB = 'lifeos-ledger', STORE = 'rows', KEY = 'events', VERSION = 1
+// VERSION 2: copies kept before 30 Nov 2026 can have holes (a realtime row moved the cursor past rows never
+// read), so they are dropped and the ledger is read in full once.
+const DB = 'lifeos-ledger', STORE = 'rows', KEY = 'events', VERSION = 2
 export const FULL_READ_EVERY_MS = 7 * 86_400_000
 
 export interface Kept {

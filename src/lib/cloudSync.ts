@@ -4,7 +4,10 @@
 // whole layer is inert and the app stays pure-local.
 //
 // Boot sequence: fetch all events → fold into local state → re-apply the offline
-// outbox → flush outbox → subscribe realtime (own-device events are skipped).
+// outbox → flush outbox. After that, other devices' rows arrive by one road only:
+// the catch-up read of everything inserted since the cursor. A realtime message is
+// just the nudge to run it. (Folding the pushed row and moving the cursor to it
+// stepped over whatever had been inserted while the socket was down, for good.)
 // The rows read are kept on the device (rowCache.ts): later opens fold that copy at
 // once and fetch only the rows inserted since, instead of the whole ledger again.
 // First boot against an empty table seeds it from existing localStorage history.
@@ -93,9 +96,9 @@ const COLS = 'id, device, at, day, type, payload, inserted_at'
 // A row can take an earlier inserted_at than a neighbour yet commit later, so each catch-up re-reads this
 // much before the cursor; `seen` keeps the rows already applied from being applied twice.
 const OVERLAP_MS = 60_000
-// A read that never answers (a half-open connection after the phone slept) must not hold catch-up shut: every later
-// catch-up skips while one is running, so a hung one meant the night's sleep row never came in until a reload.
-const READ_MS = 15_000
+// A request that never answers (a half-open connection after the phone slept) must not hold sync shut: only one
+// catch-up and one send run at a time, so a hung one would keep every later row from coming in, or going out, until a reload.
+const REQUEST_MS = 15_000
 /** Window event that asks the sync for an immediate catch-up (sent by healthCheck.ts). */
 export const CATCH_UP_EVENT = 'lifeos:catch-up'
 
@@ -113,7 +116,7 @@ async function fetchEvents(
       .order(since ? 'inserted_at' : 'at', { ascending: true })
       .order('id', { ascending: true })
       .range(from, from + PAGE - 1)
-      .abortSignal(AbortSignal.timeout(READ_MS))
+      .abortSignal(AbortSignal.timeout(REQUEST_MS))
     if (error) return null
     out.push(...(data as LifeEvent[]))
     if (data.length < PAGE) break
@@ -125,6 +128,23 @@ async function fetchEvents(
 const FOLDED_IN_BULK = new Set<EventType>(['skill', 'plan', 'guitar', 'guitar_plan'])
 /** Event types applyEvent passes to the game link (gameLink.ts). */
 const GAME_TYPES = new Set<EventType>(['day_list', 'item_use', 'boss_card', 'boss_day', 'day_start', 'vitals', 'workout', 'workout_delete'])
+
+/** What a tick, reading or workout row is about. For each of these the last row in the ledger's order stands. */
+function slotOf(ev: LifeEvent): string | null {
+  switch (ev.type) {
+    case 'tick':
+    case 'untick':
+      return `tick|${ev.day}|${ev.payload.habitId}`
+    case 'metric':
+    case 'health':
+      return `${ev.type}|${ev.day}|${ev.payload.key}`
+    case 'workout':
+    case 'workout_clear':
+      return `workout|${ev.day}`
+    default:
+      return null
+  }
+}
 
 const DEVICE_KEY = 'lifeos.device.v1'
 const OUTBOX_KEY = 'lifeos.outbox.v1'
@@ -152,7 +172,7 @@ const newId = (): string | undefined => globalThis.crypto?.randomUUID?.()
  * arrived) carries the same id and is ignored instead of becoming a second row.
  */
 const insertOnce = (rows: LifeEvent | LifeEvent[]) =>
-  supabase!.from('events').upsert(rows, { onConflict: 'id', ignoreDuplicates: true })
+  supabase!.from('events').upsert(rows, { onConflict: 'id', ignoreDuplicates: true }).abortSignal(AbortSignal.timeout(REQUEST_MS))
 /** Events queued before ids existed get one now, and keep it across retries. */
 function outboxWithIds(): LifeEvent[] {
   const box = loadOutbox()
@@ -375,6 +395,8 @@ export function useCloudSync(snapshot: CloudSnapshot, setters: CloudSetters): Cl
   /** every row folded, and when the whole ledger was last read: the copy kept on this device */
   const rows = useRef<LifeEvent[]>([])
   const fullAt = useRef(0)
+  /** events made here since the catch-up under way began: newer than anything it read */
+  const emitted = useRef<LifeEvent[]>([])
 
   // One flush at a time: online + catchUp + boot often fire together, and each would otherwise
   // read the same outbox and insert the same rows. A call that arrives mid-flight asks for one
@@ -433,6 +455,7 @@ export function useCloudSync(snapshot: CloudSnapshot, setters: CloudSetters): Cl
       // insert would let a later event overtake an earlier one that is still in flight or failed: a
       // tick that failed, then an un-tick that got through first, would leave peers showing the habit
       // ticked until they reload.
+      emitted.current.push(ev)
       const box = loadOutbox()
       box.push(ev)
       saveOutbox(box)
@@ -486,7 +509,7 @@ export function useCloudSync(snapshot: CloudSnapshot, setters: CloudSetters): Cl
       for (const ev of loadOutbox()) applyEvent(ev, settersRef.current)
     }
 
-    const boot = async () => {
+    const load = async () => {
       // A copy from an earlier visit: fold it now, then fetch only what was inserted after it (catchUp).
       const kept = await loadRows()
       if (cancelled) return
@@ -498,21 +521,20 @@ export function useCloudSync(snapshot: CloudSnapshot, setters: CloudSetters): Cl
         for (const ev of kept.rows) if (ev.id && (ev.inserted_at ?? '') >= floor) seen.current.set(ev.id, ev.inserted_at ?? '')
         foldAll(kept.rows)
         booted.current = true
-        const caught = await catchUp()
+        await catchUp(true)
         await flush()
-        if (!cancelled && caught !== 'skipped') setStatus(caught === 'ok' ? 'live' : 'error')
         return
       }
       // The rows that decide which day it is come first, in one small read: the band's nights and any "Start my day" since
       // yesterday. The day turns over now, not after the whole ledger has come down.
       const since = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10)
-      const head = await sb.from('events').select(COLS).in('type', ['vitals', 'day_start']).gte('day', since)
+      const head = await sb.from('events').select(COLS).in('type', ['vitals', 'day_start']).gte('day', since).abortSignal(AbortSignal.timeout(REQUEST_MS))
       if (!cancelled && head.data) applyGameEvents(head.data as LifeEvent[])
       // Then everything, except the habit library: each `config` row is a full copy and only the newest stands (LWW), so it is
       // read on its own instead of every copy ever written.
       const [rest, cfg] = await Promise.all([
         fetchEvents(sb, undefined, ['config']),
-        sb.from('events').select(COLS).eq('type', 'config').order('at', { ascending: false }).limit(1),
+        sb.from('events').select(COLS).eq('type', 'config').order('at', { ascending: false }).limit(1).abortSignal(AbortSignal.timeout(REQUEST_MS)),
       ])
       const data = rest && !cfg.error ? [...rest, ...((cfg.data ?? []) as LifeEvent[])] : null
       if (cancelled) return
@@ -529,6 +551,7 @@ export function useCloudSync(snapshot: CloudSnapshot, setters: CloudSetters): Cl
           const { error } = await insertOnce(seeds.slice(i, i + 200))
           if (error) {
             saveOutbox([...loadOutbox(), ...seeds.slice(i)])
+            booted.current = true // what is left is in the outbox: seeding again would write it twice
             setStatus('error')
             return
           }
@@ -539,31 +562,73 @@ export function useCloudSync(snapshot: CloudSnapshot, setters: CloudSetters): Cl
       }
       await flush()
       booted.current = true
-      if (!cancelled) setStatus('live')
+      if (cancelled) return
+      setStatus('live')
+      void catchUp(true) // whatever was written while the whole ledger was coming down
     }
 
-    // Pull anything other devices wrote while this tab was asleep, offline or
-    // between realtime reconnects. Cheap: only rows newer than the cursor (less the overlap).
+    // One boot at a time; a first read that failed is tried again by the next catch-up.
+    let booting = false
+    const boot = async () => {
+      if (booting) return
+      booting = true
+      try {
+        await load()
+      } finally {
+        booting = false
+      }
+    }
+
+    /** Fold rows just read. Where a tick, reading or workout is concerned, everything known about it is folded again in
+     *  the ledger's order (this device's rows too), so a row that turns up late cannot overwrite a newer one. */
+    const foldFresh = (fresh: LifeEvent[]) => {
+      took(fresh)
+      const isNew = new Set(fresh)
+      const touched = new Set(fresh.map(slotOf))
+      const due = rows.current.filter((e) => {
+        const slot = slotOf(e)
+        // the other kinds take only new rows from elsewhere: this device folded its own as it made them
+        return slot ? touched.has(slot) : isNew.has(e) && e.device !== device.current
+      })
+      for (const ev of inOrder(due)) applyEvent(ev, settersRef.current)
+      // still waiting to be sent, or done here while the read was out: newer than anything read
+      for (const ev of loadOutbox()) applyEvent(ev, settersRef.current)
+      for (const ev of emitted.current) if (slotOf(ev)) applyEvent(ev, settersRef.current)
+    }
+
+    // Read what was written since the cursor: on a realtime nudge, on waking or reconnecting, and on a slow poll in case
+    // the socket drops silently. Cheap: only rows newer than the cursor (less the overlap).
     let catching = false
-    const catchUp = async (): Promise<'ok' | 'failed' | 'skipped'> => {
-      if (!booted.current || catching || document.visibilityState === 'hidden') return 'skipped'
+    let again = false
+    const catchUp = async (nudged = false): Promise<void> => {
+      // a nudge is followed even in a hidden tab; the poll waits until the tab is seen
+      if (cancelled || (!nudged && document.visibilityState === 'hidden')) return
+      if (!booted.current) return void boot()
+      if (catching) {
+        again = true // the read under way may have gone out before this row was written: go round once more
+        return
+      }
       catching = true
       try {
-        const since = cursor.current ? new Date(Date.parse(cursor.current) - OVERLAP_MS).toISOString() : undefined
-        const got = await fetchEvents(sb, since)
-        if (cancelled) return 'skipped'
-        if (!got) {
-          console.info('[sync] catch-up failed or timed out')
-          return 'failed'
-        }
-        const fresh = got.filter((e) => !e.id || !seen.current.has(e.id))
-        if (fresh.length) console.info(`[sync] catch-up brought ${fresh.length} row(s)`)
-        for (const ev of inOrder(fresh.filter((e) => e.device !== device.current)))
-          applyEvent(ev, settersRef.current)
-        for (const ev of loadOutbox()) applyEvent(ev, settersRef.current)
-        if (fresh.length) took(fresh)
+        do {
+          again = false
+          emitted.current = []
+          const since = cursor.current ? new Date(Date.parse(cursor.current) - OVERLAP_MS).toISOString() : undefined
+          const got = await fetchEvents(sb, since)
+          if (cancelled) return
+          if (!got) {
+            console.info('[sync] catch-up failed or timed out')
+            setStatus('error')
+            return
+          }
+          const fresh = got.filter((e) => !e.id || !seen.current.has(e.id))
+          if (fresh.length) {
+            console.info(`[sync] catch-up brought ${fresh.length} row(s)`)
+            foldFresh(fresh)
+          }
+          setStatus('live')
+        } while (again)
         void flush() // an outbox that could not go earlier gets another try every poll
-        return 'ok'
       } finally {
         catching = false
       }
@@ -577,11 +642,8 @@ export function useCloudSync(snapshot: CloudSnapshot, setters: CloudSetters): Cl
           'postgres_changes',
           { event: 'INSERT', schema: 'public', table: 'events' },
           (msg) => {
-            const ev = msg.new as LifeEvent
-            if (ev.id && seen.current.has(ev.id)) return
-            if (ev.device !== device.current) applyEvent(ev, settersRef.current)
-            // before boot has folded, the row is left unmarked: the boot read (or its catch-up) brings it again in order
-            if (booted.current) took([ev])
+            // only a nudge: the catch-up reads this row, along with any the socket missed before it
+            if ((msg.new as LifeEvent).device !== device.current) void catchUp(true)
           },
         )
         .subscribe((s) => {
