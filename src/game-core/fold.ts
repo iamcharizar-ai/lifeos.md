@@ -23,7 +23,7 @@ import {
   type Ball, type NatureStat, type Rarity, type Tag,
 } from './rules.ts'
 import { berryGain, labWorth, leaderHit, partyPower, pillarsOf, tierOf, type Fighter } from './v22.ts'
-import { LAB_MEGA_X, MOMENTUM_LADDER, STONE_STREAK, hatchFirstOn, momentumLadder, scenesOn, v23On } from './rules.ts'
+import { LAB_MEGA_X, MOMENTUM_LADDER, STONE_STREAK, hatchFirstOn, lastGiftOn, momentumLadder, scenesOn, v23On } from './rules.ts'
 import { FREE_PLACE, biomeOfForm, placeOfScene, sceneItem } from './places.ts'
 import { fillOwed as fillOwedStones, forgeRecipe, goodRun, nextStone, recipeOf, type RowStone } from './v23.ts'
 export type { RowStone } from './v23.ts'
@@ -905,6 +905,16 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     moments.push({ kind: 'partner', day, uid: partner.uid, form: partner.form, origin: partner.origin })
   }
 
+  /** Version 15: every MILESTONE_EVERY levels, a choice of two rewards, for each such level `m` has reached past `from`. */
+  const levelGifts = (m: Mon, from: number, day: string) => {
+    if (!v15On(day)) return
+    for (let lv = from + 1; lv <= levelOf(m.xp); lv++) {
+      if (lv % MILESTONE_EVERY !== 0) continue
+      const key = `level:${m.uid}:${lv}`
+      holdChoice(key, day, `${nameOf(m.form)} reached Lv ${lv}`, v22On(day) ? milestoneOptionsV22(key, lv) : milestoneOptions(key, lv, inv))
+    }
+  }
+
   const gain = (xp: number, day: string) => {
     const before = levelOf(partner.xp)
     const who = partner.uid
@@ -937,6 +947,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
         if (partner.held) { inv[partner.held] = (inv[partner.held] ?? 0) + 1; delete partner.held }
         graduates.push(partner)
         moments.push({ kind: 'master', day, uid: partner.uid, form: partner.form })
+        if (lastGiftOn(day) && partner.uid === who) levelGifts(partner, before, day) // paid before the next one takes its place
         nextPartner(day, over)
         continue
       }
@@ -951,6 +962,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
         earn(0, GEMS.graduate)
         moments.push({ kind: 'graduate', day, uid: partner.uid, form: partner.form })
         reopen(day)
+        if (lastGiftOn(day) && partner.uid === who) levelGifts(partner, before, day)
         nextPartner(day, over)
         continue
       }
@@ -958,12 +970,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     }
     if (partner.uid === who && levelOf(partner.xp) > before) {
       moments.push({ kind: 'level', day, uid: partner.uid, form: partner.form, level: levelOf(partner.xp) })
-      // version 15: every MILESTONE_EVERY levels, a choice of two rewards
-      if (v15On(day)) for (let lv = before + 1; lv <= levelOf(partner.xp); lv++) {
-        if (lv % MILESTONE_EVERY !== 0) continue
-        const key = `level:${partner.uid}:${lv}`
-        holdChoice(key, day, `${nameOf(partner.form)} reached Lv ${lv}`, v22On(day) ? milestoneOptionsV22(key, lv) : milestoneOptions(key, lv, inv))
-      }
+      levelGifts(partner, before, day)
     }
   }
 

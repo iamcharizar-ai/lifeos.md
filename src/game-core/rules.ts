@@ -38,6 +38,14 @@ export const scenesOn = (day: string): boolean => v22On(day) && day >= SCENES_ST
 export let HATCH_FIRST = '2026-11-27'
 export const setHatchFirst = (day: string): void => { HATCH_FIRST = day }
 export const hatchFirstOn = (day: string): boolean => v22On(day) && day >= HATCH_FIRST
+/**
+ * Last gift: from this day a partner that steps aside (fully trained, or at the last level of all) is first paid the level choices it crossed on the way there, its
+ * last level too (before, the next Pokemon took its place first and they were all skipped). It starts the day it deploys, 1 Dec 2026; every earlier day folds
+ * exactly as before. Only while version 22 is on. A `let` only so a test can set it.
+ */
+export let LAST_GIFT = '2026-12-01'
+export const setLastGift = (day: string): void => { LAST_GIFT = day }
+export const lastGiftOn = (day: string): boolean => v22On(day) && day >= LAST_GIFT
 /** The XP multiplier by the number of good days (two pillars) among the seven before today: every good day adds a little, the seventh is the leap. Tuned on the owner's real days: their pace averages x1.107, as today's steps do (x1.104). */
 export const MOMENTUM_LADDER = [1, 1.02, 1.05, 1.12, 1.21, 1.33, 1.5, 2] as const
 export const momentumLadder = (days: number): number => MOMENTUM_LADDER[Math.max(0, Math.min(MOMENTUM_LADDER.length - 1, Math.floor(days)))]
