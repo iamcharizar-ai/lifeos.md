@@ -282,7 +282,10 @@ body {
 .partner-zzz { position: absolute; top: 2px; right: 0; font-family: 'Lilita One', sans-serif; font-size: 12px; color: #aab6e6; }
 
 /* Moments: one line, said once, above the tab bar. The same night screen as the partner card */
-.moment-wrap { position: fixed; left: 0; right: 0; bottom: 96px; z-index: 60; display: flex; justify-content: center; padding: 0 16px; pointer-events: none; }
+/* One grid cell, not a flex row: when a card replaces another, the old one is still mounted for its exit animation,
+   and in a row the new card was pushed off to the side until the old one left, then slid to the middle. In one cell they overlap. */
+.moment-wrap { position: fixed; left: 0; right: 0; bottom: 96px; z-index: 60; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; padding: 0 16px; pointer-events: none; }
+.moment-wrap > * { grid-area: 1 / 1; }
 .moment {
   pointer-events: auto; display: flex; align-items: center; gap: 12px; max-width: 420px; width: 100%; padding: 10px 14px;
   color: #f4f6ff; background: radial-gradient(420px 160px at 30% -40%, #2c3a7d 0, transparent 70%), linear-gradient(#1a2152, #11163a);
