@@ -11,6 +11,9 @@ import { G, renderPose } from '../arbor-core/pixel/figure.js'
 import { POSES } from '../arbor-core/pixel/poses.js'
 import { poseOf } from '../arbor-core/pixel/skillPoses.js'
 import { SKILL_BY_ID } from '../arbor-core/skills.ts'
+import { startsAt } from '../lib/day'
+import { getGameLink } from '../lib/gameLink'
+const practiceUrl = (app:string, today:string) => app+'/?day='+today+'&start='+startsAt(getGameLink())
 import { ARBOR_URL, STRONG_URL } from '../lib/arborLink'
 import { WOODSHED_URL } from '../lib/guitarLink'
 import type { ShedState } from '../woodshed-core/model.ts'
@@ -90,8 +93,9 @@ const Lock = ({ open }: { open: boolean }) => (
  * still ticks by hand so you are never locked out.
  */
 export function StrongTile({
-  name, xp, ticked, next, workout, locked, onToggle,
+  today, name, xp, ticked, next, workout, locked, onToggle,
 }: {
+  today: string
   name: string
   xp: number
   ticked: boolean
@@ -116,14 +120,14 @@ export function StrongTile({
             <span className="block truncate text-[11px] font-bold opacity-75">{ticked ? 'Done' : `Next up: ${next}`}</span>
           </span>
         </button>
-        <a href={STRONG_URL} target="_blank" rel="noreferrer" className="shrink-0 border-2 border-black bg-white px-1.5 py-0.5 text-[10px] font-bold uppercase no-underline" title="Open Strong">Strong ↗</a>
+        <a href={practiceUrl(STRONG_URL,today)} target="_blank" rel="noreferrer" className="shrink-0 border-2 border-black bg-white px-1.5 py-0.5 text-[10px] font-bold uppercase no-underline" title="Open Strong">Strong ↗</a>
         <span className="num shrink-0 text-base font-bold">{ticked ? `+${xp}` : xp}</span>
       </div>
     )
   }
   return (
     <a
-      href={STRONG_URL}
+      href={practiceUrl(STRONG_URL,today)}
       target="_blank"
       rel="noreferrer"
       title={ticked ? 'Logged in Strong' : 'Locked: finish the workout in Strong and this ticks itself'}
@@ -141,19 +145,21 @@ export function StrongTile({
 }
 
 /** Header of the Arbor row: tap to fold the skill list in or out. */
-export function ArborHead({ name, xp, ticked, done, total, open, onToggle }: { name: string; xp: number; ticked: boolean; done: number; total: number; open: boolean; onToggle: () => void }) {
+export function ArborHead({ today, name, xp, ticked, done, total, open, onToggle }: { today: string; name: string; xp: number; ticked: boolean; done: number; total: number; open: boolean; onToggle: () => void }) {
   return (
-    <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-3 py-2 text-left">
+    <>
+    <a href={practiceUrl(ARBOR_URL,today)} target="_blank" rel="noreferrer" className="flex min-w-0 flex-1 items-center gap-3 py-2 text-left no-underline">
       <span className="arbor-sprout" aria-hidden="true" />
       <span className="min-w-0 flex-1">
         <span className="arbor-title block truncate">{name}</span>
         <span className="block truncate text-[11px] opacity-75">
-          {total === 0 ? 'Nothing planned today' : ticked ? 'All skills practised' : `${done}/${total} practised · ${open ? 'tap to fold' : 'tap to open'}`}
+          {total === 0 ? 'Nothing planned today' : ticked ? 'All skills practised' : `${done}/${total} · Practise in Arbor ↗`}
         </span>
       </span>
-      <span className="arbor-count num shrink-0">{done}/{total}</span>
-      <span className="num shrink-0 text-base font-bold">{ticked ? `+${xp}` : xp}</span>
-    </button>
+    </a>
+    {total > 0 && <button type="button" onClick={onToggle} aria-expanded={open} className="arbor-count num shrink-0 min-h-11 px-2">{open ? 'Close' : 'Quick log'}</button>}
+    <span className="num shrink-0 text-base font-bold">{ticked ? `+${xp}` : xp}</span>
+    </>
   )
 }
 
@@ -206,7 +212,7 @@ export function ArborSkills({ ctx, today }: { ctx: LinkedCtx; today: string }) {
           </div>
         )
       })}
-      <a href={ARBOR_URL} target="_blank" rel="noreferrer" className="arbor-link">open the tree ↗</a>
+      <a href={practiceUrl(ARBOR_URL,today)} target="_blank" rel="noreferrer" className="arbor-link">open practice ↗</a>
     </div>
   )
 }

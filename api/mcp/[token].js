@@ -527,6 +527,48 @@ const MOMENTUM_OLD_STEPS = [
 let V22_START = "2026-11-12";
 const v22On = (day) => day >= V22_START;
 /**
+* Version 23 (MEGA-OVERHAUL-PLAN.md): Momentum is a ladder, one small step for each good day of the last seven, and the streak puts Mega Stones on its days.
+* It starts the day it deployed, 25 Nov 2026 (the owner asked for it that day); every earlier day folds exactly as before.
+* A `let` only so a test can set it.
+*/
+let V23_START = "2026-11-25";
+const v23On = (day) => day >= V23_START;
+/**
+* Scenes (core/places.ts): from this day a wild Pokemon turns up only in a place you own. The Meadow is free; every other place is a scene bought in the Rare
+* shop (the old Beach, Cave and Starry night scenes are gone from it), and the Bag's scene is either "rotating" (Today follows the wild Pokemon's place) or one
+* you lock, which changes only the look. It starts the day it deployed, 25 Nov 2026; the wild Pokemon already in front of you that day is the one it was.
+* Only while version 22 is on, so the older fixtures (which pin V22_START far ahead) fold as they always did. A `let` only so a test can set it.
+*/
+let SCENES_START = "2026-11-25";
+const scenesOn = (day) => v22On(day) && day >= SCENES_START;
+/**
+* Hatch first: from this day an egg or fossil that the day's steps already finish hatches before the day's actions, so a Pokemon that hatched today can be
+* fed, put in the party or led the same day (before, those actions were taken before it existed and did nothing: Scyther, 27 Nov 2026). One that finishes
+* only because of something done today (an Old Charm bought) still hatches after the actions, as before. Starts the day it deployed; only while version 22
+* is on. A `let` only so a test can set it.
+*/
+let HATCH_FIRST = "2026-11-27";
+const hatchFirstOn = (day) => v22On(day) && day >= HATCH_FIRST;
+/**
+* Last gift: from this day a partner that steps aside (fully trained, or at the last level of all) is first paid the level choices it crossed on the way there, its
+* last level too (before, the next Pokemon took its place first and they were all skipped). It starts the day it deploys, 1 Dec 2026; every earlier day folds
+* exactly as before. Only while version 22 is on. A `let` only so a test can set it.
+*/
+let LAST_GIFT = "2026-12-01";
+const lastGiftOn = (day) => v22On(day) && day >= LAST_GIFT;
+/** The XP multiplier by the number of good days (two pillars) among the seven before today: every good day adds a little, the seventh is the leap. Tuned on the owner's real days: their pace averages x1.107, as today's steps do (x1.104). */
+const MOMENTUM_LADDER = [
+	1,
+	1.02,
+	1.05,
+	1.12,
+	1.21,
+	1.33,
+	1.5,
+	2
+];
+const momentumLadder = (days) => MOMENTUM_LADDER[Math.max(0, Math.min(MOMENTUM_LADDER.length - 1, Math.floor(days)))];
+/**
 * The wild Pokemon: every habit ticked takes one HP off, nothing multiplies it (3.3). Its HP is a fixed number of ticks by rarity, set from the owner's
 * real ledger (39 days, 14.8 ticks a day) so a catch takes as long as it did when the day hit for 100 x share^1.5 x ball: 0.267 ticks to a legacy HP.
 * (549 ticks against 2,059 HP over the days that were not perfect; then 10% off, because the simulator's catches a month at the real pace were 4.3 against 4.8.)
@@ -1655,7 +1697,7 @@ function domainFeats() {
 	}
 	return out;
 }
-const FEATS = [
+const FEATS$1 = [
 	{
 		id: "work7",
 		name: "A week running",
@@ -3194,7 +3236,7 @@ function forgeFair(inv, want) {
 	}
 	return pick.length === 3 ? pick : null;
 }
-FEATS.push(...[
+FEATS$1.push(...[
 	{
 		id: "bond5",
 		name: "Best of friends",
@@ -15046,189 +15088,140 @@ const SPECIES = {
 	}
 };
 //#endregion
-//#region src/game-core/legacy/bond.ts
-/** Trainer bond levels: hearts across every Pokemon owned. Each level unlocks the next perk in BOND_PERKS. */
-const TRAINER_LEVELS = [
-	10,
-	40,
-	100,
-	200,
-	350
-];
-const trainerLevel = (hearts) => TRAINER_LEVELS.filter((n) => hearts >= n).length;
-/** A party member's signature works at this share of its strength. */
-const SIG_PARTY = .5;
-/** What a point of strength does, family by family (see SIG_FAMILY). */
-const SIG_POWER = .04;
-const SIG_FLOW = .05;
-/** Hearts a Dream night gives: one each to this many of the party, partner first. */
-const dreamHearts = (s) => Math.ceil(s / 2);
-/** Which family each kind of work gives. */
-const SIG_FAMILY = {
-	fitness: "power",
-	code: "insight",
-	guitar: "charm",
-	arbor: "forage",
-	sleep: "dream",
-	routine: "flow"
+//#region src/game-core/places.ts
+const TYPE_BIOME = {
+	Normal: "meadow",
+	Grass: "meadow",
+	Bug: "meadow",
+	Water: "shore",
+	Poison: "marsh",
+	Rock: "canyon",
+	Ground: "canyon",
+	Fighting: "canyon",
+	Fire: "volcano",
+	Ice: "snow",
+	Flying: "cliff",
+	Dragon: "pass",
+	Electric: "plain",
+	Ghost: "ruins",
+	Dark: "ruins",
+	Psychic: "ruins",
+	Fairy: "flowers",
+	Steel: "steel"
 };
-/** Each type's signature: its name (an ability of that type) and its picture (that type's own held item). */
-const SIGNATURES = {
-	Fighting: {
-		name: "Guts",
-		icon: "black-belt"
-	},
-	Rock: {
-		name: "Sturdy",
-		icon: "hard-stone"
-	},
-	Ground: {
-		name: "Sand Force",
-		icon: "soft-sand"
-	},
-	Steel: {
-		name: "Heavy Metal",
-		icon: "metal-coat"
-	},
-	Fire: {
-		name: "Blaze",
-		icon: "charcoal"
-	},
-	Dragon: {
-		name: "Rough Skin",
-		icon: "dragon-fang"
-	},
-	Psychic: {
-		name: "Forewarn",
-		icon: "twistedspoon"
-	},
-	Electric: {
-		name: "Static",
-		icon: "magnet"
-	},
-	Ghost: {
-		name: "Frisk",
-		icon: "spell-tag"
-	},
-	Fairy: {
-		name: "Cute Charm",
-		icon: "pink-scarf"
-	},
-	Normal: {
-		name: "Serene Grace",
-		icon: "silk-scarf"
-	},
-	Flying: {
-		name: "Keen Eye",
-		icon: "sharp-beak"
-	},
-	Grass: {
-		name: "Harvest",
-		icon: "miracle-seed"
-	},
-	Dark: {
-		name: "Bad Dreams",
-		icon: "blackglasses"
-	},
-	Water: {
-		name: "Swift Swim",
-		icon: "mystic-water"
-	},
-	Ice: {
-		name: "Snow Cloak",
-		icon: "nevermeltice"
-	},
-	Bug: {
-		name: "Swarm",
-		icon: "silverpowder"
-	},
-	Poison: {
-		name: "Stench",
-		icon: "poison-barb"
-	}
-};
-/** A Pokemon's signature, from the first type of the form it is now. */
-function signatureOf(form) {
-	const type = SPECIES[form]?.t ?? "Normal";
-	const tag = TYPE_DOMAIN[type] ?? "routine";
-	const s = SIGNATURES[type] ?? SIGNATURES.Normal;
-	return {
-		type,
-		name: s.name,
-		icon: s.icon,
-		tag,
-		family: SIG_FAMILY[tag]
-	};
+/** Where a wild Pokemon of these types is met: its first type's place, unless that type is Normal and it has a second (a Pidgey is met on a cliff). */
+function biomeOf(t, t2) {
+	const a = TYPE_BIOME[t] ?? "meadow";
+	return a === "meadow" && t === "Normal" && t2 && TYPE_BIOME[t2] ? TYPE_BIOME[t2] : a;
 }
-/** A signature's strength from a bond level: in full as partner, SIG_PARTY of it in the party. */
-const sigStrength = (bond, partner) => partner ? bond : bond * SIG_PARTY;
-/**
-* Was this kind of work done on the day? A pillar of it done; for sleep, a
-* measured night that filled the pillar; for routine, at least half the
-* routine habits. It decides a party member's heart and a berry's double.
-*/
-function didWork(tag, habits) {
-	if (tag === "routine") {
-		const r = habits.filter((h) => h.tag === "routine");
-		return r.length > 0 && r.filter((h) => h.done).length * 2 >= r.length;
-	}
-	return habits.some((h) => h.pillar && h.tag === tag && (h.done || h.frac >= 1));
+const CAVE_SET = /* @__PURE__ */ new Set([
+	"zubat",
+	"geodude",
+	"onix",
+	"diglett",
+	"nosepass",
+	"aron",
+	"roggenrola",
+	"woobat",
+	"drilbur",
+	"sableye",
+	"larvitar",
+	"carbink",
+	"mawile",
+	"rolycoly",
+	"nacli"
+]);
+/** The place a Pokemon is met in (the cave-dwellers in the Cave, the rest by type). An unknown form is met in the Meadow. */
+function biomeOfForm(form) {
+	const r = SPECIES[form];
+	if (!r) return "meadow";
+	return CAVE_SET.has(r.b ?? form) ? "cave" : biomeOf(r.t, r.t2);
 }
-/** What a rank adds, perk by perk. Endure comes back a day sooner a rank, down to STAR_ENDURE_MIN days. */
-const STAR_PICKUP = .05;
-const STAR_FOCUS = .03;
-const STAR_FRIENDS = .03;
-const STAR_SHARE = .03;
-const PERK_NAME = {
-	pickup: "Pickup",
-	endure: "Endure",
-	focus: "Focus",
-	friends: "Best friends",
-	share: "Exp. Share"
-};
-/** How many stars these hearts have earned. */
-const starsFor = (hearts) => Math.max(0, Math.floor((hearts - TRAINER_LEVELS[TRAINER_LEVELS.length - 1]) / 150));
-/** The hearts the next star takes. */
-const nextStarAt = (hearts) => TRAINER_LEVELS[TRAINER_LEVELS.length - 1] + (starsFor(hearts) + 1) * 150;
-const ROMAN = [
-	"",
-	"I",
-	"II",
-	"III",
-	"IV",
-	"V",
-	"VI"
-];
-/** "Focus III": a perk at a rank. Rank 0 is the perk as it unlocked. */
-const rankName = (perk, rank) => `${PERK_NAME[perk]}${rank > 0 ? ` ${ROMAN[rank + 1] ?? rank + 1}` : ""}`;
-/** The two perks star `n` offers, from those not yet at STAR_MAX, seeded so every device offers the same. With every perk full, gems. */
-function starOptions(n, ranks) {
-	const open = BOND_PERKS.filter((p) => ranks[p] < 5);
-	const r = rng(`trainer-star:${n}`);
-	const pick = [...open].sort(() => r() - .5).slice(0, 2);
-	const opt = (p) => p ? {
-		name: rankName(p, ranks[p] + 1),
-		coins: 0,
+/** The Meadow is the place everyone starts in: it is never bought and never taken away. */
+const FREE_PLACE = "meadow";
+/** Every place, in the order the Shop shows the ones for sale: the larger the crowd it lets in, the dearer. */
+const PLACE_INFO = {
+	meadow: {
+		name: "Meadow",
 		gems: 0,
-		items: [],
-		perk: p
-	} : {
-		name: "25 gems",
-		coins: 0,
-		gems: 25,
-		items: []
-	};
-	return [opt(pick[0]), opt(pick[1])];
+		kin: "Normal, Grass and Bug"
+	},
+	shore: {
+		name: "Beach",
+		gems: 80,
+		kin: "Water"
+	},
+	canyon: {
+		name: "Canyon",
+		gems: 80,
+		kin: "Rock, Ground and Fighting"
+	},
+	ruins: {
+		name: "Ruins",
+		gems: 80,
+		kin: "Ghost, Dark and Psychic"
+	},
+	plain: {
+		name: "Power Plains",
+		gems: 60,
+		kin: "Electric"
+	},
+	volcano: {
+		name: "Volcano",
+		gems: 60,
+		kin: "Fire"
+	},
+	cave: {
+		name: "Cave",
+		gems: 60,
+		kin: "the cave-dwellers"
+	},
+	steel: {
+		name: "Ironworks",
+		gems: 40,
+		kin: "Steel"
+	},
+	pass: {
+		name: "Mountain Pass",
+		gems: 40,
+		kin: "Dragon"
+	},
+	cliff: {
+		name: "Sky Cliffs",
+		gems: 40,
+		kin: "Flying"
+	},
+	snow: {
+		name: "Snowfield",
+		gems: 40,
+		kin: "Ice"
+	},
+	marsh: {
+		name: "Marsh",
+		gems: 40,
+		kin: "Poison"
+	},
+	flowers: {
+		name: "Flower Garden",
+		gems: 40,
+		kin: "Fairy"
+	}
+};
+/** The places that are bought, cheapest crowd last, as the Shop lists them. */
+const BUYABLE_PLACES = Object.keys(PLACE_INFO).filter((b) => b !== FREE_PLACE);
+/** A scene is an item in the Bag: `scene-<place>`. The Meadow's is never in `inv` (it is always yours) but it can be chosen all the same. */
+const SCENE_PREFIX = "scene-";
+const sceneItem = (b) => SCENE_PREFIX + b;
+/** The place a scene item is, or null for anything else (the older `theme-*` scenes are not places). */
+const placeOfScene = (item) => {
+	if (!item.startsWith("scene-")) return null;
+	const b = item.slice(6);
+	return b in PLACE_INFO ? b : null;
+};
+/** The first-stage Pokemon that can turn up in a place (Legendaries are met wherever they come, so none belongs to a place), by Pokedex number. */
+function placeFolk(b) {
+	return Object.entries(SPECIES).filter(([id, r]) => r.s === 1 && !r.f && r.r && r.r !== "L" && biomeOfForm(id) === b).sort((a, c) => a[1].d - c[1].d).map(([id]) => id);
 }
-/** Pickup at 10 hearts, the neglect bounty at 40, Endure at 100, Best friends at 200, Sharing at 350 (spare hearts go to the party). Focus and Exp. Share are gone. */
-const PERKS_V21 = [
-	"pickup",
-	"bounty",
-	"endure",
-	"friends",
-	"sharing"
-];
-const hasPerkV21 = (level, perk) => level >= PERKS_V21.indexOf(perk) + 1;
 //#endregion
 //#region src/game-core/legacy/frontier.ts
 const FACILITIES = [
@@ -15503,6 +15496,27 @@ const RARE_V22 = [
 		gems
 	}))
 ];
+/**
+* The scenes (core/places.ts), each a place of the Today scene and an item in the Bag. Buying one lets its Pokemon turn up as the wild Pokemon; it never
+* decides the look by itself (the Bag's rotating scene follows the wild Pokemon; a scene you lock is only a look). The Meadow's is free and always yours.
+*/
+const names = (b) => {
+	const folk = placeFolk(b).filter((id) => (SPECIES[id].g ?? 9) === 1).slice(0, 3).map((id) => SPECIES[id].n);
+	return folk.length ? `${folk.join(", ")} and more` : "new ones";
+};
+for (const b of [FREE_PLACE, ...BUYABLE_PLACES]) {
+	const info = PLACE_INFO[b];
+	ITEMS$1[sceneItem(b)] = {
+		name: info.name,
+		kind: "theme",
+		text: b === "meadow" ? `The place you start in: ${info.kin} Pokemon are met here. It is always yours. Lock it to keep Today looking like this.` : `A place for Today where ${info.kin} Pokemon are met: ${names(b)} can now turn up as the wild Pokemon. Bought once; it joins your scenes in the Bag.`
+	};
+}
+/** The Rare shop from SCENES_START: the same, with the old three scenes replaced by one for every place. */
+const RARE_V24 = [...RARE_V22.filter((o) => !o.item.startsWith("theme-")), ...BUYABLE_PLACES.map((b) => ({
+	item: sceneItem(b),
+	gems: PLACE_INFO[b].gems
+}))];
 /** The Forge's fee for a Mega Stone, on top of three shards of three colours. */
 const FORGE_COINS = 1500;
 /** A fossil is revived by walking, in the Nursery like an egg. */
@@ -15512,12 +15526,13 @@ const ONCE = /* @__PURE__ */ new Set([
 	...ONCE$1,
 	"amulet-coin",
 	"old-charm",
-	NURSERY_PLACE
+	NURSERY_PLACE,
+	...BUYABLE_PLACES.map(sceneItem)
 ]);
 function offerFor(shop, item, day, deals) {
 	if (!v22On(day)) return offerFor$1(shop, item, day, deals);
 	for (const s of shop ? [shop] : ["mart", "rare"]) {
-		const offer = (s === "mart" ? MART_V22 : s === "rare" ? RARE_V22 : []).find((o) => o.item === item);
+		const offer = (s === "mart" ? MART_V22 : s === "rare" ? scenesOn(day) ? RARE_V24 : RARE_V22 : []).find((o) => o.item === item);
 		if (offer) return {
 			shop: s,
 			offer
@@ -15532,7 +15547,7 @@ const NURSERY_IDS = [...EGG_IDS, ...Object.keys(FOSSILS)];
 const itemName = (id) => id === "coin" ? "Coins" : id === "nursery-place" ? "Second Nursery place" : itemName$1(id);
 /** Does this item stay in the game from version 22? (Everything else is paid back: convertV22.) */
 function keptV22(id) {
-	return BALLS_V22.includes(id) || id in FRIEND_BERRY || id in HELD_V22 || SHARDS.includes(id) || id === "comet-shard" || id === "key-stone" || isEgg(id) || id in FOSSILS || STONES_V22.includes(id) || id === "rare-candy" || id === "full-incense" || id in LEGEND_KEYS || id.startsWith("theme-") || id === "nursery-place";
+	return BALLS_V22.includes(id) || id in FRIEND_BERRY || id in HELD_V22 || SHARDS.includes(id) || id === "comet-shard" || id === "key-stone" || isEgg(id) || id in FOSSILS || STONES_V22.includes(id) || id === "rare-candy" || id === "full-incense" || id in LEGEND_KEYS || id.startsWith("theme-") || id.startsWith("scene-") || id === "nursery-place";
 }
 const SHELF_PRICES = [
 	...MART_POOL,
@@ -15805,8 +15820,57 @@ function trainerOptions(n) {
 	const a = Math.floor(r() * pool.length), b = (a + 1 + Math.floor(r() * (pool.length - 1))) % pool.length;
 	return [pool[a], pool[b]];
 }
-/** From version 22 the feats are milestones: every run (7, 30, 100 in a row) goes, because the Battle Frontier is the one streak system. The week running that pays the Key Stone stays. */
-const featLive = (f, day) => !v22On(day) || f.group !== "run" || f.id === "work7";
+/**
+* Version 23: the road past the Battle Tower. The Tower (a Frontier facility) already pays a Silver Symbol at 14 good days running and a Gold Symbol at 35,
+* one rest day forgiven. These three go on from there, on the same count (`run:work`, the days with two pillars), so the top of a streak always has something to reach.
+* They pay coins (the Forge's fee is 1,500), gems and a keepsake, and never a shard (shards come from tracks, 4.1).
+*/
+const STREAK_FEATS = [
+	{
+		id: "streak60",
+		name: "Two months of good days",
+		text: "Two pillars a day for sixty days running (one rest day is forgiven)",
+		group: "run",
+		key: "run:work",
+		n: 60,
+		reward: {
+			coins: 2e3,
+			gems: 60,
+			items: { "rare-candy": 2 }
+		}
+	},
+	{
+		id: "streak100",
+		name: "A hundred good days",
+		text: "Two pillars a day for a hundred days running (one rest day is forgiven)",
+		group: "run",
+		key: "run:work",
+		n: 100,
+		reward: {
+			coins: 4e3,
+			gems: 120,
+			items: { "master-ball": 1 }
+		}
+	},
+	{
+		id: "streak200",
+		name: "Unstoppable",
+		text: "Two pillars a day for two hundred days running (one rest day is forgiven)",
+		group: "run",
+		key: "run:work",
+		n: 200,
+		reward: {
+			coins: 8e3,
+			gems: 250,
+			items: { "rare-candy": 5 }
+		}
+	}
+];
+const STREAK_IDS = new Set(STREAK_FEATS.map((f) => f.id));
+/** Every feat there is: the old ones, then the streak road. Whether one is live is `featLive`. */
+const FEATS = [...FEATS$1, ...STREAK_FEATS];
+/** From version 22 the feats are milestones: every run (7, 30, 100 in a row) goes, because the Battle Frontier is the one streak system. The week running that pays the Key Stone stays. From version 23 the streak road beyond the Tower is back. */
+const featLive = (f, day) => STREAK_IDS.has(f.id) ? v23On(day) : !v22On(day) || f.group !== "run" || f.id === "work7";
 /** What a feat pays from version 22: shards come from tracks and nowhere else, so a feat pays gems and its other things. */
 function featReward(f, day) {
 	if (!v22On(day) || !f.reward.items) return f.reward;
@@ -15833,6 +15897,371 @@ function featReward(f, day) {
 })();
 /** The Champion's key on a lap (the same on every device): the Champions come round in REMATCH_KEYS order, ten to a lap. */
 const championKey = (lap, league) => REMATCH_KEYS[(lap * LEAGUES.length + league) % REMATCH_KEYS.length];
+//#endregion
+//#region src/game-core/special.ts
+const routes = {
+	"rainbow-wing": {
+		facility: "tower",
+		rank: "silver"
+	},
+	"lock-capsule": {
+		facility: "factory",
+		rank: "silver"
+	},
+	"magma-stone": {
+		facility: "arena",
+		rank: "silver"
+	},
+	"eon-ticket": {
+		facility: "palace",
+		rank: "silver"
+	},
+	"liberty-pass": {
+		facility: "dome",
+		rank: "silver"
+	},
+	"tidal-bell": {
+		facility: "pike",
+		rank: "silver"
+	},
+	"clear-bell": {
+		facility: "pyramid",
+		rank: "silver"
+	},
+	auroraticket: {
+		facility: "pike",
+		rank: "gold"
+	},
+	"red-chain": {
+		facility: "pyramid",
+		rank: "gold"
+	}
+};
+function prizes(run) {
+	const keys = Object.entries(routes).filter(([, route]) => route.facility === run.id && run[route.rank]).map(([key]) => key);
+	const facility = FACILITIES.find((f) => f.id === run.id);
+	if (facility && run.gold) keys.push(facility.goldKey);
+	return keys;
+}
+function summonForm(key, n, target) {
+	if (!Object.hasOwn(LEGEND_KEYS, key)) return null;
+	return target ? LEGEND_KEYS[key].forms.includes(target) ? target : null : legendFor(key, n);
+}
+const MAX = {
+	Normal: "Strike",
+	Fire: "Flare",
+	Water: "Geyser",
+	Grass: "Overgrowth",
+	Electric: "Lightning",
+	Fighting: "Knuckle",
+	Flying: "Airstream",
+	Dragon: "Wyrmwind",
+	Steel: "Steelspike",
+	Poison: "Ooze",
+	Ground: "Quake",
+	Ice: "Hailstorm",
+	Dark: "Darkness",
+	Psychic: "Mindstorm",
+	Rock: "Rockfall",
+	Ghost: "Phantasm",
+	Bug: "Flutterby",
+	Fairy: "Starfall"
+};
+const SIGNATURE = {
+	venusaur: "Vine Lash",
+	charizard: "Wildfire",
+	blastoise: "Cannonade",
+	butterfree: "Befuddle",
+	pikachu: "Volt Crash",
+	meowth: "Gold Rush",
+	machamp: "Chi Strike",
+	gengar: "Terror",
+	kingler: "Foam Burst",
+	lapras: "Resonance",
+	eevee: "Cuddle",
+	snorlax: "Replenish",
+	garbodor: "Malodor",
+	melmetal: "Meltdown",
+	rillaboom: "Drum Solo",
+	cinderace: "Fireball",
+	inteleon: "Hydrosnipe",
+	corviknight: "Wind Rage",
+	orbeetle: "Gravitas",
+	drednaw: "Stonesurge",
+	coalossal: "Volcalith",
+	flapple: "Tartness",
+	appletun: "Sweetness",
+	sandaconda: "Sandblast",
+	toxtricity: "Stun Shock",
+	centiskorch: "Centiferno",
+	hatterene: "Smite",
+	grimmsnarl: "Snooze",
+	alcremie: "Finale",
+	copperajah: "Steelsurge",
+	duraludon: "Depletion",
+	urshifu: "One Blow"
+};
+function maxChoices(form) {
+	const species = SPECIES[form];
+	const g = species?.gm && SIGNATURE[form];
+	const harvest = [
+		"snorlax",
+		"appletun",
+		"alcremie",
+		"eevee",
+		"lapras"
+	].includes(form);
+	const extra = form === "meowth" ? 120 : g ? 60 : 0;
+	return [{
+		name: g ? "G-Max " + g : "Max " + (MAX[species.t] ?? "Strike"),
+		coins: harvest ? 90 : 90 + extra,
+		item: harvest ? BERRY_OF.guitar : "great-ball",
+		count: harvest ? 6 : 3
+	}, {
+		name: "Max Guard",
+		coins: 0,
+		item: BERRY_OF.routine,
+		count: g ? 10 : 8
+	}];
+}
+//#endregion
+//#region src/game-core/techniques.ts
+const MOVES = [
+	"pursuit",
+	"focus",
+	"rush"
+];
+function weeklyMoves(days, day) {
+	const monday = mondayOf(day);
+	const shard = SHARDS[Math.floor(Date.parse(monday) / 6048e5) % SHARDS.length];
+	const moves = /* @__PURE__ */ new Set();
+	for (const d of days.slice(-7)) if (d.day >= monday && d.day <= day && d.technique?.charge) moves.add(d.technique.move);
+	return {
+		monday,
+		shard,
+		moves
+	};
+}
+function chargeOf(f) {
+	const active = /* @__PURE__ */ new Set();
+	for (const h of f.habits) {
+		if (!h.pillar || ![
+			"code",
+			"fitness",
+			"arbor",
+			"guitar"
+		].includes(h.tag)) continue;
+		if (h.done || h.frac >= 1 || h.frac > 0 && (h.tag === "arbor" || h.tag === "guitar")) active.add(h.tag);
+	}
+	if (f.marks?.workouts) active.add("fitness");
+	if (f.marks?.clean || f.marks?.owned) active.add("guitar");
+	return active.size;
+}
+function technique(day, charge, move, previous) {
+	const last = previous?.technique;
+	const chain = last && last.charge > 0 && previous?.day === addDays(day, -1) && move !== last.move ? Math.min(3, last.chain + 1) : 1;
+	const unit = {
+		pursuit: 6,
+		focus: 25,
+		rush: 60
+	}[move];
+	return {
+		move,
+		charge,
+		chain,
+		amount: Math.round(unit * charge * (1 + (chain - 1) * .25))
+	};
+}
+function chosen(f, previous) {
+	if (!v22On(f.day)) return;
+	const move = f.uses?.find((u) => u.what === "technique" && MOVES.some((m) => m === u.to))?.to;
+	if (!move) return;
+	return technique(f.day, chargeOf(f), move, previous);
+}
+//#endregion
+//#region src/game-core/legacy/bond.ts
+/** Trainer bond levels: hearts across every Pokemon owned. Each level unlocks the next perk in BOND_PERKS. */
+const TRAINER_LEVELS = [
+	10,
+	40,
+	100,
+	200,
+	350
+];
+const trainerLevel = (hearts) => TRAINER_LEVELS.filter((n) => hearts >= n).length;
+/** A party member's signature works at this share of its strength. */
+const SIG_PARTY = .5;
+/** What a point of strength does, family by family (see SIG_FAMILY). */
+const SIG_POWER = .04;
+const SIG_FLOW = .05;
+/** Hearts a Dream night gives: one each to this many of the party, partner first. */
+const dreamHearts = (s) => Math.ceil(s / 2);
+/** Which family each kind of work gives. */
+const SIG_FAMILY = {
+	fitness: "power",
+	code: "insight",
+	guitar: "charm",
+	arbor: "forage",
+	sleep: "dream",
+	routine: "flow"
+};
+/** Each type's signature: its name (an ability of that type) and its picture (that type's own held item). */
+const SIGNATURES = {
+	Fighting: {
+		name: "Guts",
+		icon: "black-belt"
+	},
+	Rock: {
+		name: "Sturdy",
+		icon: "hard-stone"
+	},
+	Ground: {
+		name: "Sand Force",
+		icon: "soft-sand"
+	},
+	Steel: {
+		name: "Heavy Metal",
+		icon: "metal-coat"
+	},
+	Fire: {
+		name: "Blaze",
+		icon: "charcoal"
+	},
+	Dragon: {
+		name: "Rough Skin",
+		icon: "dragon-fang"
+	},
+	Psychic: {
+		name: "Forewarn",
+		icon: "twistedspoon"
+	},
+	Electric: {
+		name: "Static",
+		icon: "magnet"
+	},
+	Ghost: {
+		name: "Frisk",
+		icon: "spell-tag"
+	},
+	Fairy: {
+		name: "Cute Charm",
+		icon: "pink-scarf"
+	},
+	Normal: {
+		name: "Serene Grace",
+		icon: "silk-scarf"
+	},
+	Flying: {
+		name: "Keen Eye",
+		icon: "sharp-beak"
+	},
+	Grass: {
+		name: "Harvest",
+		icon: "miracle-seed"
+	},
+	Dark: {
+		name: "Bad Dreams",
+		icon: "blackglasses"
+	},
+	Water: {
+		name: "Swift Swim",
+		icon: "mystic-water"
+	},
+	Ice: {
+		name: "Snow Cloak",
+		icon: "nevermeltice"
+	},
+	Bug: {
+		name: "Swarm",
+		icon: "silverpowder"
+	},
+	Poison: {
+		name: "Stench",
+		icon: "poison-barb"
+	}
+};
+/** A Pokemon's signature, from the first type of the form it is now. */
+function signatureOf(form) {
+	const type = SPECIES[form]?.t ?? "Normal";
+	const tag = TYPE_DOMAIN[type] ?? "routine";
+	const s = SIGNATURES[type] ?? SIGNATURES.Normal;
+	return {
+		type,
+		name: s.name,
+		icon: s.icon,
+		tag,
+		family: SIG_FAMILY[tag]
+	};
+}
+/** A signature's strength from a bond level: in full as partner, SIG_PARTY of it in the party. */
+const sigStrength = (bond, partner) => partner ? bond : bond * SIG_PARTY;
+/**
+* Was this kind of work done on the day? A pillar of it done; for sleep, a
+* measured night that filled the pillar; for routine, at least half the
+* routine habits. It decides a party member's heart and a berry's double.
+*/
+function didWork(tag, habits) {
+	if (tag === "routine") {
+		const r = habits.filter((h) => h.tag === "routine");
+		return r.length > 0 && r.filter((h) => h.done).length * 2 >= r.length;
+	}
+	return habits.some((h) => h.pillar && h.tag === tag && (h.done || h.frac >= 1));
+}
+/** What a rank adds, perk by perk. Endure comes back a day sooner a rank, down to STAR_ENDURE_MIN days. */
+const STAR_PICKUP = .05;
+const STAR_FOCUS = .03;
+const STAR_FRIENDS = .03;
+const STAR_SHARE = .03;
+const PERK_NAME = {
+	pickup: "Pickup",
+	endure: "Endure",
+	focus: "Focus",
+	friends: "Best friends",
+	share: "Exp. Share"
+};
+/** How many stars these hearts have earned. */
+const starsFor = (hearts) => Math.max(0, Math.floor((hearts - TRAINER_LEVELS[TRAINER_LEVELS.length - 1]) / 150));
+/** The hearts the next star takes. */
+const nextStarAt = (hearts) => TRAINER_LEVELS[TRAINER_LEVELS.length - 1] + (starsFor(hearts) + 1) * 150;
+const ROMAN = [
+	"",
+	"I",
+	"II",
+	"III",
+	"IV",
+	"V",
+	"VI"
+];
+/** "Focus III": a perk at a rank. Rank 0 is the perk as it unlocked. */
+const rankName = (perk, rank) => `${PERK_NAME[perk]}${rank > 0 ? ` ${ROMAN[rank + 1] ?? rank + 1}` : ""}`;
+/** The two perks star `n` offers, from those not yet at STAR_MAX, seeded so every device offers the same. With every perk full, gems. */
+function starOptions(n, ranks) {
+	const open = BOND_PERKS.filter((p) => ranks[p] < 5);
+	const r = rng(`trainer-star:${n}`);
+	const pick = [...open].sort(() => r() - .5).slice(0, 2);
+	const opt = (p) => p ? {
+		name: rankName(p, ranks[p] + 1),
+		coins: 0,
+		gems: 0,
+		items: [],
+		perk: p
+	} : {
+		name: "25 gems",
+		coins: 0,
+		gems: 25,
+		items: []
+	};
+	return [opt(pick[0]), opt(pick[1])];
+}
+/** Pickup at 10 hearts, the neglect bounty at 40, Endure at 100, Best friends at 200, Sharing at 350 (spare hearts go to the party). Focus and Exp. Share are gone. */
+const PERKS_V21 = [
+	"pickup",
+	"bounty",
+	"endure",
+	"friends",
+	"sharing"
+];
+const hasPerkV21 = (level, perk) => level >= PERKS_V21.indexOf(perk) + 1;
 //#endregion
 //#region src/game-core/v22.ts
 const done = (h) => h.done || h.frac >= 1;
@@ -15877,6 +16306,104 @@ const labWorth = (level, final, shiny) => (Math.min(level, 50) + (final ? 10 : 0
 function berryGain(item, form, day, workedToday) {
 	if (v22On(day) && FRIEND_BERRY[item]) return BERRY_OF[signatureOf(form).tag] === item ? 5 : 2;
 	return (BERRY_HEARTS[item] ?? 0) * (workedToday ? 2 : 1);
+}
+//#endregion
+//#region src/game-core/v23.ts
+/** The good days among the seven that end with day index `i`. */
+const goodRun = (good, i) => {
+	let n = 0;
+	for (let k = Math.max(0, i - 6); k <= i; k++) if (good(k)) n++;
+	return n;
+};
+/**
+* The next stone in line for the days lo to hi: the first of the week's order (a shuffle of `owned`, seeded by `seed`, so every replay agrees) that is not lit
+* on those days, and whose Pokemon is not already a Mega on them (a Pokemon with two stones never takes two days). Null when every stone is lit.
+*/
+function nextStone(owned, rowStone, lo, hi, seed) {
+	const lit = /* @__PURE__ */ new Set(), litMon = /* @__PURE__ */ new Set();
+	for (let k = Math.max(0, lo); k <= hi; k++) {
+		const st = rowStone.get(k);
+		if (st) {
+			lit.add(st.uid + st.form);
+			litMon.add(st.uid);
+		}
+	}
+	const r = rng(seed);
+	const order = [...owned];
+	for (let a = order.length - 1; a > 0; a--) {
+		const b = Math.floor(r() * (a + 1));
+		[order[a], order[b]] = [order[b], order[a]];
+	}
+	return order.find((st) => !lit.has(st.uid + st.form) && !litMon.has(st.uid)) ?? null;
+}
+/**
+* The owed days from lo to hi, **newest first**, take the next free stone, so a stone sits on the day that keeps it on the row longest (an older day would age out sooner);
+* an owed day that has left the row is forgotten. Stops at the first day with no stone to give.
+*/
+function fillOwed(owed, rowStone, owned, lo, hi, seed) {
+	for (const d of [...owed]) if (d < lo) owed.delete(d);
+	for (const d of [...owed].sort((a, b) => b - a)) {
+		const st = nextStone(owned, rowStone, lo, hi, seed);
+		if (!st) break;
+		rowStone.set(d, st);
+		owed.delete(d);
+	}
+}
+/** The starting odds*: three of one colour, two of one colour and one of another, three different colours. */
+const RECIPE_ODDS = {
+	triple: .2,
+	double: .5
+};
+/** The three shards a Mega Stone is forged from, colours only (red, blue, green, yellow), the repeated colour first. */
+function recipeOf(form) {
+	const r = rng(`recipe:${form}`);
+	const colours = [...SHARDS];
+	const pick = () => colours.splice(Math.floor(r() * colours.length), 1)[0];
+	const kind = r();
+	if (kind < RECIPE_ODDS.triple) {
+		const c = pick();
+		return [
+			c,
+			c,
+			c
+		];
+	}
+	if (kind < RECIPE_ODDS.triple + RECIPE_ODDS.double) {
+		const a = pick();
+		return [
+			a,
+			a,
+			pick()
+		];
+	}
+	return [
+		pick(),
+		pick(),
+		pick()
+	].sort((x, y) => SHARDS.indexOf(x) - SHARDS.indexOf(y));
+}
+/** Could these shards still become the recipe? No colour more often than the recipe has it, and no more than it has places; a Comet fits any place. */
+function fitsRecipe(placed, recipe) {
+	if (placed.length > recipe.length) return false;
+	const need = /* @__PURE__ */ new Map();
+	for (const k of recipe) need.set(k, (need.get(k) ?? 0) + 1);
+	const got = /* @__PURE__ */ new Map();
+	for (const k of placed) {
+		if (k === "comet-shard") continue;
+		if (!need.has(k)) return false;
+		got.set(k, (got.get(k) ?? 0) + 1);
+	}
+	return [...got].every(([k, n]) => n <= (need.get(k) ?? 0));
+}
+/** Every place of the recipe is filled (a Comet standing in for any colour). */
+const recipeMet = (placed, recipe) => placed.length === recipe.length && fitsRecipe(placed, recipe);
+/** The shards a forge spends: the ones named (a comma-separated list of kinds) if they make the recipe and are all held, else null. */
+function forgeRecipe(inv, want, recipe) {
+	const ids = (want ?? "").split(",").filter(Boolean);
+	if (!recipeMet(ids, recipe)) return null;
+	const need = /* @__PURE__ */ new Map();
+	for (const id of ids) need.set(id, (need.get(id) ?? 0) + 1);
+	return [...need].every(([id, n]) => (inv[id] ?? 0) >= n) ? ids : null;
 }
 //#endregion
 //#region src/game-core/fold.ts
@@ -16264,23 +16791,55 @@ function foldGame(facts, opts = {}) {
 	const deskBonus = () => deskNow().reduce((n, m) => n + DESK_BONUS[rec(m.form).r ?? "C"] * (m.shiny ? 1.5 : 1), 0);
 	const rankCost = (day) => v21On(day) ? RANK_V21 : researchCost(research.rank);
 	const studyOf = (desk) => desk.reduce((n, m) => n + studyPoints(levelOf(m.xp), rec(m.form).r ?? "C", m.shiny), 0);
+	/** the stone each good day carries (by the day's index), the good days that reached the streak while no stone was free, and who is a Mega today */
+	const rowStone = /* @__PURE__ */ new Map();
+	const owedStone = /* @__PURE__ */ new Set();
+	let megaNow = /* @__PURE__ */ new Map();
+	/** the stones on the row as this morning found them: what the row shows and who is a Mega today (today's own pass may hand a stone out for tomorrow) */
+	let morningStone = /* @__PURE__ */ new Map();
+	let v23Begun = false;
+	/** a Mega only while its stone's day is on the row (version 23); before it, a Pokemon with a registered Mega is one for good */
+	const isMega = (m) => v23On(teamDay) ? megaNow.has(m.uid) : Boolean(m.megas?.length);
+	/** the stones you own: one for each Mega a Pokemon has registered, in a fixed order */
+	const stonesOwned = () => [
+		partner,
+		...queue,
+		...graduates
+	].filter((m, k, all) => all.findIndex((x) => x.uid === m.uid) === k).flatMap((m) => (m.megas ?? []).map((form) => ({
+		uid: m.uid,
+		form,
+		preference: m.preferredMega
+	}))).sort((a, b) => a.uid + a.form < b.uid + b.form ? -1 : 1).map(({ uid, form, preference }) => ({
+		uid,
+		form: preference ?? form
+	}));
+	const goodAt = (k) => Boolean(days[k]?.counts);
+	/** the good days among the seven that end with day index `i` */
+	const runAt = (i) => goodRun(goodAt, i);
+	/** the next stone in line for days lo to hi (core/v23.ts): the week's order is seeded by the week, so every replay agrees */
+	const freeStone = (day, lo, hi) => nextStone(stonesOwned(), rowStone, lo, hi, `megas:${weekOf(day)}`);
+	/** Good days that reached the streak take the next free stone, oldest first. One that finds none is owed it, so a stone forged later is worth something at once. */
+	const fillOwed$1 = (day, lo, hi) => fillOwed(owedStone, rowStone, stonesOwned(), lo, hi, `megas:${weekOf(day)}`);
 	/** version 22 (5.1): the Lab is everyone you own who is not the partner and not in the party */
 	const labMembers = () => {
 		const party = /* @__PURE__ */ new Set([partner.uid, ...teamNow().map((m) => m.uid)]);
 		return [...queue, ...graduates].filter((m) => !party.has(m.uid));
 	};
 	/** version 22 (5.4): what each is worth to the Lab: its level, more in its last form, half as much again when shiny */
-	const labStrength = () => labMembers().reduce((n, m) => n + labWorth(levelOf(m.xp), (rec(m.form).e?.length ?? 0) === 0, m.shiny), 0);
+	const labStrength = () => labMembers().reduce((n, m) => n + labWorth(levelOf(m.xp), (rec(m.form).e?.length ?? 0) === 0, m.shiny) * (v23On(teamDay) && megaNow.has(m.uid) ? 2 : 1), 0);
 	/** the Old Charm: always on before version 22, a held item from it (9.4) */
 	const oldCharm = (day) => v22On(day) ? partner.held === "old-charm" : Boolean(inv["old-charm"]);
 	/** Fully trained Pokemon, counting a partner that was fully trained and leads again (version 14) */
 	const trainedCount = () => graduates.length + (partner.graduated ? 1 : 0);
 	/** the types the partner fights with: its own, and the TMs it carries */
-	const typesOf = (m) => [
-		rec(m.form).t,
-		rec(m.form).t2,
-		...v22On(teamDay) ? [] : (m.moves ?? []).map((id) => tmType(id) ?? void 0)
-	];
+	const typesOf = (m) => {
+		const r = rec((v23On(teamDay) ? megaNow.get(m.uid) : void 0) ?? m.form);
+		return [
+			r.t,
+			r.t2,
+			...v22On(teamDay) ? [] : (m.moves ?? []).map((id) => tmType(id) ?? void 0)
+		];
+	};
 	const notes = {
 		codeDays: 0,
 		arborDays: 0,
@@ -16364,7 +16923,7 @@ function foldGame(facts, opts = {}) {
 			rarity = x < CATCH_WEIGHTS.C ? "C" : x < CATCH_WEIGHTS.C + CATCH_WEIGHTS.U ? "U" : "R";
 		}
 		const have = owned();
-		const pools = {
+		const chain = {
 			C: [
 				"C",
 				"U",
@@ -16386,7 +16945,10 @@ function foldGame(facts, opts = {}) {
 				"U",
 				"C"
 			]
-		}[rarity].map((x) => FIRST_STAGES.filter(([, s]) => (s.g ?? 9) <= open && s.r === x));
+		};
+		const gated = scenesOn(teamDay);
+		const placeOpen = (id, x) => !gated || x === "L" || biomeOfForm(id) === "meadow" || (inv[sceneItem(biomeOfForm(id))] ?? 0) > 0;
+		const pools = chain[rarity].map((x) => FIRST_STAGES.filter(([id, s]) => (s.g ?? 9) <= open && s.r === x && placeOpen(id, x)));
 		const ts = lure ? lureTypes(lure) : [];
 		const lured = lure ? pools.map((p) => p.filter(([, s]) => ts.includes(s.t) || s.t2 !== void 0 && ts.includes(s.t2))) : [];
 		for (const pool of [
@@ -16460,6 +17022,15 @@ function foldGame(facts, opts = {}) {
 			origin: partner.origin
 		});
 	};
+	/** Version 15: every MILESTONE_EVERY levels, a choice of two rewards, for each such level `m` has reached past `from`. */
+	const levelGifts = (m, from, day) => {
+		if (!v15On(day)) return;
+		for (let lv = from + 1; lv <= levelOf(m.xp); lv++) {
+			if (lv % 5 !== 0) continue;
+			const key = `level:${m.uid}:${lv}`;
+			holdChoice(key, day, `${nameOf(m.form)} reached Lv ${lv}`, v22On(day) ? milestoneOptionsV22(key, lv) : milestoneOptions(key, lv, inv));
+		}
+	};
 	const gain = (xp, day) => {
 		const before = levelOf(partner.xp);
 		const who = partner.uid;
@@ -16506,6 +17077,7 @@ function foldGame(facts, opts = {}) {
 					uid: partner.uid,
 					form: partner.form
 				});
+				if (lastGiftOn(day) && partner.uid === who) levelGifts(partner, before, day);
 				nextPartner(day, over);
 				continue;
 			}
@@ -16528,6 +17100,7 @@ function foldGame(facts, opts = {}) {
 					form: partner.form
 				});
 				reopen(day);
+				if (lastGiftOn(day) && partner.uid === who) levelGifts(partner, before, day);
 				nextPartner(day, over);
 				continue;
 			}
@@ -16541,11 +17114,7 @@ function foldGame(facts, opts = {}) {
 				form: partner.form,
 				level: levelOf(partner.xp)
 			});
-			if (v15On(day)) for (let lv = before + 1; lv <= levelOf(partner.xp); lv++) {
-				if (lv % 5 !== 0) continue;
-				const key = `level:${partner.uid}:${lv}`;
-				holdChoice(key, day, `${nameOf(partner.form)} reached Lv ${lv}`, v22On(day) ? milestoneOptionsV22(key, lv) : milestoneOptions(key, lv, inv));
-			}
+			levelGifts(partner, before, day);
 		}
 	};
 	/** Version 21: a Pokemon of a line already yours (not a shiny) is not a second copy: it gives the one you have DUPE_HEARTS. Returns that one, or null when it is new. */
@@ -16781,6 +17350,18 @@ function foldGame(facts, opts = {}) {
 				else delete partner.moves;
 				return;
 			}
+			case "attune": {
+				if (!v23On(day)) return;
+				const m = [
+					partner,
+					...queue,
+					...graduates
+				].find((x) => x.uid === u.uid);
+				if (!m?.megas || m.megas.length < 2) return;
+				if (u.to === "auto") delete m.preferredMega;
+				else if (u.to && m.megas.includes(u.to)) m.preferredMega = u.to;
+				return;
+			}
 			case "forge": {
 				const m = [
 					partner,
@@ -16792,7 +17373,7 @@ function foldGame(facts, opts = {}) {
 				const megas = rec(m.form).m ?? [];
 				if (!megas.includes(u.to) || m.megas?.includes(u.to)) return;
 				if (v13On(day)) {
-					const use = forgeFair(inv, u.item || void 0);
+					const use = v23On(day) ? forgeRecipe(inv, u.item, recipeOf(u.to)) : forgeFair(inv, u.item || void 0);
 					if (!use) return;
 					for (const id of use) inv[id]--;
 					if (v22On(day)) wallet.coins -= FORGE_COINS;
@@ -16884,7 +17465,7 @@ function foldGame(facts, opts = {}) {
 				return;
 			}
 			case "theme":
-				if (!u.to || inv[u.to]) theme = u.to ?? "";
+				if (!u.to || inv[u.to] || scenesOn(day) && placeOfScene(u.to) === "meadow") theme = u.to ?? "";
 				return;
 			case "next":
 				if (queue.some((m) => m.uid === u.uid)) chosenNext = u.uid;
@@ -16922,7 +17503,7 @@ function foldGame(facts, opts = {}) {
 				return;
 			case "summon": {
 				if (!v13On(day) || !LEGEND_KEYS[item] || !inv[item] || wishFor) return;
-				const form = legendFor(item, cn.summons ?? 0);
+				const form = summonForm(item, cn.summons ?? 0, v23On(day) ? u.to : void 0);
 				if (!form || !SPECIES[form]) return;
 				inv[item]--;
 				bump("summons");
@@ -17109,7 +17690,7 @@ function foldGame(facts, opts = {}) {
 		hearts: heartsOf(m),
 		bond: bondLevel(heartsOf(m)),
 		beats: beats(typesOf(m), foeType),
-		mega: Boolean(m.megas?.length),
+		mega: isMega(m),
 		partner: m.uid === partner.uid,
 		belt: m.uid === partner.uid && partner.held === "expert-belt"
 	})), trainerHearts);
@@ -17128,6 +17709,24 @@ function foldGame(facts, opts = {}) {
 	};
 	facts.forEach((f, i) => {
 		teamDay = f.day;
+		if (v23On(f.day)) {
+			if (!v23Begun) {
+				v23Begun = true;
+				for (let k = Math.max(0, i - 7); k < i; k++) if (goodAt(k) && runAt(k) >= 4) owedStone.add(k);
+				fillOwed$1(f.day, i - 7, i - 1);
+			}
+			megaNow = /* @__PURE__ */ new Map();
+			morningStone = new Map(rowStone);
+			const holders = [
+				partner,
+				...queue,
+				...graduates
+			];
+			for (let k = Math.max(0, i - 7); k < i; k++) {
+				const st = rowStone.get(k);
+				if (st && holders.some((m) => m.uid === st.uid && m.megas?.includes(st.form))) megaNow.set(st.uid, st.form);
+			}
+		} else megaNow = /* @__PURE__ */ new Map();
 		const v13 = v13On(f.day);
 		const v22 = v22On(f.day);
 		wallet.coinsToday = 0;
@@ -17240,11 +17839,13 @@ function foldGame(facts, opts = {}) {
 			research.points = Math.round(research.points * RANK_V21 / researchCost(research.rank));
 		}
 		const windowOn = f.day >= V21_FIX;
-		const mult = windowOn ? momentumWindow(mDays) : v21 ? MOMENTUM_STEPS[slide] : momentumMult(mDays);
+		const ladder = v23On(f.day);
+		const mult = ladder ? momentumLadder(mDays) : windowOn ? momentumWindow(mDays) : v21 ? MOMENTUM_STEPS[slide] : momentumMult(mDays);
 		momentum = {
 			days: mDays,
 			mult,
-			steps: windowOn ? MOMENTUM_WINDOW_STEPS : v21 ? null : MOMENTUM_OLD_STEPS
+			steps: windowOn ? MOMENTUM_WINDOW_STEPS : v21 ? null : MOMENTUM_OLD_STEPS,
+			...ladder ? { ladder: MOMENTUM_LADDER } : {}
 		};
 		if (v21 && !windowOn) if (E >= 2) slide = Math.min(MOMENTUM_STEPS.length - 1, slide + 1);
 		else if (restWeek !== weekOf(f.day)) restWeek = weekOf(f.day);
@@ -17316,7 +17917,12 @@ function foldGame(facts, opts = {}) {
 		const base = f.habits.reduce((s, h) => s + h.worth * h.frac * (h.tag === "routine" ? 1 + flow : 1) * (h.pillar ? bounty[h.tag] ?? 1 : 1), 0);
 		const full = f.habits.reduce((s, h) => s + h.worth, 0);
 		const bondNow = perkLevel(f.day);
-		const xp = Math.round(base * mult * (v21 && !v22 ? DAY_XP_MULT[tier] : 1) * (v13 && perkOn(f.day, "friends") ? FRIENDS_XP + STAR_FRIENDS * perkRank.friends : 1));
+		const technique = chosen(f, days.at(-1));
+		if (technique?.charge) {
+			const { monday, shard, moves } = weeklyMoves(days, f.day);
+			if (!moves.has(technique.move) && moves.size === MOVES.length - 1) hold("moves:" + monday, f.day, "All three moves", 0, 0, [[shard, 1]]);
+		}
+		const xp = (technique?.move === "focus" ? technique.amount : 0) + Math.round(base * mult * (v21 && !v22 ? DAY_XP_MULT[tier] : 1) * (v13 && perkOn(f.day, "friends") ? FRIENDS_XP + STAR_FRIENDS * perkRank.friends : 1));
 		let mine = raised.get(partner.uid);
 		if (!mine) raised.set(partner.uid, mine = emptyShare());
 		for (const h of f.habits) {
@@ -17448,6 +18054,7 @@ function foldGame(facts, opts = {}) {
 			strike: 0,
 			pay
 		};
+		if (technique) result.technique = technique;
 		days.push(result);
 		if (v22 && p22) {
 			const drops = [
@@ -17551,6 +18158,11 @@ function foldGame(facts, opts = {}) {
 		const charm = !v22 && sigs && didWork("guitar", f.habits) ? Math.round(6 * sigs.guitar) : 0;
 		result.hit = v22 ? perfect ? w.hp : Math.min(w.hp, done) : perfect ? w.hp : Math.min(w.hp, Math.round(wildHit(ticked, BALL_MULT[ball]) * (v13 && partner.held === "quick-claw" ? 1.25 : 1)) + charm);
 		if (!perfect && charm > 0) sigToday.charm = Math.min(charm, result.hit);
+		if (technique?.move === "pursuit") {
+			const extra = Math.min(w.hp - result.hit, technique.amount);
+			technique.amount = extra;
+			result.hit += extra;
+		}
 		w.hp -= result.hit;
 		if (w.hp <= 0) {
 			const shiny = perfect ? rng(`shiny:${f.day}`)() < 1 / 10 : rng(`shiny-worn:${f.day}`)() < 1 / ((v22 ? partner.held === "lucky-egg" : inv["lucky-egg"]) ? 50 / 2 : 50);
@@ -17588,6 +18200,7 @@ function foldGame(facts, opts = {}) {
 		if (Object.keys(boost).length) result.boost = boost;
 		const megaDay = !v21 && !partner.megas?.length && mDays >= 7 && pillarTotal > 0 && pillars === pillarTotal;
 		const leader = leaderOf(lg.index, lg.slot);
+		if (technique?.move === "rush" && (!leader || !leagueOpen())) technique.amount = 0;
 		if (leader && leagueOpen()) {
 			const weak = weakDomains(leader.type);
 			const edge = beats(typesOf(partner), leader.type);
@@ -17619,6 +18232,10 @@ function foldGame(facts, opts = {}) {
 					result.max = g ? "gigantamax" : "dynamax";
 					bump("dynamax");
 				}
+			}
+			if (technique?.move === "rush") {
+				technique.amount = Math.min(Math.max(0, lg.hp - Math.round(strike)), technique.amount);
+				strike += technique.amount;
 			}
 			result.strike = Math.min(lg.hp, Math.round(strike));
 			lg.hp -= result.strike;
@@ -17736,7 +18353,7 @@ function foldGame(facts, opts = {}) {
 			const party = members.map((m) => ({
 				level: levelOf(m.xp),
 				rarity: rec(m.base).r ?? "C",
-				mega: Boolean(m.megas?.length)
+				mega: isMega(m)
 			}));
 			const pw = powerOf();
 			const type = rec(b.card.form).t;
@@ -17939,30 +18556,13 @@ function foldGame(facts, opts = {}) {
 				}
 			}
 		}
-		payQuests();
-		evalFeats(f.day);
-		for (const u of f.uses ?? []) {
-			spend(u, f.day);
-			payQuests();
-			evalFeats(f.day);
-		}
-		if (f.day >= "2026-11-05") study();
-		if (f.day >= V21_FIX) gain(0, f.day);
-		const reading = typeof f.body?.steps === "number" ? Math.max(0, f.body.steps) : null;
-		if (reading !== null) stepLog.push(reading);
-		if (reading !== null && f.day >= "2026-11-04") {
-			walked += reading;
-			while (walked >= TRAIL_EGG_STEPS * (trailFound + 1)) {
-				trailFound++;
-				hold(`trail:${trailFound}`, f.day, "The trail left an egg", 0, 0, [["trail-egg", 1]]);
-			}
-		}
 		const v19day = f.day >= V19_START;
 		const nurseryIds = v22 ? NURSERY_IDS : EGG_IDS;
 		const loneKind = () => {
 			const waiting = nurseryIds.filter((k) => (inv[k] ?? 0) > 0);
 			return v19day ? waiting.length === 1 ? waiting[0] : null : inv["rare-egg"] ? "rare-egg" : null;
 		};
+		const stepsToday = () => Math.max(0, v19day ? f.body?.steps ?? 0 : Math.min(STEPS_GOAL, f.body?.steps ?? 0));
 		/** one place: fill it, or count today's steps, or hatch what is in it (an egg put in today does not count today's steps) */
 		const tendNursery = (slot) => {
 			if (!slot) {
@@ -17976,7 +18576,7 @@ function foldGame(facts, opts = {}) {
 				};
 			}
 			if (slot.since !== f.day) {
-				slot.today = Math.max(0, v19day ? f.body?.steps ?? 0 : Math.min(STEPS_GOAL, f.body?.steps ?? 0));
+				slot.today = stepsToday();
 				slot.have += slot.today;
 			}
 			if (slot.have < eggNeed(slot.kind, slot.since, oldCharm(f.day))) return slot;
@@ -18013,8 +18613,63 @@ function foldGame(facts, opts = {}) {
 			});
 			return null;
 		};
-		egg = tendNursery(egg);
-		if (v22 && inv["nursery-place"]) egg2 = tendNursery(egg2);
+		const finishes = (slot) => Boolean(slot && slot.since !== f.day && slot.have + stepsToday() >= eggNeed(slot.kind, slot.since, oldCharm(f.day)));
+		let early1 = false, early2 = false;
+		if (hatchFirstOn(f.day)) {
+			if (finishes(egg)) {
+				egg = tendNursery(egg);
+				early1 = true;
+			}
+			if (v22 && inv["nursery-place"] && finishes(egg2)) {
+				egg2 = tendNursery(egg2);
+				early2 = true;
+			}
+		}
+		payQuests();
+		evalFeats(f.day);
+		for (const u of f.uses ?? []) {
+			if (u.what === "technique") continue;
+			if (u.what === "maxcast") {
+				if (!v23On(f.day) || tier !== 4 || result.maxPrize || u.uid !== partner.uid) continue;
+				const prize = maxChoices(partner.form).find((p) => p.name === u.to);
+				if (!prize) continue;
+				result.maxPrize = prize;
+				hold("maxcast:" + f.day, f.day, prize.name, prize.coins, 0, [[prize.item, prize.count]]);
+				continue;
+			}
+			if (u.what === "exhibition") {
+				if (!v23On(f.day) || !u.to) continue;
+				const { monday, moves } = weeklyMoves(days, f.day);
+				if (moves.size !== MOVES.length || days.slice(-7).some((d) => d.day >= monday && d.frontierKey)) continue;
+				if (!FACILITIES.some((fac) => prizes({
+					id: fac.id,
+					...fr[fac.id]
+				}).includes(u.to))) continue;
+				result.frontierKey = u.to;
+				hold("exhibition:" + monday, f.day, "Frontier exhibition", 0, 0, [[u.to, 1]]);
+				continue;
+			}
+			spend(u, f.day);
+			payQuests();
+			evalFeats(f.day);
+		}
+		if (v23On(f.day)) {
+			if (counts && runAt(i) >= 4) owedStone.add(i);
+			fillOwed$1(f.day, i - 6, i);
+		}
+		if (f.day >= "2026-11-05") study();
+		if (f.day >= V21_FIX) gain(0, f.day);
+		const reading = typeof f.body?.steps === "number" ? Math.max(0, f.body.steps) : null;
+		if (reading !== null) stepLog.push(reading);
+		if (reading !== null && f.day >= "2026-11-04") {
+			walked += reading;
+			while (walked >= TRAIL_EGG_STEPS * (trailFound + 1)) {
+				trailFound++;
+				hold(`trail:${trailFound}`, f.day, "The trail left an egg", 0, 0, [["trail-egg", 1]]);
+			}
+		}
+		if (!early1) egg = tendNursery(egg);
+		if (v22 && inv["nursery-place"] && !early2) egg2 = tendNursery(egg2);
 		if (!egg && egg2) {
 			egg = egg2;
 			egg2 = null;
@@ -18051,7 +18706,13 @@ function foldGame(facts, opts = {}) {
 			});
 			see(form, f.day, partner.shiny);
 		};
-		if (partner.megas?.length) {
+		if (v23On(f.day)) {
+			const mf = megaNow.get(partner.uid);
+			if (mf && partner.show !== "base") {
+				aura = "mega";
+				show(mf, "mega");
+			}
+		} else if (partner.megas?.length) {
 			if (partner.show !== "base") {
 				aura = "mega";
 				show(partner.show && partner.megas.includes(partner.show) ? partner.show : partner.megas[0], "mega");
@@ -18200,6 +18861,41 @@ function foldGame(facts, opts = {}) {
 		lean.sort((a, b) => b.pct - a.pct);
 	}
 	const bondLvl = bondLevel((partner.together ?? 0) + (partner.fed ?? 0));
+	const lastIdx = days.length - 1;
+	const row = Array.from({ length: 7 }, (_, n) => {
+		const k = lastIdx - 7 + n;
+		const d = k >= 0 ? days[k] : void 0;
+		return {
+			day: d?.day ?? "",
+			counts: Boolean(d?.counts),
+			stone: d && morningStone.get(k) || null
+		};
+	});
+	const ring = (() => {
+		const stone = rowStone.get(lastIdx) ?? null;
+		let next = null;
+		if (last && v23On(last.day) && !stone) {
+			let before = 0;
+			for (let k = Math.max(0, lastIdx - 6); k < lastIdx; k++) if (goodAt(k)) before++;
+			if (before + 1 >= 4) next = freeStone(last.day, lastIdx - 6, lastIdx);
+		}
+		return {
+			counts: Boolean(days[lastIdx]?.counts),
+			stone,
+			next
+		};
+	})();
+	const megasToday = last && v23On(last.day) ? [...megaNow].map(([uid, form]) => ({
+		uid,
+		form
+	})) : [
+		partner,
+		...queue,
+		...graduates
+	].filter((m, k, all) => m.megas?.length && all.findIndex((x) => x.uid === m.uid) === k).map((m) => ({
+		uid: m.uid,
+		form: m.megas[0]
+	}));
 	return {
 		partner,
 		level,
@@ -18391,6 +19087,12 @@ function foldGame(facts, opts = {}) {
 		shelved: lastFacts?.live ? MARK_TAGS.filter((t) => !lastFacts.live.includes(t)) : [],
 		tier: dayTier,
 		v22: Boolean(last && v22On(last.day)),
+		...last && v22On(last.day) ? { moveCharge: chargeOf(facts[facts.length - 1]) } : {},
+		v23: Boolean(last && v23On(last.day)),
+		scenes: Boolean(last && scenesOn(last.day)),
+		row,
+		ring,
+		megas: megasToday,
 		partyPower: powerV22(leaderNow?.type ?? ""),
 		lab: {
 			strength: labStrength(),
@@ -24451,21 +25153,6 @@ const GYM_ONLY = /* @__PURE__ */ new Set([
 ]);
 const canDo = (s, where) => where === "gym" ? true : !(GYM_ONLY.has(s.id) || s.branch === "Bar Dynamics");
 const gymOnly = (s) => !canDo(s, "home");
-/** What all of this is for. Skills on the path to these are trained first. */
-const GOALS = [
-	"muscle-up",
-	"handstand",
-	"lsit",
-	"elbow-lever",
-	"skin-the-cat",
-	"german-hang",
-	"weighted-pullup",
-	"pistol-squat",
-	"pull-360",
-	"monkey-bar-traverse",
-	"pancake",
-	"pushup"
-];
 /** How many skills of each category stay "in rotation" at once. */
 const WORKING_SIZE = {
 	push: 2,
@@ -24477,18 +25164,6 @@ const WORKING_SIZE = {
 	bar: 2,
 	out: 0
 };
-/**
-* Loading a movement needs a real base, not just the entry criterion: these
-* only open once every prerequisite is "in progress" or better.
-*/
-const STRICT = /* @__PURE__ */ new Set([
-	"weighted-pullup",
-	"weighted-dip",
-	"oap-negative",
-	"oac-negative",
-	"oap-eccentric",
-	"straddle-oahs"
-]);
 //#endregion
 //#region src/arbor-core/schedule.ts
 /** Indexed by Date#getDay(): 0 = Sunday. */
@@ -24547,8 +25222,34 @@ const STRENGTH = [
 	"pull",
 	"legs"
 ];
-const MORNING_SLOTS = 5;
-const GYM_SLOTS = 2;
+const MORNING_SLOTS = 4;
+const GYM_SLOTS = 1;
+const PATHS = [
+	"handstand",
+	"lsit",
+	"pistol-squat",
+	"muscle-up",
+	"full-fl",
+	"full-planche",
+	"elbow-lever"
+];
+function route(skills, goal) {
+	const byId = new Map(skills.map((s) => [s.id, s]));
+	const seen = /* @__PURE__ */ new Set();
+	const steps = [];
+	function visit(id) {
+		const s = byId.get(id);
+		if (!s || seen.has(id)) return;
+		seen.add(id);
+		s.req.forEach(visit);
+		steps.push(s);
+	}
+	visit(goal);
+	return steps;
+}
+function syllabus(skills) {
+	return new Set(PATHS.flatMap((id) => route(skills, id).map((s) => s.id)));
+}
 const graphs = /* @__PURE__ */ new WeakMap();
 function graphOf(skills) {
 	let g = graphs.get(skills);
@@ -24562,7 +25263,7 @@ function graphOf(skills) {
 		goalDist.set(id, d);
 		for (const r of byId.get(id)?.req ?? []) walk(r, d + 1);
 	};
-	for (const goal of GOALS) if (byId.has(goal)) walk(goal, 0);
+	for (const goal of PATHS) if (byId.has(goal)) walk(goal, 0);
 	g = {
 		byId,
 		children,
@@ -24587,17 +25288,17 @@ function analyse$1(skills, progress) {
 		superseded
 	};
 }
-/** Prerequisite satisfied: you've hit its entry criterion, or a harder skill you already have implies it. */
-const cleared = (a, id) => (a.rank.get(id) ?? 0) >= 1 || a.superseded.has(id);
+/** Prerequisite satisfied: recorded the middle tier directly. */
+const cleared = (a, id) => (a.rank.get(id) ?? 0) >= 2;
 /** Trainable right now: started, or every prerequisite is cleared; never out-of-scope, mastered or superseded. */
 function trainable(skills, progress) {
 	const a = analyse$1(skills, progress);
+	const course = syllabus(skills);
 	return skills.filter((s) => {
 		const r = a.rank.get(s.id) ?? 0;
-		if (r >= 3 || categoryOf(s) === "out") return false;
+		if (!course.has(s.id) || r >= 3 || categoryOf(s) === "out") return false;
 		if (r >= 1) return true;
-		if (STRICT.has(s.id)) return s.req.every((id) => (a.rank.get(id) ?? 0) >= 2);
-		return !a.superseded.has(s.id) && s.req.every((id) => cleared(a, id));
+		return s.req.every((id) => cleared(a, id)) && (!a.superseded.has(s.id) || graphOf(skills).children.get(s.id)?.some((id) => course.has(id) && !a.rank.get(id)) === true);
 	});
 }
 function score(s, a, g) {
@@ -24644,7 +25345,7 @@ function planDay$1(skills, state, day, gym = gymDayFor(day)) {
 	const work = workingSet(skills, progress);
 	const rested = (s) => {
 		const last = progress[s.id]?.practiced;
-		return !STRENGTH.includes(categoryOf(s)) || !last || daysBetween$1(last, day) >= REST_DAYS;
+		return !last || daysBetween$1(last, day) >= (categoryOf(s) === "mobility" ? 1 : REST_DAYS);
 	};
 	const pick = (pool, cat, where, used) => byRest(pool.filter((s) => categoryOf(s) === cat && canDo(s, where) && !used.has(s.id) && rested(s)), progress)[0];
 	const used = /* @__PURE__ */ new Set();
@@ -24656,18 +25357,20 @@ function planDay$1(skills, state, day, gym = gymDayFor(day)) {
 		}
 	};
 	const strength = STRENGTH.filter((c) => !gym.avoid.includes(c));
-	add(pick(work, "balance", "home", used));
-	for (const c of strength) add(pick(work, c, "home", used));
+	if (!gym.avoid.includes("push")) add(pick(work, "balance", "home", used));
+	for (const c of strength) {
+		if (c === "push" && morning.length) continue;
+		add(pick(work, c, "home", used));
+	}
 	if (!gym.avoid.includes("core")) add(pick(work, "core", "home", used));
 	add(pick(work, "mobility", "home", used));
-	for (const s of byRest(work.filter((x) => canDo(x, "home") && !used.has(x.id) && !gym.avoid.includes(categoryOf(x)) && categoryOf(x) !== "bar" && rested(x)), progress)) add(s);
 	const a = analyse$1(skills, progress);
-	const stale = skills.filter((s) => a.rank.get(s.id) === 3 && !a.superseded.has(s.id) && categoryOf(s) !== "out" && canDo(s, "home") && !gym.avoid.includes(categoryOf(s))).map((s) => ({
+	const course = syllabus(skills);
+	const stale = skills.filter((s) => course.has(s.id) && !(categoryOf(s) === "balance" && gym.avoid.includes("push")) && !morning.some((id) => categoryOf(graphOf(skills).byId.get(id)) === categoryOf(s))).filter((s) => a.rank.get(s.id) === 3 && !a.superseded.has(s.id) && categoryOf(s) !== "out" && canDo(s, "home") && !gym.avoid.includes(categoryOf(s))).map((s) => ({
 		s,
 		last: progress[s.id]?.practiced ?? (progress[s.id]?.at ?? "").slice(0, 10)
 	})).filter((x) => x.last && daysBetween$1(x.last, day) > STALE_DAYS).sort((x, y) => x.last < y.last ? -1 : 1)[0];
-	if (stale) {
-		if (morning.length >= MORNING_SLOTS) used.delete(morning.pop());
+	if (stale && morning.length < MORNING_SLOTS) {
 		morning.push(stale.s.id);
 		used.add(stale.s.id);
 	}
@@ -24703,7 +25406,7 @@ function targetFor(skill, progress) {
 		const cur = valueOf(skill, rec);
 		const next = skill.t.find((x) => x > cur);
 		if (next == null) return `Hold ${skill.t[2]} ${skill.unit} — keep it sharp`;
-		return cur > 0 ? `Beat ${cur} ${skill.unit} · next tier at ${next}` : `First target: ${skill.t[0]} ${skill.unit}`;
+		return cur > 0 ? `Current ${cur} ${skill.unit} · next tier at ${next}` : `First target: ${skill.t[0]} ${skill.unit}`;
 	}
 	const lvl = valueOf(skill, rec);
 	const t = skill.tiers;
@@ -24833,6 +25536,7356 @@ function rankOf(item, st) {
 	return 1;
 }
 const daysBetween = (a, b) => Math.round(((/* @__PURE__ */ new Date(b + "T12:00:00")).getTime() - (/* @__PURE__ */ new Date(a + "T12:00:00")).getTime()) / 864e5);
+//#endregion
+//#region src/woodshed-core/stages.ts
+const gate = (n) => `s${String(n).padStart(2, "0")}-gate`;
+const STAGES = [
+	{
+		n: 1,
+		name: "Hello, guitar",
+		goal: "Hold it, tune it, read a chord box and a tab, make a clean sound on every string.",
+		weeks: 7,
+		gate: gate(1)
+	},
+	{
+		n: 2,
+		name: "Single notes",
+		goal: "Play simple tunes on the top three strings in time, one finger per fret.",
+		weeks: 8,
+		gate: gate(2)
+	},
+	{
+		n: 3,
+		name: "First chords",
+		goal: "Em, Am, E, A and D, and changing between them without stopping.",
+		weeks: 8,
+		gate: gate(3)
+	},
+	{
+		n: 4,
+		name: "More chords",
+		goal: "C, G, Dm and the seventh chords; a three-chord song start to finish.",
+		weeks: 8,
+		gate: gate(4)
+	},
+	{
+		n: 5,
+		name: "Rhythm",
+		goal: "Down-up strumming patterns, muting, accents, power chords and palm muting.",
+		weeks: 6,
+		gate: gate(5)
+	},
+	{
+		n: 6,
+		name: "Riffs",
+		goal: "Low-string riffs, string crossing and dotted rhythms: real riffs from the first pieces.",
+		weeks: 12,
+		gate: gate(6)
+	},
+	{
+		n: 7,
+		name: "Blues",
+		goal: "Shuffle rhythm, the twelve-bar form, slides, hammer-ons and pull-offs.",
+		weeks: 6,
+		gate: gate(7)
+	},
+	{
+		n: 8,
+		name: "Pentatonic I",
+		goal: "The minor pentatonic box, bends and vibrato, your first licks.",
+		weeks: 6,
+		gate: gate(8)
+	},
+	{
+		n: 9,
+		name: "Barre chords",
+		goal: "F, the E and A shapes, movable power chords, suspended chords.",
+		weeks: 10,
+		gate: gate(9)
+	},
+	{
+		n: 10,
+		name: "The neck map",
+		goal: "Every note on the low strings, octaves, triads and the CAGED shapes.",
+		weeks: 10,
+		gate: gate(10)
+	},
+	{
+		n: 11,
+		name: "Pentatonic II",
+		goal: "All five positions, major pentatonic, phrasing, soloing over a loop.",
+		weeks: 17,
+		gate: gate(11)
+	},
+	{
+		n: 12,
+		name: "Scales and theory",
+		goal: "The major scale, intervals, keys and the chords built from them.",
+		weeks: 22,
+		gate: gate(12)
+	},
+	{
+		n: 13,
+		name: "Fingerstyle",
+		goal: "Thumb and fingers, arpeggio patterns, Travis picking, a classical study.",
+		weeks: 12,
+		gate: gate(13)
+	},
+	{
+		n: 14,
+		name: "Lead technique",
+		goal: "Legato, string skipping, speed, harmonics and double stops.",
+		weeks: 14,
+		gate: gate(14)
+	},
+	{
+		n: 15,
+		name: "Modes and jazz basics",
+		goal: "Dorian, Mixolydian, ii-V-I, seventh-chord arpeggios, swing feel.",
+		weeks: 10,
+		gate: gate(15)
+	},
+	{
+		n: 16,
+		name: "Advanced expression",
+		goal: "Tapping, sweeps, hybrid picking, odd time, transcribing by ear.",
+		weeks: 14,
+		gate: gate(16)
+	}
+];
+//#endregion
+//#region src/woodshed-core/course-kit.ts
+const E_STANDARD = [
+	40,
+	45,
+	50,
+	55,
+	59,
+	64
+];
+/** Amp and pickup settings: amp('cw', gain 3, isf 5, pickup 5, 'Reverb: Plate') */
+const amp = (voice, gain, isf, pickup, fx) => ({
+	voice,
+	gain,
+	isf,
+	pickup,
+	...fx ? { fx } : {}
+});
+/** the same note, the same duration, repeated */
+const rep$1 = (tok, n) => Array(n).fill(tok).join(" ");
+/** one beat: the same duration and mark on several notes at once: chord('4', ['0:0', '1:2'], 'pm') */
+const chord$1 = (dur, notes, mark = "") => `${dur}(${notes.map((n) => n + mark).join(" ")})`;
+/** a four-beat bar of one chord, strummed once per beat: strum4(EM) */
+const strum4 = (notes) => rep$1(chord$1("4", notes), 4);
+const SHAPES = {
+	Em: [
+		"0:0",
+		"1:2",
+		"2:2",
+		"3:0",
+		"4:0",
+		"5:0"
+	],
+	Am: [
+		"1:0",
+		"2:2",
+		"3:2",
+		"4:1",
+		"5:0"
+	],
+	E: [
+		"0:0",
+		"1:2",
+		"2:2",
+		"3:1",
+		"4:0",
+		"5:0"
+	],
+	A: [
+		"1:0",
+		"2:2",
+		"3:2",
+		"4:2",
+		"5:0"
+	],
+	D: [
+		"2:0",
+		"3:2",
+		"4:3",
+		"5:2"
+	],
+	Dm: [
+		"2:0",
+		"3:2",
+		"4:3",
+		"5:1"
+	],
+	C: [
+		"1:3",
+		"2:2",
+		"3:0",
+		"4:1",
+		"5:0"
+	],
+	G: [
+		"0:3",
+		"1:2",
+		"2:0",
+		"3:0",
+		"4:0",
+		"5:3"
+	],
+	Cadd9: [
+		"1:3",
+		"2:2",
+		"3:0",
+		"4:3",
+		"5:3"
+	],
+	Em7: [
+		"0:0",
+		"1:2",
+		"2:0",
+		"3:0",
+		"4:0",
+		"5:0"
+	],
+	A7: [
+		"1:0",
+		"2:2",
+		"3:0",
+		"4:2",
+		"5:0"
+	],
+	D7: [
+		"2:0",
+		"3:2",
+		"4:1",
+		"5:2"
+	],
+	E7: [
+		"0:0",
+		"1:2",
+		"2:0",
+		"3:1",
+		"4:0",
+		"5:0"
+	],
+	G7: [
+		"0:3",
+		"1:2",
+		"2:0",
+		"3:0",
+		"4:0",
+		"5:1"
+	],
+	B7: [
+		"1:2",
+		"2:1",
+		"3:2",
+		"4:0",
+		"5:2"
+	]
+};
+/** A technique drill: a few bars you repeat with the click. */
+const drill = (d) => ({
+	kind: "drill",
+	req: [],
+	mins: 4,
+	tuning: E_STANDARD,
+	...d
+});
+/**
+* A piece or exercise written out as tab: its phrases (a few bars each, in order), then the part played whole.
+* The part's own tab is the phrases' bars joined, so write each bar once.
+*/
+function tabPart(p, phrases) {
+	const tuning = p.tuning ?? E_STANDARD;
+	const out = phrases.map((ph, i) => ({
+		id: ph.id,
+		name: ph.name,
+		lane: "songs",
+		fret: p.fret,
+		kind: "phrase",
+		mins: ph.mins ?? 5,
+		req: ph.req ?? (i === 0 ? p.req ?? [] : [phrases[i - 1].id]),
+		start: ph.start ?? p.start,
+		target: ph.target ?? p.target,
+		own: ph.own ?? p.own,
+		why: ph.why ?? `${p.name}, part ${i + 1} of ${phrases.length}.`,
+		how: ph.how,
+		tab: ph.tab,
+		tuning,
+		part: p.id,
+		collection: p.collection,
+		gear: p.gear,
+		time: p.time,
+		amp: ph.amp ?? p.amp
+	}));
+	out.push({
+		id: p.id,
+		name: p.name,
+		lane: "songs",
+		fret: p.fret,
+		kind: "song",
+		mins: 8,
+		req: [...phrases.map((x) => x.id), ...p.extraReq ?? []],
+		start: p.start,
+		target: p.target,
+		own: p.own,
+		why: p.why,
+		how: p.how ?? [
+			"Play it from the first bar to the last without stopping, with the click.",
+			"A mistake is not a reason to stop: keep your place and come back in.",
+			"Log it clean only when the whole pass was clean."
+		],
+		tab: phrases.flatMap((x) => x.tab),
+		tuning,
+		collection: p.collection,
+		gear: p.gear,
+		time: p.time,
+		amp: p.amp
+	});
+	return out;
+}
+/** A part (and its phrases) whose bars come from a song file in data/songs. Same shape as tabPart(), but with `src` instead of written bars. */
+function songPart(p, phrases) {
+	const out = phrases.map((ph, i) => ({
+		id: ph.id,
+		name: ph.name,
+		lane: "songs",
+		fret: p.fret,
+		kind: "phrase",
+		mins: ph.mins ?? 5,
+		req: ph.req ?? (i === 0 ? p.req ?? [] : [phrases[i - 1].id]),
+		start: ph.start ?? p.start,
+		target: ph.target ?? p.target,
+		own: ph.own ?? p.own,
+		why: ph.why ?? `${p.name}, part ${i + 1} of ${phrases.length}.`,
+		how: ph.how,
+		src: {
+			song: p.song,
+			track: p.track,
+			from: ph.from,
+			to: ph.to
+		},
+		part: p.id,
+		collection: p.collection,
+		tuning: p.tuning ?? E_STANDARD,
+		gear: p.gear,
+		amp: ph.amp ?? p.amp,
+		inferred: p.inferred
+	}));
+	out.push({
+		id: p.id,
+		name: p.name,
+		lane: "songs",
+		fret: p.fret,
+		kind: "song",
+		mins: 8,
+		req: [...phrases.map((x) => x.id), ...p.extraReq ?? []],
+		start: p.start,
+		target: p.target,
+		own: p.own,
+		why: p.why,
+		how: p.how ?? [
+			"Play it from the first bar to the last without stopping, with the click.",
+			"A mistake is not a reason to stop: keep your place and come back in.",
+			"Log it clean only when the whole pass was clean."
+		],
+		src: {
+			song: p.song,
+			track: p.track,
+			from: p.bars[0],
+			to: p.bars[1]
+		},
+		collection: p.collection,
+		tuning: p.tuning ?? E_STANDARD,
+		gear: p.gear,
+		amp: p.amp,
+		inferred: p.inferred
+	});
+	return out;
+}
+//#endregion
+//#region src/woodshed-core/stages/songbook/blue-and-pixies.ts
+const coverCollections = [{
+	key: "mind",
+	title: "Where Is My Mind?",
+	by: "Pixies · Ramón cover",
+	stage: 9,
+	performanceId: "J-O-f3HFrPw",
+	videoId: "ZXLqTE8OwHY",
+	tag: "Intro and verse",
+	note: "Two layers in the clip. Learn the bright repeating line first, then the chords underneath it. The tab lesson shows the lead around 0:20."
+}, {
+	key: "blue-jovic",
+	title: "blue",
+	by: "yung kai · Jovic cover",
+	stage: 11,
+	performanceId: "Y-6BFXWIpNY",
+	videoId: "iLpolT8IyhE",
+	tag: "Instrumental break",
+	note: "The guitar break from about 0:02 to 0:36, including both endings. Adapted to the clip by ear with help from the solo tutorial. Count three notes per click."
+}];
+const mind = {
+	collection: "mind",
+	fret: 9,
+	target: 71,
+	time: "4/4"
+};
+const lead = tabPart({
+	...mind,
+	id: "mind-hook",
+	name: "Where Is My Mind? · Lead loop",
+	start: 42,
+	amp: amp("cr", 4, 4, 1, "Reverb: Room"),
+	gear: "No capo. Guitar volume 10, tone 8. Room level 2/10. If both notes smear together, lower gain to 3.",
+	why: "This is the high part over the strumming. Learn one cycle and loop it with the clip from about 0:14.",
+	how: ["Keep the index across the two thinnest strings at fret 4. Place the middle finger on B5.", "Alternate strings with a small pick movement. Let the high E string ring as you move on B."]
+}, [{
+	id: "mind-rock",
+	name: "Two strings · The hook",
+	tab: ["8(4:5) 8(5:4) 8(4:5) 8(5:4) 8(4:5) 8(5:4) 8(4:5) 8(5:4)"],
+	how: ["B means the second thinnest string. Pick B5 on the click and high E4 between clicks."]
+}, {
+	id: "mind-open",
+	name: "Lift and slide",
+	tab: ["8(4:4) 8(5:4) 8(4:4) 8(5:4) 16(4:5) 16(5:0) 16(4:5/) 16(4:4) 16(4:5) 16(5:0) 16(4:5) 16(5:0)"],
+	how: ["Lift the middle finger for B4. Halfway through, let the thin E ring open.", "Slide from fret 5 down to 4 on B. Play the last two beats twice as fast."]
+}]);
+const chordBar = (a, b) => [a, b].map((shape) => "8(" + shape.split(" ").slice(0, 2).join(" ") + ") 8(" + shape.split(" ").slice(0, 3).join(" ") + ") 8(" + shape + ") 16(" + shape + ") 16(" + shape + ")").join(" ");
+const rhythm = tabPart({
+	...mind,
+	id: "mind-chords",
+	name: "Where Is My Mind? · Rhythm loop",
+	start: 36,
+	amp: amp("cb", 4, 5, 4, "Reverb: Room"),
+	gear: "No capo. Guitar volume 9, tone 9. Room level 2/10. Keep the other effects off.",
+	why: "This is the repeating foundation Ramón strums at the start. The last two strums are a simplified pickup into each change.",
+	how: ["Each chord gets two clicks. Play down, down, down, down-up.", "Use small strokes on the low strings before opening up to the high strings."]
+}, [{
+	id: "mind-emove",
+	name: "E to C♯ minor",
+	tab: [chordBar("0:0 1:2 2:2 3:1 4:0 5:0", "1:4 2:6 3:6 4:5 5:4")],
+	how: ["Start with open E. Move the index to A4 for C♯ minor. Skip the low E.", "First try only the bottom two notes of each shape."]
+}, {
+	id: "mind-amove",
+	name: "G♯ to A",
+	tab: [chordBar("0:4 1:6 2:6 3:5 4:4 5:4", "0:5 1:7 2:7 3:6 4:5 5:5")],
+	how: ["Barre fret 4 with your index. Slide the entire shape up one fret for A. Release pressure before moving."]
+}]);
+const triplets = (s) => s.split(" ").map((note) => note === "-" ? "r8t" : "8t(" + note + ")").join(" ");
+const theme = triplets("4:12 4:14/ 4:17 5:17 5:16 5:14 4:16 4:16~ 4:16 4:17 5:14 4:17");
+const answer = triplets("3:16 3:16~ 3:16~ 3:13 3:14 3:16/ 3:20 3:20~ 3:20~ 4:17 4:17~ 4:17~");
+const blue = tabPart({
+	id: "blue-break",
+	name: "blue · Jovic’s instrumental",
+	collection: "blue-jovic",
+	fret: 11,
+	start: 38,
+	target: 65,
+	time: "4/4",
+	amp: amp("cw", 3, 6, 5, "Reverb: Hall"),
+	gear: "No capo. Guitar volume 10, tone 7. Set Hall level near 3/10. Leave MOD and DLY off. Pick gently near the neck.",
+	why: "Play the soft low pickup, both high melodies and the last held note. Each click divides into three equal steps.",
+	how: [
+		"Count ONE-and-a, TWO-and-a. Place the first note of each group on the click.",
+		"Let the notes breathe. Slide on one string and use a tiny vibrato on longer notes.",
+		"The last note fades into the vocal. The ornaments and exact holds are approximate."
+	]
+}, [
+	{
+		id: "blue-intro",
+		name: "Low pickup",
+		tab: [triplets("3:9 3:8 2:9 3:9 3:8 2:9 3:9 3:8 2:9 3:9/ 3:11/ 3:13")],
+		how: ["Use G9, G8 and D9 for the repeating figure. Finish by moving up G toward the double dots."]
+	},
+	{
+		id: "blue-hook",
+		name: "The high melody",
+		tab: [theme, answer],
+		start: 32,
+		how: ["Find the double dots at fret 12. Start on B12. Slide from 14 to 17 and cross to high E17.", "Move your hand toward the body for the G16 to G20 slide. Aim for the pitch before adding vibrato."]
+	},
+	{
+		id: "blue-rise",
+		name: "First ending · Rising notes",
+		tab: [triplets("4:12 4:14/ 4:17 5:17 5:16 4:16 4:16~ 4:16~ 4:16~ 5:19 5:17 5:16"), triplets("5:12 5:12 5:12/ 5:14 5:14 5:14/ 5:16 5:16 5:16 4:16 4:16~ 4:16~")],
+		how: ["Play the descending three notes on the thinnest string. Shift to 12 and play the rising groups lightly."]
+	},
+	{
+		id: "blue-again",
+		name: "Return to the melody",
+		tab: [theme, answer],
+		how: ["Return to B12. This time listen for the held E before you start the closing figure."]
+	},
+	{
+		id: "blue-close",
+		name: "Last answer and fade",
+		tab: [triplets("5:16 5:19 5:16 4:17 4:14 4:16 3:16 4:16 4:17 5:14 4:17 4:17~"), "2(4:17~) 2(4:16)"],
+		how: ["Play high E16, 19, 16 with your index and little finger. Cross back to the B string.", "Hold B17, then move down one fret and let it fade."]
+	}
+]);
+const coverItems = [
+	...lead,
+	...rhythm,
+	...blue
+];
+//#endregion
+//#region src/woodshed-core/stages/songbook/shinunoga.ts
+const shinCollection = {
+	key: "shinunoga",
+	title: "Shinunoga E-Wa",
+	by: "Fujii Kaze · Kyle Playz clip",
+	stage: 7,
+	tag: "Chorus lead",
+	videoId: "WxwktyGnPec",
+	performanceId: "yvhIYmmNbS0",
+	note: "Just the electric lead after the vocal pickup. Fingering adapted from Eshan Kesari’s tab. The middle fill and cut-off ending are approximations."
+};
+const shinItems = tabPart({
+	id: "shin-lead",
+	name: "Shinunoga E-Wa · Clip lead",
+	fret: shinCollection.stage,
+	collection: shinCollection.key,
+	time: "4/4",
+	start: 42,
+	target: 79,
+	amp: amp("o1", 4, 5, 1, "Reverb: Plate"),
+	gear: "E standard, no capo. Try the bridge pickup with light plate reverb (2/10). Back off the tone knob a little if the top notes sound sharp.",
+	why: "Play the chorus in the Kyle Playz short, from the first guitar answer to the cut. The click is in half time.",
+	how: [
+		"Count four even notes per click. Start with the index at fret 9 and the little finger at 12.",
+		"Shift down to fret 7 for the middle phrase. Slide up and back on the B string.",
+		"Return to the first shape for one bar. The loop leaves a short breath where the clip cuts."
+	]
+}, [
+	{
+		id: "shin-call",
+		name: "Opening hook",
+		tab: ["16(3:9) 16(3:12) 16(3:9) 16(2:12) 16(3:9) 16(2:12) 16(2:9) 16(2:12) 16(3:9) 16(3:12) 16(3:9) 16(2:12) 16(3:9) 16(2:12) 8(2:9)"],
+		how: ["Anchor your index at G9. Reach G12 with your little finger and come straight back.", "Move to D12 without letting G ring. The second pass ends on D9."]
+	},
+	{
+		id: "shin-repeat",
+		name: "Hook into the shift",
+		tab: ["16(3:9) 16(3:12) 16(3:9) 16(2:12) 16(3:9) 16(2:12) 16(2:9) 16(2:12) 16(3:9) 16(3:12) 16(3:9) 16(2:12) 16(3:9) 16(2:12) 16(2:9) 16(2:7)"],
+		how: ["Repeat the hook. On the last subdivision move your index down to D7, ready for the climb."]
+	},
+	{
+		id: "shin-slide",
+		name: "Climb and slide",
+		start: 36,
+		tab: ["16(2:7) 16(2:9) 16(2:10) 16(3:7) 16(4:10/) 16(4:12/) 8(4:10) 4(3:9) 16(2:7) 16(2:9) 8(2:7)"],
+		how: ["Play A, B and C on the D string, then D on G7. Mute G before landing on B10.", "Slide from B10 to B12 and back without lifting. The low answer here is approximate."]
+	},
+	{
+		id: "shin-answer",
+		name: "Second slide and answer",
+		start: 36,
+		tab: ["16(2:7) 16(2:9) 16(2:10) 16(3:7) 16(4:10/) 16(4:12/) 8(4:10) 8.(3:8) 16(3:7) 16(3:8) 16(3:9) 8(3:8)"],
+		how: ["Repeat the climb, then land one fret lower than last time on G8.", "Keep fingers one, two and three over frets 7, 8 and 9 for the quick turn."]
+	},
+	{
+		id: "shin-return",
+		name: "Last hook",
+		tab: ["16(3:9) 16(3:12) 16(3:9) 16(2:12) 16(3:9) 16(2:12) 16(2:9) 16(2:12) 16(3:9) 16(3:12) 16(3:9) 16(2:12) 16(3:9) 16(2:12) 16(2:9) r16"],
+		how: ["Return to G9. Stop the strings after D9 and leave the final subdivision quiet before looping."]
+	}
+]);
+//#endregion
+//#region src/woodshed-core/stages/songbook/vice-reveal.ts
+const revealCollection = {
+	key: "vice-reveal",
+	title: "GTA VI · Art Reveal",
+	by: "Guitar arrangement by Henrique Kuhn",
+	stage: 14,
+	videoId: "yTlG1ygVgt4",
+	tag: "One guitar",
+	note: "Start with the single-string melody. Add the harmony at 0:30, then tackle the run at 0:55. The click follows an estimated pulse."
+};
+const shared = {
+	collection: revealCollection.key,
+	fret: revealCollection.stage,
+	target: 140,
+	time: "4/4",
+	amp: amp("o1", 4, 5, 1, "Reverb: Plate"),
+	gear: "E standard, no capo. Bridge pickup, light plate reverb (2/10). Lower the gain if the two notes blur."
+};
+const hook = [
+	"4(3:14 4:13) 2(3:12 4:12) 4(3:9 4:8)",
+	"1(3:7 4:8)",
+	"4(3:10 4:10) 2(3:9 4:8) 4(3:12 4:12)",
+	"1(3:11 4:10)"
+];
+const melody = hook.map((bar) => bar.replace(/3:\d+ /g, ""));
+const single = tabPart({
+	...shared,
+	id: "vi-melody",
+	name: "Art Reveal · Melody only",
+	start: 65,
+	why: "Learn the top voice alone so the jump down the neck feels natural before you add the harmony.",
+	how: ["Use only the B string. Shift your whole hand down to fret 8.", "Pick the repeated 8 again on beat one. Let the last note sing for four clicks."]
+}, [{
+	id: "vi-b-call",
+	name: "Melody · Down to eight",
+	tab: melody.slice(0, 2),
+	how: ["Count one, two, hold, four. Pick again on the next one and hold for the bar."]
+}, {
+	id: "vi-b-reply",
+	name: "Melody · The answer",
+	tab: melody.slice(2),
+	how: ["Keep the same rhythm. Look at fret 12 before you move back up."]
+}]);
+const run$1 = ["1:12 2:10 1:14 2:12 2:10 2:14 2:12 3:10 2:14 3:12 3:10 3:14 3:12 4:12 3:14 4:15", "4:13 5:12 4:15 5:13 5:12 5:15 5:13 5:17 5:15 5:19 5:17 5:20 5:19 5:22 5:20 4:22"].map((bar) => bar.split(" ").map((note) => "16(" + note + ")").join(" "));
+const full = tabPart({
+	...shared,
+	id: "vi-full",
+	name: "Art Reveal · Harmony and solo",
+	start: 55,
+	why: "Play both voices with one pick stroke, then let the single-note run take over.",
+	how: [
+		"Repeat the four-bar hook twice. Release fretting pressure to mute between passes.",
+		"Count four notes to a click in the run. Aim for the top fret on the following downbeat.",
+		"Keep the same tone throughout or switch to the solo setting when practising the run alone."
+	]
+}, [
+	{
+		id: "vi-pairs",
+		name: "Two strings · First pass",
+		tab: hook,
+		how: ["Brush only G and B. Use a small barre when the frets match.", "Keep B8 held as the G string moves down from 9 to 7. Let both notes ring."]
+	},
+	{
+		id: "vi-repeat",
+		name: "Repeat into the solo",
+		tab: hook,
+		how: ["Repeat the same shapes. During the last hold find fret 12 on the A string with your eyes."]
+	},
+	{
+		id: "vi-cross",
+		name: "Solo · Cross four strings",
+		tab: run$1.slice(0, 1),
+		start: 40,
+		amp: amp("o1", 5, 5, 1, "Reverb: Plate"),
+		how: ["Start on A12. Alternate down and up, accenting the first of every four notes.", "Mute the strings you leave behind with the edge of your palm."]
+	},
+	{
+		id: "vi-climb",
+		name: "Solo · Race to the top",
+		tab: run$1.slice(1),
+		start: 40,
+		amp: amp("o1", 5, 5, 1, "Reverb: Plate"),
+		how: ["Shift your index up the high E string with each pair. Use the double dots at 12 and 24 for orientation.", "The last note crosses back to B22. High E24 starts the next bar."]
+	},
+	{
+		id: "vi-finish",
+		name: "Solo · Last slide",
+		tab: ["2(5:24) 2(5:22)", "8(5:10/) 2..(5:17)"],
+		amp: amp("o1", 5, 5, 1, "Reverb: Plate"),
+		how: ["Hold the top notes with a narrow vibrato. Release before moving to fret 10.", "Pick once at 10 and slide to 17 on the high E. Let it ring."]
+	}
+]);
+const revealItems = [...single, ...full];
+//#endregion
+//#region src/woodshed-core/stages/songbook/careless-whisper.ts
+const carelessCollection = {
+	key: "careless-whisper",
+	title: "Careless Whisper",
+	by: "George Michael · Guitar by Joshua Cruz",
+	stage: 8,
+	tag: "Sax hook",
+	videoId: "TJHH__Ru0d4",
+	note: "The lead from the 35-second clip. Learn the slide, answer it four frets lower, then try both endings. Timing is adapted for the click."
+};
+const high = "8(4:17) 8(4:15) 8(3:14) 8(2:15) 8(4:17) 8(4:15) 4(3:14)";
+const low = "8(4:13) 8(4:11) 8(3:10) 8(2:12) 8(4:13) 8(4:11) 4(3:10)";
+const descent = "8(4:11) 8(4:10) 8(3:10) 8(2:12) 8(2:8) 8(2:7) 8(2:8) 8(2:10)";
+const carelessItems = tabPart({
+	id: "cw-lead",
+	name: "Careless Whisper · Full lead",
+	collection: carelessCollection.key,
+	fret: 8,
+	start: 48,
+	target: 77,
+	time: "4/4",
+	amp: amp("o1", 4, 6, 5, "Reverb: Plate"),
+	gear: "No capo. Try the neck pickup with light plate reverb (2/10). If the fast notes blur, turn gain down to 3.",
+	why: "Make the guitar sing the sax line. Give the long notes a gentle vibrato after the pitch settles.",
+	how: [
+		"Start at 48 bpm. Keep the first finger near fret 14 for the high answer.",
+		"Shift down four frets as a unit. Leave the high E muted.",
+		"Climb back to the hook once, then land on B15 and let it ring."
+	]
+}, [
+	{
+		id: "cw-slide",
+		name: "The opening slide",
+		tab: ["4(3:9) 8(3:9) 8(3:10) 4(3:12) 8(3:12/) 8(3:14)", "4(4:15) 4(3:14) 2(4:15)"],
+		how: ["Start on the G string with your index at 9. Use your ring finger at 12.", "Pick 12 again and slide to 14 without lifting. Reach B15 with your little finger."]
+	},
+	{
+		id: "cw-hook",
+		name: "High call and low answer",
+		tab: [high, low],
+		how: ["Use little, middle, index, middle for the first four notes on B, B, G and D.", "Repeat the first three notes and hold the third. Move the shape down four frets for the answer."]
+	},
+	{
+		id: "cw-turn",
+		name: "First ending · Back up the neck",
+		tab: [descent, "4(3:7) 8(3:9) 8(3:10) 4(3:12) 4(3:14)"],
+		how: ["After D12, move your index to D7 and use your middle finger on D8.", "Change strings at G7 and climb to 14. The next high note starts on the B string."]
+	},
+	{
+		id: "cw-last",
+		name: "Second pass · Final D",
+		tab: [
+			high,
+			low,
+			descent,
+			"4(3:7/) 8(3:9) 8(3:10) 4(3:12) 4(3:14)",
+			"1(4:15)"
+		],
+		how: ["Return straight to the high call. Skip the opening slide this time.", "Glide into G9 on the last climb. Finish on B15 with slow vibrato and mute the G string."]
+	}
+]);
+const ITEMS_COME_AS_YOU_ARE = songPart({
+	id: "sb-come-as-you-are",
+	name: "Come As You Are: the riff",
+	fret: 6,
+	collection: "sb-come-as-you-are",
+	song: "come-as-you-are",
+	track: 0,
+	bars: [1, 3],
+	start: 70,
+	target: 120,
+	amp: amp("cr", 4, 5, 5, "Modulation: Chorus/Flanger"),
+	why: "The riff is only two strings, but it never stops moving: steady eighth notes with one tied note you must not pick twice.",
+	req: ["p-alt", "p-cross"]
+}, [{
+	id: "sb-come-as-you-are-1",
+	name: "Pickup and first bar",
+	from: 1,
+	to: 2,
+	how: [
+		"Bar 1 is only a pickup. It sits at the end of a 4/4 bar, so count 1 + 2 + 3 and start on the + of 3: low E open, open, then first fret (the three eighths 3+, 4, 4+).",
+		"Bar 2 starts on beat 1 with a quarter note: low E string, fret 2. Hold it for the whole beat, then count \"2 + 3 + 4 +\" for the six eighths.",
+		"Eighths in bar 2 jump between strings: A open then low E fret 2 (twice), then low E fret 2 and fret 1 on 4 and the + of 4. Keep strict down-up picking."
+	]
+}, {
+	id: "sb-come-as-you-are-2",
+	name: "Second bar and the tie",
+	from: 3,
+	to: 3,
+	how: [
+		"Count 1 + 2 + 3 + 4 + all the way through: eight steady eighths. It goes low E open, A fret 2, low E open, low E open.",
+		"The last open E of beat 2 is tied to the next one: the \"(0)\" in the sheet. Pick it once on the + of 2 and let it ring through beat 3, do not pick again.",
+		"Then A fret 2, low E open, and low E fret 1 on the + of 4, which leads straight back into bar 2 when the riff repeats."
+	]
+}]);
+const COLLECTION_COME_AS_YOU_ARE = {
+	key: "sb-come-as-you-are",
+	title: "Come As You Are",
+	by: "Nirvana",
+	note: "The famous riff is two strings and three bars, but the string hopping and the tied note take patience. It teaches steady eighth notes and clean muting.",
+	stage: 6,
+	song: "come-as-you-are",
+	tag: "E standard"
+};
+const ITEMS_SUNSHINE_OF_YOUR_LOVE = songPart({
+	id: "sb-sunshine-of-your-love",
+	name: "Sunshine of Your Love: the riff",
+	fret: 6,
+	collection: "sb-sunshine-of-your-love",
+	song: "sunshine-of-your-love",
+	track: 0,
+	bars: [1, 2],
+	start: 65,
+	target: 112,
+	amp: amp("cr", 5, 6, 5, "Reverb: Room"),
+	why: "The first real rock riff: the rests are as important as the notes, so it teaches you to count and to leave space.",
+	req: ["p-alt", "p-cross"]
+}, [{
+	id: "sb-sunshine-of-your-love-1",
+	name: "Bar 1: the run and the low answers",
+	from: 1,
+	to: 1,
+	how: [
+		"Count \"1 + 2 + 3 + 4 +\". Beats 1 to 2+ are four steady eighths all on the A string: fret 5, 5, 3, 5. Down-up, down-up.",
+		"Beat 3 is a silent eighth rest, then low E fret 5 on the + of 3. Another eighth rest on beat 4, then low E fret 4 on the + of 4. The notes only land on the \"+\" sides.",
+		"Stop your pick or lift your fretting finger on each rest so the bar has real gaps. Silence is what makes this riff swing."
+	]
+}, {
+	id: "sb-sunshine-of-your-love-2",
+	name: "Bar 2: off-beats and the finish",
+	from: 2,
+	to: 2,
+	how: [
+		"Both beats 1 and 2 start with an eighth rest. Low E fret 3 lands on the + of 1, then A string fret 5 on the + of 2.",
+		"Beats 3 and 4 are quarter notes, not eighths: D string fret 3 on beat 3, A string fret 5 on beat 4. Let each ring for a full beat.",
+		"Count \"1 + 2 + 3 4\" out loud. Loop bar 2 into bar 1 until the rests feel natural, then play the whole riff."
+	]
+}]);
+const COLLECTION_SUNSHINE_OF_YOUR_LOVE = {
+	key: "sb-sunshine-of-your-love",
+	title: "Sunshine of Your Love",
+	by: "Cream",
+	note: "Two bars, but half of them are rests. It teaches off-beat counting and playing across the low three strings with a gritty crunch tone.",
+	stage: 6,
+	song: "sunshine-of-your-love",
+	tag: "E standard"
+};
+const ITEMS_KICK_BACK = songPart({
+	id: "sb-kick-back",
+	name: "Kick Back: the whole guitar part",
+	fret: 14,
+	collection: "sb-kick-back",
+	song: "kick-back",
+	track: 0,
+	bars: [1, 24],
+	start: 56,
+	target: 102,
+	own: 4,
+	amp: {
+		...amp("cb", 6, 3, 1, "Reverb: Spring"),
+		fxLevel: 2,
+		note: "Starting point for Gabriel Armenta’s cover, based on the supplied AmpliTube preset screenshots. For more sustain on the bends, optionally turn Gain up to 7; keep the dead strokes crisp. The knob values are an approximation for your Blackstar."
+	},
+	gear: "Use the same preset through the whole tab: Gabriel’s Fender-style clean amp is pushed by overdrive, so aim for bright crunch, not heavy metal distortion. The Rig screen explains the source effect chain. With no adjustable pedal-style noise gate in this setup, mute the strings you are not playing.",
+	why: "A relentless sixteenth-note riff: dead strokes, two-note dyads, slides, harmonics and four unison bends. The picking hand never stops while the fretting hand mutes and jumps.",
+	req: [
+		"t-sixteenth",
+		"r-chug",
+		"p-palm",
+		"v-slide",
+		"v-bend-full",
+		"f-high",
+		"f-shift",
+		"v-pinch"
+	]
+}, [
+	{
+		id: "sb-kick-back-1",
+		name: "Bars 1-2: the opening riff and the 14s",
+		from: 1,
+		to: 2,
+		start: 56,
+		target: 102,
+		how: [
+			"Bar 1: a muted stab on the top four strings, then high e 19 (let it slide off down the neck), then low E 6 6 6, A 4, low E 6, A 3. All sixteenths.",
+			"Then low E 1, 5, 5, 3, 5, 6, a one-sixteenth rest, and a last low E 6. Keep the picking hand moving through the rest so the beat stays even.",
+			"Bar 2: low E 6, A 4, low E 6, then four dead strokes on B and high e. Then 14 14 14 13 on both strings at once: flatten your index over both and stay relaxed.",
+			"Finish with D and A 8 8 8, then G and D 6 6, then D and A 8 8. The 13 slides off the neck on the sheet."
+		]
+	},
+	{
+		id: "sb-kick-back-2",
+		name: "Bars 3-5: dead strokes and dyads",
+		from: 3,
+		to: 5,
+		start: 58,
+		target: 102,
+		how: [
+			"Every X is a dead stroke across all six strings: lay the fretting hand flat. Bar 3: X, G and D 5 5, X, A and low E 8 8, X, D and A 7 7, X, D and A 7 7.",
+			"Then D and A 5 5, 7 7, 8 8, 8 8, 8 8, then G and D 6 6, D and A 8 8, and a last X. Bar 4 is the same groove picked up one sixteenth further on: it opens on G and D 5 5.",
+			"Bar 5 starts on X, D and A 7 7, X, 7 7, 5 5, 7 7, then 8 8 three times and G and D 6 6. Then D and A 8 8 (the D slides on into one more D 8).",
+			"Bar 5 closes with a little line, one sixteenth each: B 11, G 10, G 9, D 10. Aim to land them in time."
+		]
+	},
+	{
+		id: "sb-kick-back-3",
+		name: "Bars 6-8: stabs and the falling shape",
+		from: 6,
+		to: 8,
+		start: 54,
+		target: 102,
+		own: 4,
+		how: [
+			"Bar 6: G 9, D 10, then a stab on B 6, G 6, D 8, three dead strokes across the top four strings, the stab again, three more dead strokes.",
+			"Then three stabs of B 10, G 8, D 10, a dead stroke, and two more of those stabs. Bar 7 opens with that same B 10, G 8, D 10 stab.",
+			"Bar 7 repeats the stab-and-dead pattern, then ends with a three-note shape (e, B, G) 14 13 14, then 13 12 13, then 12 11 12: down one fret at a time.",
+			"Bar 8 opens on e 11, B 10, G 11, then e 9, B 9, G 10, then four dead strokes, the B 6 G 6 D 8 stab and the pattern again. Mute the unused strings with the picking hand."
+		]
+	},
+	{
+		id: "sb-kick-back-4",
+		name: "Bars 9-11: slide line and harmonics",
+		from: 9,
+		to: 11,
+		start: 50,
+		target: 102,
+		own: 4,
+		how: [
+			"Bar 9: after the usual stabs, a short line: G 5 with A 3, G 3 with A 1, D 7 with low E 5, D 4 with low E 2 (the A string is muted), then B 11 D 8, B 10 D 7, B 11 D 8 and e 10 G 7.",
+			"Bar 10 starts with e 9 and G 6, e 10 and G 7 (B muted). Then single G notes: 9, 9 sliding up to 10 and back to 9, 7, 6, 9 sliding down to 7.",
+			"Then D string 7, 5, 3, 5 sliding up to 7. The last sixteenth is a natural harmonic on e 5: touch the string lightly over the fret wire and pick.",
+			"Bar 11: natural harmonics on 5 on B, G, D, G, e. Then B 6 G 7 D 8 three times, dead strokes, B 8 G 7 D 8, dead, dead, B 7 G 6 D 7, dead, dead."
+		]
+	},
+	{
+		id: "sb-kick-back-5",
+		name: "Bars 12-14: high runs, mutes, unison bend",
+		from: 12,
+		to: 14,
+		start: 52,
+		target: 102,
+		own: 4,
+		how: [
+			"Bar 12: two-note shapes on B and D with a muted G between: 15 and 12, 14 and 11, 13 and 10, 12 and 9, 11 and 8, a dead stroke, then 11 and 8 three times, 10 and 7, 11 and 8.",
+			"Then power chords on low E, A, D: open E5 (0 2 2), then 2 4 4, then 4 6 6 three times; the middle one of those three is palm-muted.",
+			"Bar 13: 4 6 6 on E, A, D, then A, D, G for 4 6 6 and 6 8 8, then four on E A D, 5 7 7, 7 9 9, four more 4 6 6, 2 4 4, a rest, 4 6 6. Palm-mute the 5th and 11th chords.",
+			"Bar 14: rest, e 11 with B 14 bent a whole step up to match it (unison bend), rest, G D A 6 6 4, X, stabs 4 5 6 6 4 twice, X, D A E 7 7 5 three times, 5 5 6 7 7 5 twice, X, X, 6 6 4."
+		]
+	},
+	{
+		id: "sb-kick-back-6",
+		name: "Bars 15-18: the stabs and the strummed bar",
+		from: 15,
+		to: 18,
+		start: 56,
+		target: 102,
+		how: [
+			"Bar 15: X, two stabs of 4 4 5 6 6 4 (e to low E), X, G D A 6 6 4 three times, 4 5 6 6 4 twice, X, X, D A E 4 4 2, X, 2 2 2 4 4 2 twice, X.",
+			"Bar 16 is strummed sixteenths: five open E chords (0 2 2 1 0 0), six of x 0 2 2 2 x, then five of x 2 4 4 4 x (low E and high e muted). Change chord in time.",
+			"Bar 17: x 2 4 4 4 x twice, X, G D A 6 6 4, X, 4 5 6 6 4 twice, X, D A E 7 7 5 three times, 5 5 6 7 7 5 twice, X, X, D A E 6 6 4.",
+			"Bar 18: X, two six-string stabs, X, then a falling line on G and A: 13 and 11, 11 and 9, 9 and 7, 8 and 6, 9 and 7, 9 and 7. End with D 7 A 7 E 5 four times, then 6 6 4 twice."
+		]
+	},
+	{
+		id: "sb-kick-back-7",
+		name: "Bars 19-21: the grind and the first bend",
+		from: 19,
+		to: 21,
+		start: 58,
+		target: 102,
+		how: [
+			"Bars 19 and 20 are three-string chords in sixteenths: 6 6 4, then 7 7 5, then 6 6 4. The set sits on D A E at the edges and on G D A in the middle: watch the string change.",
+			"Bar 19: D A E 6 6 4 twice, G D A 6 6 4 seven times, D A E 7 7 5 four times, D A E 6 6 4 three times. Bar 20: one D A E, seven G D A, four 7 7 5, four 6 6 4.",
+			"Bar 21 is a short bar of 14 sixteenths, not 16: seven G D A chords 6 6 4, a rest, then the unison bend: e 18 with B 21 bent a whole step up to it.",
+			"Then D and A 8 8 three times, G and D 6 6, and D and A 8 8. The bar ends early, so the next bar starts on the next sixteenth."
+		]
+	},
+	{
+		id: "sb-kick-back-8",
+		name: "Bars 22-24: groove again and four bends",
+		from: 22,
+		to: 24,
+		start: 56,
+		target: 102,
+		own: 4,
+		how: [
+			"Bars 22 and 23 are bars 3 and 4 again: dead strokes alternate with G and D 5 5, A and E 8 8, D and A 7 7, then 5 5, 7 7, 8 8 three times and G and D 6 6.",
+			"Bar 24 opens X, D and A 7 7, X, 7 7, then D and A 5 5, 7 7, then 8 8 three times, G and D 6 6, D and A 8 8.",
+			"Close with four unison bends in a row, one sixteenth each: e 15 with B 18, e 16 with B 19, e 17 with B 20, e 18 with B 21. Bend the B string a whole step up each time. Last sixteenth is a rest.",
+			"Get the pitch before you worry about the speed: bend to match the e string, hold, release, and move up one fret."
+		]
+	}
+]);
+const COLLECTION_KICK_BACK = {
+	key: "sb-kick-back",
+	title: "Kick Back",
+	by: "Kenshi Yonezu",
+	note: "Gabriel Armenta’s tab arrangement: nonstop sixteenths, dead strokes, dyads, slides and unison bends. Yewon’s cover is a separate performance reference, not the source of these tabs.",
+	stage: 14,
+	song: "kick-back",
+	tag: "E standard",
+	videoId: "s69ADgdgV3c",
+	videoLabel: "Gabriel Armenta · tab source",
+	performanceId: "epnuvyNj0FM",
+	performanceLabel: "Yewon · alternate cover"
+};
+//#endregion
+//#region src/woodshed-core/stages/songbook/ksop2t.ts
+const CRUNCH$3 = amp("sc", 6, 5, 1);
+const LEAD$4 = amp("o1", 5, 6, 1);
+const ITEMS_KSOP2T = songPart({
+	id: "sb-ksop2t",
+	name: "KSOP2T: the whole rhythm lead",
+	fret: 13,
+	collection: "sb-ksop2t",
+	song: "ksop2t",
+	track: 0,
+	bars: [1, 18],
+	start: 70,
+	target: 120,
+	own: 4,
+	amp: CRUNCH$3,
+	why: "A dense funk-metal rhythm part: sixteenth chops, six-string stabs, slides and a palm-muted climb. The picking hand never stops while the fretting hand jumps shapes.",
+	req: [
+		"t-sixteenth",
+		"r-chug",
+		"p-palm",
+		"v-slide",
+		"v-hammer",
+		"f-shift"
+	]
+}, [
+	{
+		id: "sb-ksop2t-1",
+		name: "Bars 1-2: the climb, stabs and chops",
+		from: 1,
+		to: 2,
+		how: [
+			"Bar 1 beat 1: low E frets 0, 2, 4, then open A. Beat 2: A fret 2, two stabs (A3 D3 G2 B1, low E and high e muted), then G fret 9. Keep the right hand moving in sixteenths.",
+			"X is a dead chop: lay the fretting fingers flat across the strings and strum. Beat 3 is chop, chop, G7, G9. Beat 4 is a chop and three open E chords.",
+			"Bar 2 is shape work: a six-string stab on frets 4 7 6 4 5 4, then 5 7 7 5 5 5 twice with a rest between, then four stabs of 5 7 7 6 5 (low E dead) and a rest.",
+			"End bar 2 with A and G string pairs: 7 and 9, 5 and 7, 7 and 9. Keep the D string muted with a finger tip between them."
+		]
+	},
+	{
+		id: "sb-ksop2t-2",
+		name: "Bars 3-4: pairs, slide and muted shapes",
+		from: 3,
+		to: 4,
+		how: [
+			"Bar 3: the pairs again (A5 G7, A7 G9, A5 G7), then a sixteenth rest. Next G9, G7, then D string frets 10, 9, 10, 10 and slide that last 10 down to 7.",
+			"Finish bar 3 with D7 plus B10 together, two dead chops, D5 plus B8, then D7 plus B10. The G string between them is muted, so lay a finger across it.",
+			"Bar 4 is mostly chops. Six chords ring: D5 G5 B5, then D7 B10, D5 B8, D7 B10, D5 G5 B5 and D7 B10 near the end. Everything else is a dead X."
+		]
+	},
+	{
+		id: "sb-ksop2t-3",
+		name: "Bars 5-6: lead line with slides",
+		from: 5,
+		to: 6,
+		amp: LEAD$4,
+		how: [
+			"Bar 5 beats 1 to 2: D5 B8 and D7 B10 (G muted), then G9 and B8. Then G9 slides down to 7 and the 7 pulls off to 5. Pick only the 9; the slide lands the 7 and the pull-off sounds the 5.",
+			"Then G7, G5, D7, three muted chops across A to B strings, one more D7 and two chops. Flick the finger off the string sideways for the pull-off.",
+			"Bar 6: D5, D7, three chops, then G7 slides up to 9, a second G9, and G7. Six chops follow and the last sixteenth is D7. Stay relaxed in the chops so the notes stand out."
+		]
+	},
+	{
+		id: "sb-ksop2t-4",
+		name: "Bars 7-8: shapes, climb and descent",
+		from: 7,
+		to: 8,
+		amp: LEAD$4,
+		own: 4,
+		how: [
+			"Bar 7: two chops, D7, D5, a six-string chop, then D5 with G5 and two chops. Beat 3 holds D5 G7 B8 and D6 G7, then three chops, one D7 and two more chops.",
+			"Bar 8: D5, D7, three chops, then G7 slides up to 9, a second G9, and G7. Three pairs climb: low E3 with D5, E4 with D6, E5 with D7 (A muted).",
+			"Close bar 8 with G9, B8, then G9 sliding down to G7. The slide is quick, so land the 7 on its own sixteenth."
+		]
+	},
+	{
+		id: "sb-ksop2t-5",
+		name: "Bars 9-11: the climb and palm-muted chords",
+		from: 9,
+		to: 11,
+		own: 4,
+		how: [
+			"Bar 9: G5, a rest, then four-string cycles across A, D, G, B: 8 10 10 10, then 10 12 12 12, then 11 14 13 12. Ends on a chord 12 14 14 13 and a dead chop.",
+			"Bar 10 steps down in stabs (A string first): 10 12 12 12, then 8 10 10 10, 7 10 9 8, 5 7 7 6 5, 3 5 5 5, then 1 3 3 3 twice, with chops and rests between.",
+			"The last stab of bar 10 and the first seven chords of bar 11 are palm-muted: rest the picking hand edge on the bridge. Same shape, A1 D3 G3 B3, low E and high e dead.",
+			"After the chords, bar 11 plays A and D pairs 7 9, 7 9, 5 7, 7 9, then open low E, then 7 9, 7 9, 5 7, 7 9. Lift the palm mute for these."
+		]
+	},
+	{
+		id: "sb-ksop2t-6",
+		name: "Bars 12-13: the short bar and the return",
+		from: 12,
+		to: 13,
+		how: [
+			"Bar 12 is short: ten sixteenths, not sixteen. Open low E, then B8 with G9, B8 with G9, a dead chop, B8 G9, chop, B8 G9, chop, B8 G7, and a rest. Count it as 10.",
+			"Bar 13 is the opening again: low E 0 2 4, A 0 2, two stabs, G9, chops, G7, G9, then three open E chords.",
+			"Join bar 12 into bar 13 without a hole: the rest at the end of bar 12 is only one sixteenth long."
+		]
+	},
+	{
+		id: "sb-ksop2t-7",
+		name: "Bars 14-16: stabs, climb and chords",
+		from: 14,
+		to: 16,
+		own: 4,
+		how: [
+			"Bar 14 starts like bar 2: stabs on 4 7 6 4 5 4, then 5 7 7 5 5 5, then 5 7 7 6 5 with rests and chops. It ends on stabs and a dead chop, not on pairs.",
+			"Bar 15: an open E chord, a chop, then 5 7 7 5 5 5, a rest, a higher stab 6 8 8 7 6 6, a rest. Then the low E 0 2 4 and A 0 2 climb, two stabs and G9.",
+			"Bar 16: G7, G9, a chop, three E chords, two chops, then the three stab shapes again with rests. Keep your place by counting the rests."
+		]
+	},
+	{
+		id: "sb-ksop2t-8",
+		name: "Bars 17-18: dyad run and the ending",
+		from: 17,
+		to: 18,
+		own: 4,
+		how: [
+			"Bar 17 beats 1 and 2: three stabs on 5 7 7 6 5 (low E muted), then dyads A7 G9, A5 G7 repeated with the D string muted. Beat 3 ends with B8 G7 and B6 G7.",
+			"After a rest comes the A and D string pairs: 7 and 7 twice, 5 and 5, then 7 and 7. These are barred dyads: bar across both strings with one finger.",
+			"Bar 18 is short: eleven sixteenths. Chop, then pairs 5 5, 7 7, 5 5, 7 7 on A and D strings, each separated by a chop. Last: G5 with D5, then A7 D7."
+		]
+	}
+]);
+const COLLECTION_KSOP2T = {
+	key: "sb-ksop2t",
+	title: "KSOP2T",
+	by: "Saved tab",
+	note: "KSOP2T is the name of the saved file; the real song title is unknown. Sixteenth-note rhythm lead with muted chops, six-string stabs, slides and a palm-muted climb. It trains clean muting and fast shape changes.",
+	stage: 13,
+	song: "ksop2t",
+	tag: "E standard"
+};
+const ITEMS_SGOP = songPart({
+	id: "sb-sgop",
+	name: "Hacking to the Gate: saved guitar part",
+	fret: 11,
+	collection: "sb-sgop",
+	song: "sgop",
+	track: 0,
+	bars: [1, 18],
+	start: 60,
+	target: 120,
+	own: 4,
+	amp: {
+		...amp("sc", 6, 4, 1),
+		note: "Suggested tight rock rhythm tone: bridge humbucker, moderate gain, no ambience so the muted strokes stay distinct. This is an approximation, not the guitarist’s exact gear."
+	},
+	why: "Non-stop sixteenth-note power chords with palm mutes and dead strokes between them. It builds a fast, quiet picking hand and clean shape changes.",
+	req: [
+		"t-sixteenth",
+		"p-palm",
+		"r-power",
+		"v-slide",
+		"r-chug",
+		"f-shift"
+	]
+}, [
+	{
+		id: "sb-sgop-1",
+		name: "Bars 1-2: the opening riff",
+		from: 1,
+		to: 2,
+		start: 60,
+		target: 120,
+		how: [
+			"Bar 1 opens with low E 16 (the sheet slides up into it), then A D G at 5 7 7 (the A string slides down to 4), D 7, then 5 5 3. One rest, then seven A D G chords at 2 5 4: six muted, one open.",
+			"Finish bar 1 with three chords at 1 3 3. Keep your picking hand moving without a pause: the rest is a gap in sound, not in the strumming.",
+			"Bar 2: one more 1 3 3 chord four times, then seven on E A D at 0 3 2, then five at 3 5 5. Palm-mute the 3 5 5 chords through the bar line into bar 3."
+		]
+	},
+	{
+		id: "sb-sgop-2",
+		name: "Bars 3-4: stabs and the single-note lick",
+		from: 3,
+		to: 4,
+		start: 60,
+		target: 120,
+		how: [
+			"Bar 3: two more 3 5 5 chords, then A D G stabs at 4 7 6: two, a dead stroke (X), one, a dead stroke, one. A dead stroke mutes all six strings. Two rests follow.",
+			"Then low E 16, and the little line on the G string: 7 5 6 7, one sixteenth each. A last rest finishes the bar.",
+			"Bar 4: A string 5 7 8, a rest, D 5, A 3, two rests, low E 16, then A D G 5 7 7, two dead strokes, E A D 1 3 3, a dead stroke, and 5 7 7 twice."
+		]
+	},
+	{
+		id: "sb-sgop-3",
+		name: "Bars 5-6: chord groove and dead hits",
+		from: 5,
+		to: 6,
+		start: 60,
+		target: 120,
+		how: [
+			"Bar 5: A D G 5 7 7, rest, 5 7 7, 3 5 5. Then four E A D chords at 3 5 5, a dead stroke, four A D G chords at 3 5 5, a dead stroke, and two E A D chords at 5 7 7.",
+			"Bar 6: one more 5 7 7, a dead stroke, five E A D chords at 1 3 3, and a dead stroke. The dead strokes must stay silent: lay the whole hand flat across the strings.",
+			"Bar 6 ends with seven palm-muted A D G chords at 1 3 3, then one open 3 5 5. Mute while you play the seven, then lift your palm for the last one."
+		]
+	},
+	{
+		id: "sb-sgop-4",
+		name: "Bars 7-8: the muted climb",
+		from: 7,
+		to: 8,
+		start: 60,
+		target: 120,
+		how: [
+			"Bar 7 is one long palm-muted run: six A D G chords at 3 5 5, then seven E A D chords at 5 7 7. Two shapes, one steady right hand.",
+			"It ends with a dead stroke and two open A D G chords at 5 7 7. The palm mute lifts for those last two.",
+			"Bar 8 is the groove of bar 5 again: the same chords and dead strokes in the same places. If bar 5 is clean, this one is free."
+		]
+	},
+	{
+		id: "sb-sgop-5",
+		name: "Bars 9-10: grooves then open A chords",
+		from: 9,
+		to: 10,
+		start: 60,
+		target: 120,
+		how: [
+			"Bar 9 is bar 6 again: 5 7 7, a dead stroke, five at 1 3 3, a dead stroke, and seven muted A D G chords at 1 3 3, then 3 5 5.",
+			"Bar 10: four palm-muted A D G chords at 3 5 5, then an A shape: A open, D 2, G 2, B 2, with low E and high e muted (X).",
+			"Then dead stroke, 1 3 3 twice (E A D), dead, A shape twice, dead, 3 5 5 twice (E A D), dead, and the A shape again to start bar 11. Mute the outer strings with the fretting hand."
+		]
+	},
+	{
+		id: "sb-sgop-6",
+		name: "Bars 11-14: the chopping chords",
+		from: 11,
+		to: 14,
+		start: 56,
+		target: 120,
+		own: 4,
+		how: [
+			"Bar 11: the A shape, a rest, then E A D 5 7 7 twice, a dead stroke, 3 5 5, dead, 0 2 2, dead. Five E A D chords at 1 3 3, a dead stroke, and A D G 5 7 7.",
+			"Bar 12 continues: 5 7 7 (A D G) then dead stroke, 3 5 5 twice, dead, 3 5 5 on A D G twice, dead, dead, two of 2 5 4, dead, dead, 5 7 7 twice, dead.",
+			"Bar 13 repeats the shapes: 3 5 5, dead, 0 2 2, dead, five 1 3 3, dead, two 5 7 7 (A D G), dead, two 3 5 5, dead. Bar 14: two 5 7 7, two dead, two 4 7 6, two dead, two 5 7 7.",
+			"Bar 14 ends: dead, 3 5 5, dead, 0 2 2, dead, 1 3 3. Learn this as pairs of chords with a dead stroke after them. Pick the pairs apart slowly first."
+		]
+	},
+	{
+		id: "sb-sgop-7",
+		name: "Bars 15-18: the long pairs and the ending",
+		from: 15,
+		to: 18,
+		start: 56,
+		target: 120,
+		own: 4,
+		how: [
+			"Bar 15: four more E A D 1 3 3, a dead stroke, A D G 5 7 7 twice, dead, E A D 3 5 5 twice, dead, A D G 3 5 5 twice, two dead, then the first A D G 2 5 4.",
+			"Bar 16: a second 2 5 4, two dead strokes, E A D 5 7 7 twice, dead, 3 5 5, dead, 0 2 2, dead, five 1 3 3, dead. Bar 17: A D G 5 7 7 twice, dead, E A D 3 5 5 twice, dead, five E A D 5 7 7, two dead.",
+			"Bar 17 ends with G string 5 twice and a dead stroke on the top three strings. Bar 18: B string 8, a dead stroke, D 5, a dead stroke, then D 5 sliding up to D 7.",
+			"The sheet draws bar 18 with only six sixteenths and then stops. Here it is padded with rests to fill the bar, so let the last 7 ring out and finish."
+		]
+	}
+]);
+const COLLECTION_SGOP = {
+	key: "sb-sgop",
+	title: "Hacking to the Gate (SGOP)",
+	by: "Kanako Itō · Steins;Gate",
+	note: "Saved SGOP rhythm-guitar sheet: power chords, palm mutes and dead strokes. Gabriel Armenta links a sheet of the same name in his cover, but the transcription has not been verified bar for bar. The cover includes the original backing track; this lesson sounds only the tabbed guitar.",
+	stage: 11,
+	song: "sgop",
+	tag: "E standard",
+	videoId: "eQnY6X0HDIk",
+	videoLabel: "Gabriel Armenta · guitar cover",
+	tabUrl: "https://www.mediafire.com/file/0p6hp6dwufpfimg/SGOP_Tabs.pdf/file",
+	recordingBpm: 161
+};
+//#endregion
+//#region src/woodshed-core/stages/songbook/sign.ts
+const MELODY = amp("cr", 4, 5, 3);
+const ITEMS_SIGN = songPart({
+	id: "sb-sign",
+	name: "Sign: the whole guitar part",
+	fret: 12,
+	collection: "sb-sign",
+	song: "sign",
+	track: 0,
+	bars: [1, 60],
+	start: 95,
+	target: 175,
+	own: 4,
+	amp: amp("sc", 6, 5, 1),
+	why: "A long piece: a picked melody, a fast palm-muted 7 6 7 riff, dead-note stabs and a ladder of eight-stroke chords. It tests speed, muting and your pentatonic shapes.",
+	req: [
+		"p-alt",
+		"p-cross",
+		"p-palm",
+		"r-power",
+		"v-slide",
+		"f-shift",
+		"f-box",
+		"t-sixteenth"
+	]
+}, [
+	{
+		id: "sb-sign-1",
+		name: "Bars 1-6: the picked melody",
+		from: 1,
+		to: 6,
+		start: 80,
+		target: 150,
+		amp: MELODY,
+		how: [
+			"Four quarter notes a bar, one note at a time, hopping strings. Bar 1: open D, G 2, high e 2, B 3. Bar 2: open A, D 2, open high e, B 2. Bar 3: A 2, D 4, e 2, B 3.",
+			"Bars 4 to 6 climb: bar 4 is low E 2, A 4, B 2, G 2. Bar 5 is E 3, A 5, B 3, G 4. Bar 6 is E 5, A 7, B 5, G 6. Each bar is the last one moved up two frets.",
+			"Use alternate picking and let each note ring until the next one. The sheet marks 150 for these bars."
+		]
+	},
+	{
+		id: "sb-sign-2",
+		name: "Bars 7-12: the chord, the rest, the riff",
+		from: 7,
+		to: 12,
+		start: 95,
+		target: 175,
+		how: [
+			"Bar 7 is one six-string chord held all bar: low E 7, A 9, D 9, G 7, B 7, high e 7. Bar 8 is silent: count four beats. Bars 7 to 9 are marked 150 on the sheet.",
+			"Bar 9: two quarter rests, then G string 7 6 7 palm-muted, then high e 5 with the palm lifted. Bars 10 to 12 move to 175 on the sheet.",
+			"Bars 10 to 12 are the same bar three times: an eighth rest, G string 7 6 7 7 6 7 palm-muted, then high e 5. This 7 6 7 7 6 7 figure is the riff of the whole song."
+		]
+	},
+	{
+		id: "sb-sign-3",
+		name: "Bars 13-18: riff variations and the stabs",
+		from: 13,
+		to: 18,
+		start: 95,
+		target: 175,
+		own: 4,
+		how: [
+			"Bar 13: B string 8 then 7 (the sheet slides up into the 8), an eighth rest, G 7 6 7 muted, e 5, rest. Bars 14 and 15 are the full riff again: G 7 6 7 7 6 7, e 5, rest.",
+			"Bar 16: G 7 and 6 muted, a stab on A D G at 5 7 7, two quarter rests, and a dead stroke on G D A. Bar 17 starts a new tempo: 165 on the sheet from about its second beat.",
+			"Bar 17: dead strokes on G D A twice, the stab twice, the stab once more as a quarter, then dead strokes on the A string twice. Bar 18: dead, stab, dead, dead, stab, dead, dead, stab.",
+			"Count bar 18 in threes: 3, 3, 2 eighths. The dead strokes are single A-string hits: keep them quiet and exact."
+		]
+	},
+	{
+		id: "sb-sign-4",
+		name: "Bars 19-24: stabs, stacks and a slide pair",
+		from: 19,
+		to: 24,
+		start: 90,
+		target: 165,
+		own: 4,
+		how: [
+			"Bar 19: dead stroke on G D A, then a half-note stab (E A D at 5 7 7), then three dead strokes on low E. Bar 20 is 3, 3, 2 again: two dead low E strokes, a stab, two dead, a stab, two dead.",
+			"Bar 21: one stab, then a six-string chord for three and a half beats: low E 7, A 9, D 9, G 7, B 7, high e 7. Bars 22 and 23 are whole-bar chords: 5 7 7 6 5 5, then 3 5 5 4 3 3.",
+			"Bar 24: the sheet says 100 here. Play G 12 and A 10 together and slide both down a fret to 11 and 9. Then two eighth rests and G 7 6 7 muted, then e 5. Tempo goes to 165.",
+			"The slide is a single fret on two strings at once: use two fingers (or one, flattened) and keep the slide short and even."
+		]
+	},
+	{
+		id: "sb-sign-5",
+		name: "Bars 25-30: the riff and the chord ladder",
+		from: 25,
+		to: 30,
+		start: 90,
+		target: 165,
+		how: [
+			"Bars 25 to 27: the riff three more times, G string 7 6 7 7 6 7 palm-muted, high e 5, an eighth rest. Keep the muting even from one bar to the next.",
+			"Bar 28: G 7 and 6 muted, then the six-string chord 7 9 9 7 7 7 for three beats. The sheet marks 155 here, a little slower.",
+			"Bars 29 and 30 are whole-bar chords: low E 5, A 7, D 7, G 6, B 5, high e 5, then 3 5 5 4 3 3. Change in one move; the shape slides down together."
+		]
+	},
+	{
+		id: "sb-sign-6",
+		name: "Bars 31-36: stacks, riff, open E",
+		from: 31,
+		to: 36,
+		start: 95,
+		target: 175,
+		own: 4,
+		how: [
+			"Bar 31 is the chord 5 7 7 6 5 5 held all bar. The sheet writes 300 here, so it is a very short moment: strum it once and let it ring. Bar 32 has two quarter rests, still at 300.",
+			"Then in bar 32 the riff comes in at 175: G 7 6 7 muted, high e 5. Bars 33 to 35 are the full riff: G 7 6 7 7 6 7, e 5, rest.",
+			"Bar 36: B string 8 then 7 (the sheet slides up into the 8), an eighth rest, an open E chord (0 2 2 on E A D) for one beat, then three dead strokes on low E."
+		]
+	},
+	{
+		id: "sb-sign-7",
+		name: "Bars 37-42: dead strokes and the ladder starts",
+		from: 37,
+		to: 42,
+		start: 95,
+		target: 175,
+		own: 4,
+		how: [
+			"Bar 37: three dead strokes on low E, then a stab (E A D at 3 5 5) for one beat, then three dead strokes. Bar 38: three dead strokes, then five stabs at 5 7 7.",
+			"Bar 39: four stabs at 5 7 7, then three dead strokes on E A D. The sheet drops to 90 at the end of bar 39: the last stroke is a quarter note, so let it stop clean.",
+			"Bars 40 to 42 are eight eighth-note stabs each, tempo 176: A D G B at 5 7 7 7 (bar 40), then six strings at 5 7 7 6 5 5 (bar 41), then 7 9 9 7 7 7 (bar 42)."
+		]
+	},
+	{
+		id: "sb-sign-8",
+		name: "Bars 43-48: the eight-stroke ladder, part one",
+		from: 43,
+		to: 48,
+		start: 95,
+		target: 176,
+		own: 4,
+		how: [
+			"Every bar is eight eighth-note strokes on one chord shape. Bar 43: A 9, D 11, G 11, B 10, high e 9. Bar 44: D 9, G 7, B 8, high e 7. Bar 45: A 5, D 7, G 7, B 7.",
+			"Bar 46: D 11, G 9, B 10, high e 9. Bar 47 is D 11, G 9, B 10, high e 12, marked 180. Bar 48 goes back to A 5, D 7, G 7, B 7 at 176.",
+			"Practise the move between shapes with no picking first. Land every new shape on beat one, then pick eight even strokes."
+		]
+	},
+	{
+		id: "sb-sign-9",
+		name: "Bars 49-54: the eight-stroke ladder, part two",
+		from: 49,
+		to: 54,
+		start: 95,
+		target: 176,
+		own: 4,
+		how: [
+			"Bar 49: six strings at 5 7 7 6 5 5. Bar 50: 7 9 9 7 7 7. Bar 51: A 9, D 11, G 11, B 10, high e 9. Bar 52: D 9, G 7, B 8, high e 7. Eight strokes each.",
+			"Bar 53: D 11, G 9, B 10, high e 9. Bar 54: D 9, G 11, B 12, high e 10. Mute the strings you are not playing with the side of your fretting fingers.",
+			"These six bars are one long climb. Count the bars aloud so you do not lose your place in the pattern."
+		]
+	},
+	{
+		id: "sb-sign-10",
+		name: "Bars 55-60: the climb ends, the riff returns",
+		from: 55,
+		to: 60,
+		start: 95,
+		target: 178,
+		own: 4,
+		how: [
+			"Bar 55: D 11, G 9, B 10, high e 9. Bar 56: D 9, G 7, B 8, high e 10. Bar 57: D 11, G 9, B 10, high e 12 five times, then three eighth rests (the sheet marks 185).",
+			"Bar 58 is marked 178: G 7 6 7 muted, e 5, a rest, G 7 6 7 muted. Bar 59: G 7 6 7, e 5, then G 7 6 7 7. All eighths.",
+			"Bar 60: G 6 and 7, e 5, G 7 and 6, then the final A D G stab at 5 7 7 held for a dotted quarter. Let it ring out."
+		]
+	}
+]);
+const COLLECTION_SIGN = {
+	key: "sb-sign",
+	title: "Sign",
+	by: "Saved tab",
+	note: "Sign is the name of the saved file; the real song and artist are unknown. A picked melody, then a fast palm-muted 7 6 7 riff, dead-note stabs and a long ladder of chord strokes. It builds speed, muting and pentatonic shapes.",
+	stage: 12,
+	song: "sign",
+	tag: "E standard"
+};
+//#endregion
+//#region src/woodshed-core/stages/songbook/505.ts
+const collection505 = {
+	key: "arctic-505",
+	title: "505",
+	by: "Arctic Monkeys · Christina Traine cover",
+	stage: 9,
+	tag: "E standard · video lesson",
+	videoId: "ZP3Y90_VNSw",
+	videoLabel: "Christina’s own tab video",
+	performanceId: "5tT0KbCoxK8",
+	performanceLabel: "Christina’s cover",
+	note: "The guitarist from your saved video later posted her own on-screen tabs. Learn from that video in sections. This arrangement is video-guided; it does not have a Woodshed note highway yet."
+};
+const common$2 = {
+	lane: "songs",
+	fret: collection505.stage,
+	collection: collection505.key,
+	tuning: E_STANDARD,
+	amp: {
+		voice: "cr",
+		gain: 4,
+		isf: 4,
+		pickup: 2,
+		fx: "Reverb: Plate",
+		fxLevel: 2,
+		note: "The published rig is a Stratocaster into a Fender Mustang LT25, recorded with Logic Pro. Try the split bridge + middle pickup for a brighter single-coil character. Start with moderate crunch; if it sounds too distorted, switch to Clean Bright at Gain 5."
+	},
+	gear: "Standard tuning, no capo shown. Leave the other effects off. Set guitar volume and tone to 10, then soften the tone slightly if it is harsh. The exact Fender patch and studio processing are not published."
+};
+const phrases$2 = [
+	{
+		...common$2,
+		id: "arctic-505-opening",
+		name: "505 · Opening melody",
+		kind: "phrase",
+		part: "arctic-505-cover",
+		req: [],
+		mins: 5,
+		videoStart: 0,
+		why: "The opening single-string melody is a manageable first step into this cover.",
+		how: [
+			"Open Christina’s tab tutorial at the beginning. Watch how she changes hand position along the G string.",
+			"Set the YouTube playback speed to 0.5 or 0.75. Keep the note changes smooth and the repeated notes even.",
+			"Return to normal playback speed when you can get through the section without stopping."
+		]
+	},
+	{
+		...common$2,
+		id: "arctic-505-chords",
+		name: "505 · Ringing chords",
+		kind: "phrase",
+		part: "arctic-505-cover",
+		req: ["arctic-505-opening"],
+		mins: 5,
+		videoStart: 27,
+		why: "The two movable minor shapes give the arrangement its dramatic lift.",
+		how: [
+			"Open the tab video near 0:27 where the chord shapes are shown. Practise each shape on its own first.",
+			"Keep your index flat for the barre, close to the fret wire. Release pressure during the shift.",
+			"Let the chords ring and return to the full-speed video when the changes are clean."
+		]
+	},
+	{
+		...common$2,
+		id: "arctic-505-lead",
+		name: "505 · Upper-string lead",
+		kind: "phrase",
+		part: "arctic-505-cover",
+		req: ["arctic-505-chords"],
+		mins: 5,
+		videoStart: 67,
+		why: "The later melody moves between the B and G strings over the same harmony.",
+		how: [
+			"Jump to about 1:07 in Christina’s tab tutorial. Follow the fret positions she displays there and the remaining sections.",
+			"Work in small groups of notes at half speed, muting the string you just left.",
+			"Connect the melody back to the chord passage and play through the ending with the tutorial."
+		]
+	}
+];
+const items505 = [...phrases$2, {
+	...common$2,
+	id: "arctic-505-cover",
+	name: "505 · Christina Traine’s arrangement",
+	kind: "song",
+	req: phrases$2.map((p) => p.id),
+	mins: 8,
+	videoStart: 0,
+	why: "Your chosen cover, learned using the performer’s own tab video rather than an unrelated rendition.",
+	how: [
+		"Use the tab tutorial from the beginning and play alongside it without stopping.",
+		"Compare against the original cover at normal speed. The video, rather than a synthesized score, is the timing reference.",
+		"Log Clean when you can play through comfortably at the original speed."
+	]
+}];
+//#endregion
+//#region src/woodshed-core/stages/songbook/i-wanna-be-yours.ts
+const wannaCollection = {
+	key: "arctic-yours",
+	title: "I Wanna Be Yours",
+	by: "Arctic Monkeys · Christina Traine cover",
+	stage: 7,
+	tag: "E standard · video lesson",
+	videoId: "vWHDABrjc_8",
+	videoLabel: "Christina’s own tab video",
+	performanceId: "3v7j3FjXlsM",
+	performanceLabel: "Christina’s cover",
+	note: "Christina’s own on-screen notation for the melodic electric cover. Learn the opening embellishments, the middle slides, and the ringing outro at your own pace."
+};
+const common$1 = {
+	lane: "songs",
+	fret: wannaCollection.stage,
+	collection: wannaCollection.key,
+	tuning: E_STANDARD,
+	amp: {
+		voice: "cb",
+		gain: 3,
+		isf: 5,
+		pickup: 4,
+		fx: "Reverb: Plate",
+		fxLevel: 3,
+		note: "She lists a Fender Player Plus Stratocaster, Mustang LT25 and Logic Pro. Start with a glassy middle + neck sound and light reverb on your Blackstar. If you want more warmth, try the neck pickup; if the lead is too clean, raise Gain to 4–5. Her exact patch is not published."
+	},
+	gear: "Standard tuning, no capo shown. Guitar volume and tone at 10. Keep delay and modulation off initially."
+};
+const phrases$1 = [
+	{
+		...common$1,
+		id: "arctic-yours-opening",
+		name: "I Wanna Be Yours · Opening melody",
+		kind: "phrase",
+		part: "arctic-yours-cover",
+		req: [],
+		mins: 5,
+		videoStart: 0,
+		why: "Learn the repeated lead phrase and its expressive hammer-ons.",
+		how: [
+			"Follow the creator’s on-screen tab from the start. Work slowly around the middle of the neck.",
+			"A hammer-on (h) means pick the first fret and press the next fret firmly without picking again.",
+			"Use the YouTube speed setting to slow the whole phrase before joining it back up."
+		]
+	},
+	{
+		...common$1,
+		id: "arctic-yours-middle",
+		name: "I Wanna Be Yours · Slides and answer",
+		kind: "phrase",
+		part: "arctic-yours-cover",
+		req: ["arctic-yours-opening"],
+		mins: 5,
+		videoStart: 33,
+		why: "The middle passage connects the melody with slides and held notes.",
+		how: [
+			"Open at about 0:33. Follow the B and G string note changes in the tab video.",
+			"During a slide, keep the fingertip pressed and move smoothly to the next fret without picking again.",
+			"Let the longer note ring without adding extra string noise."
+		]
+	},
+	{
+		...common$1,
+		id: "arctic-yours-outro",
+		name: "I Wanna Be Yours · Ringing ending",
+		kind: "phrase",
+		part: "arctic-yours-cover",
+		req: ["arctic-yours-middle"],
+		mins: 5,
+		videoStart: 59,
+		why: "The closing figure rewards timing and sustain rather than speed.",
+		how: [
+			"Jump to about 0:59 and follow the D-to-G string figure in the tutorial.",
+			"Keep unused strings muted and let the held notes decay naturally.",
+			"Connect this ending to the middle passage and play it through at the video’s normal speed."
+		]
+	}
+];
+const wannaItems = [...phrases$1, {
+	...common$1,
+	id: "arctic-yours-cover",
+	name: "I Wanna Be Yours · Christina Traine’s arrangement",
+	kind: "song",
+	req: phrases$1.map((p) => p.id),
+	mins: 8,
+	videoStart: 0,
+	why: "Play the complete short arrangement from the creator’s own video.",
+	how: [
+		"Play along with the tab video from the start at half speed, then normal speed.",
+		"Use the original cover to compare the shape and sustain of your notes.",
+		"Log Clean when the whole pass is comfortable at the video’s normal speed."
+	]
+}];
+//#endregion
+//#region src/woodshed-core/stages/songbook/youseebiggirl.ts
+const biggirlCollection = {
+	key: "aot-biggirl",
+	title: "YouSeeBIGGIRL/T:T",
+	by: "Hiroyuki Sawano · Luis Téllez cover",
+	stage: 8,
+	tag: "Bars 43–50 · recurring theme",
+	videoId: "vz1Ps27NAH4",
+	videoStart: 111,
+	videoLabel: "First theme · around 1:51",
+	performanceId: "vz1Ps27NAH4",
+	performanceStart: 158,
+	performanceLabel: "Later reprise · around 2:38",
+	note: "The requested melodic passage in the Attack on Titan instrumental guitar cover: bars 43–50, stopping when the higher phrase starts at bar 51. The theme returns around bars 59–66. Focus on the first statement instead of learning both."
+};
+const common = {
+	lane: "songs",
+	fret: biggirlCollection.stage,
+	collection: biggirlCollection.key,
+	tuning: E_STANDARD,
+	amp: {
+		voice: "o1",
+		gain: 5,
+		isf: 5,
+		pickup: 1,
+		fx: "Reverb: Plate",
+		fxLevel: 3,
+		note: "Suggested sustained melodic rock lead for the slides and vibrato in this passage. OD 1 and the bridge humbucker give a clear attack; lower Gain if the fast notes smear. If the high notes are harsh, try the neck humbucker or roll the guitar tone down slightly. Luis’s exact preset is not verified."
+	},
+	gear: "Start in E standard (assumed; the video does not clearly identify its tuning). No capo is shown. Leave delay and modulation off initially and keep the guitar volume at 10."
+};
+const phrases = [{
+	...common,
+	id: "aot-biggirl-call",
+	name: "Bars 43–46 · Opening melody",
+	kind: "phrase",
+	part: "aot-biggirl-theme",
+	req: [],
+	mins: 5,
+	videoStart: 111,
+	videoEnd: 125,
+	why: "The start of the recurring melodic statement, with a slide into the phrase and a short descending answer.",
+	how: [
+		"Follow the on-screen tab for bars 43–46 at half speed. The timestamp is approximate; watch the highlighted bar numbers.",
+		"Practise the slide with light pressure and a steady picking hand. Give each sustained note time to ring.",
+		"Increase playback speed after the phrase feels comfortable. Stop at bar 47."
+	]
+}, {
+	...common,
+	id: "aot-biggirl-answer",
+	name: "Bars 47–50 · Answer and sustained ending",
+	kind: "phrase",
+	part: "aot-biggirl-theme",
+	req: ["aot-biggirl-call"],
+	mins: 5,
+	videoStart: 124,
+	videoEnd: 136,
+	why: "Finish the theme with expressive slides, higher notes, and a long vibrato.",
+	how: [
+		"Use the on-screen highlights to find bar 47. Pick the note before each slide and keep the string pressed while shifting.",
+		"Add gentle, controlled vibrato only after the held note is in tune.",
+		"Finish the held note in bar 50 and stop at the double barline before the higher melody in bar 51."
+	]
+}];
+const biggirlItems = [...phrases, {
+	...common,
+	id: "aot-biggirl-theme",
+	name: "YouSeeBIGGIRL/T:T · Main recurring melody (43–50)",
+	kind: "song",
+	req: phrases.map((p) => p.id),
+	mins: 7,
+	videoStart: 111,
+	videoEnd: 136,
+	why: "Learn the exact section you selected, without needing the intro, later solo or duplicate reprise.",
+	how: [
+		"Start the video at the first theme and play bars 43–50 as one passage.",
+		"Use half speed to build confidence, then return to normal speed. Do not carry on into bar 51.",
+		"For comparison, use the reprise link near 2:38: bars 59–66 restate the melody. Log Clean when you can play the selected first statement at normal speed."
+	]
+}];
+//#endregion
+//#region src/woodshed-core/stages/songbook.ts
+const SONGBOOK_ITEMS = [
+	...ITEMS_COME_AS_YOU_ARE,
+	...ITEMS_SUNSHINE_OF_YOUR_LOVE,
+	...ITEMS_KICK_BACK,
+	...ITEMS_KSOP2T,
+	...ITEMS_SGOP,
+	...ITEMS_SIGN,
+	...carelessItems,
+	...revealItems,
+	...shinItems,
+	...coverItems,
+	...items505,
+	...wannaItems,
+	...biggirlItems
+];
+const SONGBOOK_COLLECTIONS = [
+	COLLECTION_COME_AS_YOU_ARE,
+	COLLECTION_SUNSHINE_OF_YOUR_LOVE,
+	COLLECTION_KICK_BACK,
+	COLLECTION_KSOP2T,
+	COLLECTION_SGOP,
+	COLLECTION_SIGN,
+	carelessCollection,
+	revealCollection,
+	shinCollection,
+	...coverCollections,
+	collection505,
+	wannaCollection,
+	biggirlCollection
+].filter((c) => c !== null);
+//#endregion
+//#region src/woodshed-core/stages/stage01.ts
+const A$4 = amp("cw", 3, 5, 5, "Reverb: Room");
+const drills$3 = [
+	drill({
+		id: "s01-tune-up",
+		name: "Tuning up",
+		lane: "voice",
+		fret: 1,
+		mins: 4,
+		own: 2,
+		amp: amp("cw", 2, 5, 5),
+		why: "A guitar that is out of tune makes every exercise sound wrong. The amp has a tuner built in, so check it at the start of every session.",
+		how: [
+			"Plug in with Volume low. Hold the REV button for one second: the tuner opens and the six Voice lights show which string it hears.",
+			"Pluck the low E string. MOD red means sharp (too high), DLY green means in tune, REV red means flat (too low).",
+			"Turn the tuning peg a little at a time and pluck again. Bring the note up to pitch from below if you can. Any button leaves the tuner.",
+			"Do all six strings, E A D G B E, then go round again: tuning one string nudges the others, especially with a tremolo bridge."
+		],
+		tab: [
+			"2(0:0) 2(1:0)",
+			"2(2:0) 2(3:0)",
+			"2(4:0) 2(5:0)"
+		]
+	}),
+	drill({
+		id: "s01-pick-grip",
+		name: "Pick grip and downstrokes",
+		lane: "pick",
+		fret: 1,
+		mins: 4,
+		own: 2,
+		start: 40,
+		target: 70,
+		amp: A$4,
+		why: "A loose, steady grip is the base of every picking pattern. Downstrokes come first because they are the easiest to keep even.",
+		how: [
+			"Pinch the pick between the pad of your thumb and the side of your bent index finger. Only a few millimetres of the tip should show.",
+			"Rest your forearm on the guitar body. Strike the low E string with a downstroke on each click and let the pick pass just through the string.",
+			"Bar two is the A string, bar three the D string, bar four walks up. Keep the hand loose: a tight grip makes a harsh sound."
+		],
+		tab: [
+			"4(0:0) 4(0:0) 4(0:0) 4(0:0)",
+			"4(1:0) 4(1:0) 4(1:0) 4(1:0)",
+			"4(2:0) 4(2:0) 4(2:0) 4(2:0)",
+			"4(0:0) 4(1:0) 4(2:0) 4(3:0)"
+		]
+	}),
+	drill({
+		id: "s01-open-strings",
+		name: "The six open strings",
+		lane: "pick",
+		fret: 1,
+		mins: 4,
+		own: 2,
+		req: ["s01-pick-grip"],
+		start: 40,
+		target: 70,
+		amp: A$4,
+		why: "Every tab on this road names strings by number and notes by letter. These six names are the map: E A D G B E, from low to high.",
+		how: [
+			"Say each name as you play it: E, A, D, G, B, E. A phrase helps: Eddie Ate Dynamite, Good Bye Eddie.",
+			"The thickest string is the low E and it is the lowest line in a tab. The thinnest is the high E.",
+			"Pick each string with a downstroke and let it ring until the next click. Listen for a clear note with no buzz.",
+			"Bar two climbs to the high E and comes back, bar three walks home to the low E."
+		],
+		tab: [
+			"4(0:0) 4(1:0) 4(2:0) 4(3:0)",
+			"4(4:0) 4(5:0) 4(4:0) 4(3:0)",
+			"4(2:0) 4(1:0) 2(0:0)"
+		]
+	}),
+	drill({
+		id: "s01-first-frets",
+		name: "Your first fretted notes",
+		lane: "fret",
+		fret: 1,
+		mins: 5,
+		own: 2,
+		req: ["s01-open-strings"],
+		start: 40,
+		target: 70,
+		amp: A$4,
+		why: "Pressing a string so it rings clean is the skill every chord and melody needs. Start with four frets on the thinnest string.",
+		how: [
+			"Press with the tip of your index finger just behind the 1st fret wire, not on top of it. Keep your thumb behind the neck.",
+			"Use one finger per fret: index on 1, middle on 2, ring on 3, pinky on 4. Bars one to four add one fret at a time.",
+			"If a note buzzes, move closer to the fret wire or press a little harder. If it sounds dead, a finger is touching a neighbouring string.",
+			"Keep unused fingers hovering close above the strings. Slow and clean beats fast."
+		],
+		tab: [
+			"4(5:0) 4(5:1) 4(5:0) 4(5:1)",
+			"4(5:0) 4(5:2) 4(5:0) 4(5:2)",
+			"4(5:0) 4(5:3) 4(5:0) 4(5:3)",
+			"4(5:0) 4(5:4) 4(5:0) 4(5:4)",
+			"4(5:1) 4(5:2) 4(5:3) 4(5:4)"
+		]
+	}),
+	drill({
+		id: "s01-pickup-switch",
+		name: "The five-way switch",
+		lane: "voice",
+		fret: 1,
+		mins: 4,
+		own: 2,
+		req: ["s01-open-strings"],
+		start: 40,
+		target: 70,
+		amp: amp("cw", 3, 5, 1),
+		gear: "Ibanez GRG170DX: five-way pickup switch. One bar per position, 1 to 5.",
+		why: "Each switch position picks a different pickup or pair, so the same string can sound sharp, thick, thin or warm. Learn them by ear.",
+		how: [
+			"Position 1 is the bridge humbucker (nearest the bridge). Position 3 is the middle single coil. Position 5 is the neck humbucker.",
+			"Position 2 is the bridge humbucker's neck-side coil plus the middle single coil. Position 4 is the middle coil plus the neck humbucker's bridge-side coil.",
+			"Play bar one with the switch at 1, bar two at 2, and so on up to bar five at 5. The notes are the same each time; only the tone changes.",
+			"Listen for the trend: toward 1 is sharper and brighter, toward 5 is rounder and warmer."
+		],
+		tab: Array(5).fill("4(3:0) 4(4:0) 4(5:0) 4(4:0)")
+	}),
+	drill({
+		id: "s01-vol-tone",
+		name: "Volume and tone knobs",
+		lane: "voice",
+		fret: 1,
+		mins: 3,
+		own: 2,
+		req: ["s01-pickup-switch"],
+		amp: amp("cw", 3, 5, 5),
+		gear: "Ibanez GRG170DX: one volume knob and one tone knob.",
+		why: "Two knobs on the guitar shape every note before it reaches the amp. Fading a note in and out shows what each one does.",
+		how: [
+			"Find them: the volume knob sits just above the five-way switch, and the tone knob is the one closer to the input jack.",
+			"Pick the long note, then turn the volume knob down to zero and back up while it rings. Swell the next note the same way.",
+			"With volume all the way up, turn the tone knob down slowly: the note gets darker and rounder. Turn it back up for bright and clear.",
+			"The guitar knobs are separate from the amp knobs. Leave the amp alone while you do this."
+		],
+		tab: [
+			"1(4:0)",
+			"1(4:0)",
+			"2(5:0) 2(5:0)",
+			"2(5:0) 2(5:0)"
+		]
+	}),
+	drill({
+		id: "s01-amp-voices",
+		name: "The six amp Voices",
+		lane: "voice",
+		fret: 1,
+		mins: 5,
+		own: 2,
+		req: ["s01-open-strings"],
+		amp: amp("cw", 3, 5, 4),
+		gear: "Blackstar ID:Core V4: the Voice knob has six settings. One bar per Voice.",
+		why: "The Voice knob picks the amp's basic sound, from clean to heavy. Playing the same line on all six teaches your ear what each is for.",
+		how: [
+			"Start on Clean Warm with Gain low and Volume at a level you can hear comfortably. Play the line in the tab.",
+			"Turn the Voice knob one click at a time and play the same line on each. Clean Warm is a classic clean; Clean Bright is a boutique clean that breaks up when pushed.",
+			"Crunch is a classic medium-gain crunch. Super Crunch is modern driven gain with more punch.",
+			"OD 1 is a hot-rodded master-volume overdrive, smooth for solos. OD 2 is a tight, mid-boosted metal rhythm tone."
+		],
+		tab: Array(6).fill("4(1:0) 4(2:0) 4(3:0) 4(2:0)")
+	}),
+	drill({
+		id: "s01-gain-isf",
+		name: "Gain, Volume and ISF",
+		lane: "voice",
+		fret: 1,
+		mins: 4,
+		own: 2,
+		req: ["s01-amp-voices"],
+		amp: amp("cr", 4, 5, 4),
+		gear: "Blackstar ID:Core V4: Gain, Volume and ISF knobs.",
+		why: "Three knobs change how a Voice behaves. Gain is how much overdrive, Volume is how loud, and ISF moves the feel from tight to woody.",
+		how: [
+			"Pick Crunch. Play the line while you turn Gain from low to high: more Gain is more overdrive, which changes the sound more than the loudness.",
+			"Return Gain to about 4 and use Volume to set how loud you play. Keep it low enough that you can hear your own picking.",
+			"Turn ISF left for the American feel (tight) and right for the British feel (woody). Play the line at each end and in the middle.",
+			"Pick a spot you like on each Voice. Every item on the road gives you a starting setting."
+		],
+		tab: Array(4).fill("4(1:0) 4(2:0) 4(3:0) 4(2:0)")
+	})
+];
+const lullaby = tabPart({
+	id: "s01-gate",
+	name: "Lullaby for six strings",
+	fret: 1,
+	collection: "s01-hello",
+	own: 2,
+	start: 40,
+	target: 66,
+	req: [
+		"s01-open-strings",
+		"s01-pick-grip",
+		"s01-first-frets"
+	],
+	extraReq: [
+		"s01-tune-up",
+		"s01-pickup-switch",
+		"s01-vol-tone",
+		"s01-amp-voices",
+		"s01-gain-isf"
+	],
+	amp: amp("cw", 2, 5, 5, "Reverb: Plate"),
+	why: "An original lullaby on open strings and two fretted notes. When it is Solid, you can hold, tune and play the guitar and you know your gear."
+}, [
+	{
+		id: "s01-lull-1",
+		name: "Lullaby: rocking",
+		how: ["Play every note with a downstroke and let it ring. The shape rocks: high, middle, low, middle.", "Say the string names as you go: E, B, G, B."],
+		tab: [
+			"4(5:0) 4(4:0) 4(3:0) 4(4:0)",
+			"4(5:0) 4(4:0) 4(3:0) 4(4:0)",
+			"4(5:0) 4(4:0) 2(3:0)"
+		]
+	},
+	{
+		id: "s01-lull-2",
+		name: "Lullaby: going down",
+		how: ["The same rocking shape, now on the A, D and G strings. Keep your pick hand relaxed.", "Listen for a warm, round sound. Move the pickup switch to 5 if you like."],
+		tab: [
+			"4(3:0) 4(2:0) 4(1:0) 4(2:0)",
+			"4(3:0) 4(2:0) 4(1:0) 4(2:0)",
+			"4(3:0) 4(2:0) 2(1:0)"
+		]
+	},
+	{
+		id: "s01-lull-3",
+		name: "Lullaby: reaching up",
+		how: ["Two fretted notes on the high E string: the 2nd fret with your middle finger, the 3rd with your ring finger.", "Press just behind the fret and let the note ring out before the next one."],
+		tab: [
+			"4(4:0) 4(5:0) 4(5:2) 4(5:0)",
+			"4(4:0) 4(5:0) 4(5:3) 4(5:0)",
+			"4(5:3) 4(5:2) 2(5:0)"
+		]
+	},
+	{
+		id: "s01-lull-4",
+		name: "Lullaby: sleep",
+		how: ["A slow walk down the strings to the low E. Let the last note fade out as long as it lasts.", "Try the volume knob here: roll it down on the last note to fade it away."],
+		tab: [
+			"4(4:0) 4(3:0) 4(2:0) 4(1:0)",
+			"2(1:0) 2(0:0)",
+			"1(0:0)"
+		]
+	}
+]);
+const ITEMS_01 = [...drills$3, ...lullaby];
+const COLLECTIONS_01 = [{
+	key: "s01-hello",
+	title: "Hello, guitar",
+	by: "Woodshed course (original)",
+	stage: 1,
+	tag: "E standard",
+	note: "An original lullaby on the open strings and two fretted notes. Slow and gentle, and every note is one you can name."
+}];
+//#endregion
+//#region src/woodshed-core/stages/stage02.ts
+const A$3 = amp("cw", 3, 5, 4, "Reverb: Room");
+const fingers = [
+	"One finger per fret: index on 1, middle on 2, ring on 3, pinky on 4. Press just behind the fret wire.",
+	"Pick every note with a downstroke, one per click, and let each note ring until the next.",
+	"In the last two bars you return to the open string between notes. Keep the other fingers hovering just above the string."
+];
+const stringDrill = (id, name, str, req, why, bars) => drill({
+	id,
+	name,
+	lane: "fret",
+	fret: 2,
+	mins: 4,
+	req,
+	start: 40,
+	target: 80,
+	amp: A$3,
+	why,
+	how: fingers,
+	tab: bars.map((b) => b.map((f) => `4(${str}:${f})`).join(" "))
+});
+const drills$2 = [
+	stringDrill("s02-b-string", "Frets 1 to 4 on the B string", 4, [], "The B string comes first because B, C and D start so many tunes. Each of the top three strings gets the same four-fret shape.", [
+		[
+			1,
+			2,
+			3,
+			4
+		],
+		[
+			4,
+			3,
+			2,
+			1
+		],
+		[
+			0,
+			1,
+			0,
+			2
+		],
+		[
+			0,
+			3,
+			0,
+			4
+		]
+	]),
+	stringDrill("s02-g-string", "Frets 1 to 4 on the G string", 3, ["s02-b-string"], "The same shape one string lower. The G string frets are a little further apart than the B string, so check your finger spacing.", [
+		[
+			1,
+			2,
+			3,
+			4
+		],
+		[
+			4,
+			3,
+			2,
+			1
+		],
+		[
+			1,
+			3,
+			2,
+			4
+		],
+		[
+			0,
+			2,
+			0,
+			4
+		]
+	]),
+	stringDrill("s02-high-e", "Frets 1 to 4 on the high E string", 5, ["s02-g-string"], "The high E string carries most melodies. You met frets 1 to 4 here in stage 1; now they are quicker and you name them.", [
+		[
+			1,
+			2,
+			3,
+			4
+		],
+		[
+			4,
+			3,
+			2,
+			1
+		],
+		[
+			0,
+			1,
+			0,
+			3
+		],
+		[
+			3,
+			2,
+			1,
+			0
+		]
+	]),
+	drill({
+		id: "s02-note-names",
+		name: "Name the notes: G to G",
+		lane: "fret",
+		fret: 2,
+		mins: 4,
+		req: ["s02-b-string", "s02-high-e"],
+		start: 40,
+		target: 80,
+		amp: A$3,
+		why: "Naming notes as you play ties the tab to the music. This line has no sharps or flats: just G A B C D E F G, up and back down.",
+		how: [
+			"Say each letter out loud with the pick: G, A, B, C, D, E, F, G. Then say them going down.",
+			"Notice that B to C and E to F are only one fret apart. The other neighbours here have a fret between them.",
+			"Where is each note? G and A on the G string, B C D on the B string, E F G on the high E string."
+		],
+		tab: [
+			"4(3:0) 4(3:2) 4(4:0) 4(4:1)",
+			"4(4:3) 4(5:0) 4(5:1) 4(5:3)",
+			"4(5:3) 4(5:1) 4(5:0) 4(4:3)",
+			"4(4:1) 4(4:0) 4(3:2) 4(3:0)"
+		]
+	}),
+	drill({
+		id: "s02-count-aloud",
+		name: "Count out loud: whole, half, quarter",
+		lane: "time",
+		fret: 2,
+		mins: 4,
+		req: ["t-click"],
+		start: 50,
+		target: 80,
+		amp: A$3,
+		why: "Playing in time starts with knowing where every beat is. Counting out loud ties your picking to the click and stops you rushing long notes.",
+		how: [
+			"Say 1 2 3 4 out loud with the click and play only where a note is written. A whole note lasts four counts: keep counting while it rings.",
+			"A rest is a count with no note: say the number and play nothing.",
+			"If you lose your place, stop, listen for the click, and rejoin on beat 1 of the next bar."
+		],
+		tab: [
+			"1(4:0)",
+			"2(4:0) 2(4:0)",
+			"4(4:0) 4(4:0) 4(4:0) 4(4:0)",
+			"2(4:0) 4(4:0) 4(4:0)",
+			"4(4:0) r4 4(4:0) r4",
+			"4(4:0) 4(4:0) 2(4:0)"
+		]
+	}),
+	drill({
+		id: "s02-three-count",
+		name: "Counting in three",
+		lane: "time",
+		fret: 2,
+		mins: 3,
+		req: ["s02-count-aloud"],
+		start: 50,
+		target: 80,
+		time: "3/4",
+		amp: A$3,
+		why: "Amazing Grace and many old tunes are in three: ONE two three. Feel it as a gentle rocking before you meet it in a tune.",
+		how: [
+			"Count 1 2 3, 1 2 3 out loud, with the weight on 1. Play a note on every count in the first two bars.",
+			"Bars three and four use a long note: a half note lasts two counts, a dotted half lasts all three.",
+			"Tap your foot on every count. Do not rush the long notes."
+		],
+		tab: [
+			"4(2:0) 4(4:0) 4(4:0)",
+			"4(2:0) 4(4:0) 4(4:0)",
+			"2(3:0) 4(4:0)",
+			"2.(3:0)",
+			"4(2:0) 4(4:0) 4(5:0)",
+			"4(2:0) 2(4:0)"
+		]
+	}),
+	drill({
+		id: "s02-hop-strings",
+		name: "Hop across G, B and high E",
+		lane: "pick",
+		fret: 2,
+		mins: 4,
+		req: ["s02-b-string", "s02-g-string"],
+		start: 40,
+		target: 80,
+		amp: A$3,
+		why: "A tune rarely stays on one string. Moving the pick cleanly between neighbouring strings is the picking-hand half of playing a melody.",
+		how: [
+			"Pick every note with a downstroke and aim with your pick hand before you play: look at the string you are going to, not the one you leave.",
+			"Let each note ring. If the previous note buzzes, lift the old finger right as the new note sounds.",
+			"Say the note names as you play. The first bar is G, B, E, B."
+		],
+		tab: [
+			"4(3:0) 4(4:0) 4(5:0) 4(4:0)",
+			"4(3:2) 4(4:1) 4(5:0) 4(4:1)",
+			"4(3:0) 4(4:3) 4(5:3) 4(4:3)",
+			"4(5:3) 4(4:3) 4(3:2) 4(3:0)"
+		]
+	})
+];
+const odeA = [
+	"4(5:0) 4(5:0) 4(5:1) 4(5:3)",
+	"4(5:3) 4(5:1) 4(5:0) 4(4:3)",
+	"4(4:1) 4(4:1) 4(4:3) 4(5:0)"
+];
+const ode = tabPart({
+	id: "s02-gate",
+	name: "Ode to Joy",
+	fret: 2,
+	collection: "s02-tunes",
+	start: 50,
+	target: 80,
+	req: [
+		"s02-b-string",
+		"s02-high-e",
+		"s02-note-names"
+	],
+	extraReq: [
+		"t-click",
+		"f-1234",
+		"s02-g-string",
+		"s02-count-aloud",
+		"s02-hop-strings"
+	],
+	amp: amp("cb", 3, 5, 4, "Reverb: Room"),
+	why: "Beethoven's tune, in first position, one note at a time. When it is Solid, your fingers and your counting are ready for chords."
+}, [
+	{
+		id: "s02-ode-1",
+		name: "Ode to Joy: first line",
+		how: ["Say the notes as you play: E E F G, G F E D, C C D E. The 4th bar is a long E, a quick D, then a held D.", "Use your index for C and F, your ring finger for D and G, and count out loud."],
+		tab: [...odeA, "4.(5:0) 8(4:3) 2(4:3)"]
+	},
+	{
+		id: "s02-ode-2",
+		name: "Ode to Joy: second line",
+		how: ["The same three bars, then the ending changes: D, a quick C, then a held C.", "The second line sounds like an answer to the first. Make the last note a calm one."],
+		tab: [...odeA, "4.(4:3) 8(4:1) 2(4:1)"]
+	},
+	{
+		id: "s02-ode-3",
+		name: "Ode to Joy: the middle",
+		how: ["D D E C, then D E F E C: the quick E to F in bars two and three are eighth notes, two to a click.", "The last bar drops to the open G string. Keep your hand relaxed and slow down if you stumble."],
+		tab: [
+			"4(4:3) 4(4:3) 4(5:0) 4(4:1)",
+			"4(4:3) 8(5:0) 8(5:1) 4(5:0) 4(4:1)",
+			"4(4:3) 8(5:0) 8(5:1) 4(5:0) 4(4:3)",
+			"4(4:1) 4(4:3) 2(3:0)"
+		]
+	},
+	{
+		id: "s02-ode-4",
+		name: "Ode to Joy: home",
+		how: ["The first line again, ending on a held C. Play it as if you were finishing a story.", "Aim for the same steady volume all the way through, with the click."],
+		tab: [...odeA, "4.(4:3) 8(4:1) 2(4:1)"]
+	}
+]);
+const grace$1 = tabPart({
+	id: "s02-grace",
+	name: "Amazing Grace",
+	fret: 2,
+	collection: "s02-tunes",
+	start: 50,
+	target: 80,
+	time: "3/4",
+	req: ["s02-three-count", "s02-note-names"],
+	amp: amp("cw", 3, 5, 5, "Reverb: Plate"),
+	why: "A gentle tune in three, with a long high note near the end. It works on the open G, D and B strings and one finger on the 2nd fret.",
+	how: [
+		"Count 1 2 3 and play it from the first bar to the last. The first bar starts with two beats of rest.",
+		"The long high D in the last line is held for five beats across a barline: keep your finger down.",
+		"A mistake is not a reason to stop: keep your place and come back in."
+	]
+}, [
+	{
+		id: "s02-grace-1",
+		name: "Amazing Grace: line one",
+		how: ["Bar one is two beats of rest, then the first note on beat 3. Count 1 2 then play.", "The notes are D, G, B, B, A, G, E, D. Use your middle finger for A and E on the 2nd fret."],
+		tab: [
+			"r2 4(2:0)",
+			"2(3:0) 4(4:0)",
+			"2(4:0) 4(3:2)",
+			"2(3:0) 4(2:2)"
+		]
+	},
+	{
+		id: "s02-grace-2",
+		name: "Amazing Grace: line two",
+		how: ["The last note of bar one is the first note of the next phrase: D, D, then up to G and B.", "Bar three has two eighth notes, A then B, leading up to the high D. Bar four is one held D."],
+		tab: [
+			"2(2:0) 4(2:0)",
+			"2(3:0) 4(4:0)",
+			"2(4:0) 8(3:2) 8(4:0)",
+			"2.(4:3)"
+		]
+	},
+	{
+		id: "s02-grace-3",
+		name: "Amazing Grace: the high line",
+		how: ["The high D is tied across the barline: it lasts five beats in all. Play it once and keep it ringing.", "Bar two plays the high D again, then B. After that the first shape returns: B, A, G, E."],
+		tab: [
+			"2(4:3~) 4(4:0)",
+			"2(4:3) 4(4:0)",
+			"2(4:0) 4(3:2)",
+			"2(3:0) 4(2:2)"
+		]
+	},
+	{
+		id: "s02-grace-4",
+		name: "Amazing Grace: last line",
+		how: ["D, D, G, B, B, A, then a long G to finish.", "Let the final note ring all three beats. Roll the guitar volume down to fade it if you like."],
+		tab: [
+			"2(2:0) 4(2:0)",
+			"2(3:0) 4(4:0)",
+			"2(4:0) 4(3:2)",
+			"2.(3:0)"
+		]
+	}
+]);
+const ITEMS_02 = [
+	...drills$2,
+	...ode,
+	...grace$1
+];
+const COLLECTIONS_02 = [{
+	key: "s02-tunes",
+	title: "First tunes",
+	by: "Traditional",
+	stage: 2,
+	tag: "E standard",
+	note: "Ode to Joy and Amazing Grace, both played one note at a time on the top strings. Public-domain tunes, in time with the click."
+}];
+//#endregion
+//#region src/woodshed-core/stages/stage03.ts
+/** one bar of one chord, strummed once per beat */
+const bar$1 = (c) => strum4([...SHAPES[c]]);
+const bars$1 = (...cs) => cs.map(bar$1);
+const A$2 = amp("cw", 3, 5, 5, "Reverb: Room");
+const PICK = {
+	Em: [
+		"0:0",
+		"3:0",
+		"4:0",
+		"5:0"
+	],
+	Am: [
+		"1:0",
+		"3:2",
+		"4:1",
+		"5:0"
+	],
+	D: [
+		"2:0",
+		"3:2",
+		"4:3",
+		"5:2"
+	],
+	E: [
+		"0:0",
+		"3:1",
+		"4:0",
+		"5:0"
+	],
+	A: [
+		"1:0",
+		"3:2",
+		"4:2",
+		"5:0"
+	]
+};
+const pick$1 = (c) => {
+	const [r, g, b, e] = PICK[c];
+	return [
+		r,
+		g,
+		b,
+		e,
+		b,
+		g,
+		b,
+		g
+	].map((n) => `8(${n})`).join(" ");
+};
+const drills$1 = [
+	drill({
+		id: "s03-em",
+		name: "Em: your first chord",
+		lane: "rhythm",
+		fret: 3,
+		mins: 4,
+		start: 40,
+		target: 80,
+		amp: A$2,
+		why: "Em needs only two fingers and all six strings ring, so it is the easiest chord to learn and a good test of a clean sound.",
+		how: [
+			"Put your middle finger on the A string, 2nd fret, and your ring finger on the D string, 2nd fret. All the other strings are open.",
+			"Strum all six strings with a slow downstroke, one per click, and let the chord ring for the whole beat.",
+			"If a string sounds dead, a finger is touching it. Arch your fingers more steeply and keep your thumb behind the neck."
+		],
+		tab: bars$1("Em", "Em", "Em", "Em")
+	}),
+	drill({
+		id: "s03-am",
+		name: "Am: three fingers",
+		lane: "rhythm",
+		fret: 3,
+		mins: 4,
+		req: ["s03-em"],
+		start: 40,
+		target: 80,
+		amp: A$2,
+		why: "Am is the Em shape moved one string toward the thin strings, plus one finger on the B string. Your hand already knows most of it.",
+		how: [
+			"Index finger on the B string, 1st fret. Middle finger on the D string, 2nd fret. Ring finger on the G string, 2nd fret.",
+			"Start your strum on the A string, so the low E string is left out. Strum down, one per click.",
+			"Play Am, then take your hand off the neck and set it again. Do this a few times to learn the shape."
+		],
+		tab: bars$1("Am", "Am", "Am", "Am")
+	}),
+	drill({
+		id: "s03-e",
+		name: "E: Em plus one finger",
+		lane: "rhythm",
+		fret: 3,
+		mins: 4,
+		req: ["s03-em"],
+		start: 40,
+		target: 80,
+		amp: A$2,
+		why: "E major is Em with one finger added. Hearing the difference between the two is your first taste of a major and a minor chord.",
+		how: [
+			"Make Em, then add your index finger on the G string, 1st fret. Your middle and ring fingers stay where they were.",
+			"Strum all six strings, one downstroke per click. E should sound brighter and happier than Em.",
+			"Play Em for a bar, then E for a bar, and listen to how one finger changes the mood."
+		],
+		tab: bars$1("E", "E", "E", "E")
+	}),
+	drill({
+		id: "s03-a",
+		name: "A: three fingers in a row",
+		lane: "rhythm",
+		fret: 3,
+		mins: 4,
+		req: ["s03-am"],
+		start: 40,
+		target: 80,
+		amp: A$2,
+		why: "A major puts three fingers side by side on the 2nd fret. It is a tight squeeze at first, and the first chord that really tests your hand.",
+		how: [
+			"Index on the D string, middle on the G string, ring on the B string, all on the 2nd fret. Keep the high E string open.",
+			"Strum from the A string down, leaving out the low E. If the high E string is muffled, tip your fingers up on their tips.",
+			"Squeeze only enough to make the notes ring. Check each string one at a time if one sounds dead."
+		],
+		tab: bars$1("A", "A", "A", "A")
+	}),
+	drill({
+		id: "s03-d",
+		name: "D: a small triangle",
+		lane: "rhythm",
+		fret: 3,
+		mins: 4,
+		req: ["s03-a"],
+		start: 40,
+		target: 80,
+		amp: A$2,
+		why: "D uses only the four thinnest strings, in a small triangle. It brings the third shape that you will see in a huge number of songs.",
+		how: [
+			"Index on the G string, 2nd fret. Ring on the B string, 3rd fret. Middle on the high E string, 2nd fret.",
+			"Strum from the D string down, so the two lowest strings are left out. A downstroke on each click.",
+			"Keep your wrist loose. If the high E is muted, lift your middle finger higher so it does not lean on the string."
+		],
+		tab: bars$1("D", "D", "D", "D")
+	}),
+	drill({
+		id: "s03-ring-check",
+		name: "The clean-ring check",
+		lane: "fret",
+		fret: 3,
+		mins: 5,
+		req: ["s03-d", "s03-e"],
+		start: 40,
+		target: 60,
+		amp: A$2,
+		why: "Strumming hides a dead string. Picking each string of a chord one at a time shows you which finger to fix.",
+		how: [
+			"Make the chord, then pick its strings one by one from the lowest string it uses. Each note must ring clearly.",
+			"Find the dead or buzzing string, and fix it by moving the finger closer to the fret or arching it more.",
+			"One bar per chord: Em, Am, E, A, then D. Keep each shape held all the way through its bar."
+		],
+		tab: [
+			"8(0:0) 8(1:2) 8(2:2) 8(3:0) 8(4:0) 8(5:0) 8(4:0) 8(3:0)",
+			"8(1:0) 8(2:2) 8(3:2) 8(4:1) 8(5:0) 8(4:1) 8(3:2) 8(2:2)",
+			"8(0:0) 8(1:2) 8(2:2) 8(3:1) 8(4:0) 8(5:0) 8(4:0) 8(3:1)",
+			"8(1:0) 8(2:2) 8(3:2) 8(4:2) 8(5:0) 8(4:2) 8(3:2) 8(2:2)",
+			"8(2:0) 8(3:2) 8(4:3) 8(5:2) 8(4:3) 8(3:2) 8(2:0) 8(3:2)"
+		]
+	}),
+	drill({
+		id: "s03-change-1",
+		name: "Changes: Em to Am, E to A",
+		lane: "rhythm",
+		fret: 3,
+		mins: 5,
+		req: ["s03-a", "s03-e"],
+		start: 40,
+		target: 70,
+		amp: A$2,
+		why: "Changing chords on time is the real skill. These two pairs move the same shape across the neck, so the fingers travel as a group.",
+		how: [
+			"During the last beat of each bar, lift your fingers together and move to the next shape. Aim to land by beat 1.",
+			"Em to Am: slide the two-finger shape across one string and add your index. E to A: the three fingers swap places.",
+			"If you arrive late, slow down. A change that lands on beat 1 slowly is worth more than a fast one that stumbles."
+		],
+		tab: bars$1("Em", "Am", "Em", "Am", "E", "A", "E", "A")
+	}),
+	drill({
+		id: "s03-change-2",
+		name: "Changes: A, D and E",
+		lane: "rhythm",
+		fret: 3,
+		mins: 5,
+		req: ["s03-change-1", "s03-d"],
+		start: 40,
+		target: 70,
+		amp: A$2,
+		why: "A, D and E are the classic three chords of old songs. The tab shuffles them so you practise every change among the three.",
+		how: [
+			"Look at the next shape before you play the last beat of the bar. Your eyes lead and your fingers follow.",
+			"A to D: your fingers all shift. D to E: bring your fingers down to the low strings again.",
+			"Keep the strum going on every beat, even if the chord on that beat is not clean yet. Time comes before cleanliness."
+		],
+		tab: bars$1("A", "D", "A", "E", "A", "D", "E", "A")
+	})
+];
+const sway = tabPart({
+	id: "s03-gate",
+	name: "Five-chord sway",
+	fret: 3,
+	collection: "s03-chords",
+	start: 40,
+	target: 70,
+	req: ["s03-em", "s03-am"],
+	extraReq: [
+		"s03-e",
+		"s03-a",
+		"s03-d",
+		"s03-ring-check",
+		"s03-change-1",
+		"s03-change-2"
+	],
+	amp: amp("cw", 3, 5, 5, "Reverb: Room"),
+	why: "A slow piece that uses all five chords, with the changes you have practised. When it is Solid, you can play the open chords of a simple song."
+}, [
+	{
+		id: "s03-sway-1",
+		name: "Five-chord sway: Em and Am",
+		how: ["Two bars of each chord. Strum one downstroke per click and let each ring.", "Make the change in the last beat of the second bar, so it lands on beat 1."],
+		tab: bars$1("Em", "Em", "Am", "Am")
+	},
+	{
+		id: "s03-sway-2",
+		name: "Five-chord sway: E and A",
+		how: ["The same shape of change, a little brighter. Em became E, Am became A.", "Listen for the brightness: the major chords sound open, the minor ones darker."],
+		tab: bars$1("E", "E", "A", "A")
+	},
+	{
+		id: "s03-sway-3",
+		name: "Five-chord sway: A and D",
+		how: ["The chord changes every bar now. Look at the next chord before you finish the last beat.", "Keep the strum steady. Do not stop to fix a chord: land it next time."],
+		tab: bars$1("A", "D", "A", "D")
+	},
+	{
+		id: "s03-sway-4",
+		name: "Five-chord sway: home",
+		how: ["Em, Am, D and back to Em. Four different shapes in four bars.", "End with the last Em ringing for the whole bar and listen to it fade."],
+		tab: bars$1("Em", "Am", "D", "Em")
+	}
+]);
+const picking = tabPart({
+	id: "s03-pick-chords",
+	name: "Picking the chords",
+	fret: 3,
+	collection: "s03-chords",
+	start: 40,
+	target: 66,
+	req: ["p-alt", "s03-ring-check"],
+	amp: amp("cw", 3, 5, 5, "Reverb: Plate"),
+	why: "The same chords, played as a rolling pattern of single notes instead of a strum. It is your first picking pattern across a chord."
+}, [
+	{
+		id: "s03-pick-1",
+		name: "Picking the chords: Em and Am",
+		how: ["Hold the whole chord shape down and pick the pattern: the bass note, then the G, B and high E strings up, and back down.", "Pick every eighth note down-up like the alternate picking drill, and let the notes blend together."],
+		tab: [
+			pick$1("Em"),
+			pick$1("Am"),
+			pick$1("Em"),
+			pick$1("Am")
+		]
+	},
+	{
+		id: "s03-pick-2",
+		name: "Picking the chords: A and D",
+		how: ["Each chord has a different bass note: the A string for A, the D string for D.", "Keep your pick hand rolling steadily, even while the fretting hand changes."],
+		tab: [
+			pick$1("A"),
+			pick$1("D"),
+			pick$1("A"),
+			pick$1("D")
+		]
+	},
+	{
+		id: "s03-pick-3",
+		name: "Picking the chords: home",
+		how: ["Em, Am, D and E: four bars, four bass notes. Land each bass note on beat 1.", "Slow it down until it runs without hesitation, then raise the click one notch at a time."],
+		tab: [
+			pick$1("Em"),
+			pick$1("Am"),
+			pick$1("D"),
+			pick$1("E")
+		]
+	}
+]);
+const ITEMS_03 = [
+	...drills$1,
+	...sway,
+	...picking
+];
+const COLLECTIONS_03 = [{
+	key: "s03-chords",
+	title: "First chords",
+	by: "Woodshed course (original)",
+	stage: 3,
+	tag: "E standard",
+	note: "Original slow pieces built from Em, Am, E, A and D: first strummed one chord per bar, then picked as a rolling pattern."
+}];
+//#endregion
+//#region src/woodshed-core/stages/stage04.ts
+/** one bar of one chord, strummed once per beat */
+const bar = (c) => strum4([...SHAPES[c]]);
+const bars = (...cs) => cs.map(bar);
+/** one bar of two chords, two beats each */
+const half = (a, b) => `${chord$1("2", [...SHAPES[a]])} ${chord$1("2", [...SHAPES[b]])}`;
+const A$1 = amp("cw", 3, 5, 5, "Reverb: Room");
+const drills = [
+	drill({
+		id: "s04-c",
+		name: "C: the stretched shape",
+		lane: "rhythm",
+		fret: 4,
+		mins: 4,
+		start: 40,
+		target: 80,
+		amp: A$1,
+		why: "C is the first chord that spreads across three frets. It is a stretch at first, and it appears in nearly every song book.",
+		how: [
+			"Ring finger on the A string, 3rd fret. Middle finger on the D string, 2nd fret. Index finger on the B string, 1st fret.",
+			"Strum from the A string down. The low E string is left out. Keep the G string and the high E string open.",
+			"Check each string one at a time. The index finger often touches the high E string: tip it up on its fingertip."
+		],
+		tab: bars("C", "C", "C", "C")
+	}),
+	drill({
+		id: "s04-g",
+		name: "G: the big open chord",
+		lane: "rhythm",
+		fret: 4,
+		mins: 4,
+		req: ["s04-c"],
+		start: 40,
+		target: 80,
+		amp: A$1,
+		why: "G is the fullest open chord: all six strings ring. It also has the widest reach, from the low E string to the high E string.",
+		how: [
+			"Index on the A string, 2nd fret. Middle on the low E string, 3rd fret. Ring on the high E string, 3rd fret.",
+			"Strum all six strings. The three open strings in the middle (D, G, B) must ring clearly between your fingers.",
+			"If your hand tires, stop and shake it out. This chord gets easier every week."
+		],
+		tab: bars("G", "G", "G", "G")
+	}),
+	drill({
+		id: "s04-dm",
+		name: "Dm: the sad one",
+		lane: "rhythm",
+		fret: 4,
+		mins: 3,
+		req: ["s04-c"],
+		start: 40,
+		target: 80,
+		amp: A$1,
+		why: "Dm is D with one finger moved a fret, and it sounds sad and serious. Pairing it with D shows how the minor chords get their sound.",
+		how: [
+			"Index on the high E string, 1st fret. Middle on the G string, 2nd fret. Ring on the B string, 3rd fret.",
+			"Strum from the D string down, leaving out the two lowest strings, one downstroke per click.",
+			"Play a bar of D from stage 3 and a bar of Dm, and hear how one finger changes the mood."
+		],
+		tab: bars("Dm", "Dm", "D", "Dm")
+	}),
+	drill({
+		id: "s04-sevenths-ade",
+		name: "A7, D7 and E7",
+		lane: "rhythm",
+		fret: 4,
+		mins: 5,
+		start: 40,
+		target: 70,
+		amp: A$1,
+		why: "Seventh chords add a restless, bluesy colour. A7 and E7 are easy: you take a finger away from chords you already know.",
+		how: [
+			"A7 is A with the G string finger lifted: only your index and ring finger stay down, on the D and B strings. Now the G string rings open.",
+			"E7 is E with the D string finger lifted: only the A string and G string fingers stay down. D7 is a new flat shape: index on the B string 1st fret, middle on the G string 2nd fret, ring on the high E string 2nd fret.",
+			"The tab plays each plain chord, then its seventh. Listen for the way the seventh wants to move."
+		],
+		tab: bars("A", "A7", "D", "D7", "E", "E7")
+	}),
+	drill({
+		id: "s04-sevenths-gb",
+		name: "G7 and B7: the pull home",
+		lane: "rhythm",
+		fret: 4,
+		mins: 5,
+		req: ["s04-g", "s04-c"],
+		start: 40,
+		target: 70,
+		amp: A$1,
+		why: "G7 and B7 both want to resolve: G7 pulls toward C, and B7 pulls toward Em. Playing them in pairs lets you hear that pull.",
+		how: [
+			"G7 is G with your ring finger moved from the high E string, 3rd fret, to the 1st fret. Then play C.",
+			"B7: index on the D string 1st fret, middle on the A string 2nd fret, ring on the G string 2nd fret, pinky on the high E string 2nd fret. Strum from the A string. Then play Em.",
+			"Listen for the relief when each seventh chord arrives home. That relief is the sound of a seventh chord resolving."
+		],
+		tab: bars("G7", "C", "G7", "C", "B7", "Em", "B7", "Em")
+	}),
+	drill({
+		id: "s04-minute-changes",
+		name: "One-minute changes: C, G, Am",
+		lane: "rhythm",
+		fret: 4,
+		mins: 5,
+		req: ["s04-c", "s04-g"],
+		start: 40,
+		target: 70,
+		amp: A$1,
+		why: "A one-minute change drill is the classic way to build fast, clean chord changes. You change every two beats and count your clean ones.",
+		how: [
+			"Loop the tab for one minute. Each bar has two chords, two beats each, so the change comes round fast.",
+			"Count only the changes where every string rings. Write the count down and try to beat it tomorrow.",
+			"If the count falls, slow the click. A clean change is worth more than a quick one."
+		],
+		tab: [
+			half("C", "G"),
+			half("C", "G"),
+			half("Am", "C"),
+			half("Am", "C")
+		]
+	}),
+	drill({
+		id: "s04-loop-emamdg",
+		name: "Loop: Em, Am, D, G",
+		lane: "rhythm",
+		fret: 4,
+		mins: 5,
+		req: ["s04-g"],
+		start: 40,
+		target: 80,
+		amp: A$1,
+		why: "Em, Am, D and G is one of the most used four-chord loops in music. It is a good first loop because you already know three of them.",
+		how: [
+			"One chord per bar, one downstroke per click. Play the four bars round and round without stopping.",
+			"Look ahead to the next chord on the last beat of the bar. The hardest change is D to G: practise it alone if needed.",
+			"Aim to play the whole loop twice through without stopping, even if a chord is not clean."
+		],
+		tab: [...bars("Em", "Am", "D", "G"), ...bars("Em", "Am", "D", "G")]
+	}),
+	drill({
+		id: "s04-loop-cgamem",
+		name: "Loop: C, G, Am, Em",
+		lane: "rhythm",
+		fret: 4,
+		mins: 5,
+		req: [
+			"s04-c",
+			"s04-g",
+			"s04-loop-emamdg"
+		],
+		start: 40,
+		target: 80,
+		amp: A$1,
+		why: "A second loop, with C and G in place of D. These chords are the base of hundreds of pop and folk songs.",
+		how: [
+			"Play C, G, Am, Em, one bar each, and keep the strumming steady across the changes.",
+			"C to G is the big move: look for the shared fingers between Am and C, and between Em and Am, to save effort.",
+			"Play the loop round again and again. When it is smooth, try it at the next click up."
+		],
+		tab: [...bars("C", "G", "Am", "Em"), ...bars("C", "G", "Am", "Em")]
+	})
+];
+const road = tabPart({
+	id: "s04-gate",
+	name: "Four-chord road",
+	fret: 4,
+	collection: "s04-more-chords",
+	start: 40,
+	target: 80,
+	req: ["s04-loop-emamdg", "s04-loop-cgamem"],
+	extraReq: [
+		"s04-c",
+		"s04-g",
+		"s04-dm",
+		"s04-sevenths-ade",
+		"s04-sevenths-gb",
+		"s04-minute-changes"
+	],
+	amp: amp("cw", 3, 5, 4, "Reverb: Room"),
+	why: "A piece built from two four-chord loops, with a seventh chord near the end. When it is Solid, you can play the chords of many songs."
+}, [
+	{
+		id: "s04-road-1",
+		name: "Four-chord road: loop one",
+		how: ["Em, Am, D, G: one chord per bar, one downstroke per click.", "Land every change on beat 1. If you miss it, keep strumming and catch the chord on the next beat."],
+		tab: bars("Em", "Am", "D", "G")
+	},
+	{
+		id: "s04-road-2",
+		name: "Four-chord road: loop one, bluesier",
+		how: ["The same loop with D7 instead of D. Hear how the seventh makes the way to G more restless.", "D7 is a flat shape: the fingers sit side by side on the top three strings."],
+		tab: bars("Em", "Am", "D7", "G")
+	},
+	{
+		id: "s04-road-3",
+		name: "Four-chord road: loop two",
+		how: ["C, G, Am, Em. Look for the finger moves that are small: Am to Em is only two fingers.", "Keep the strum even. Do not rush the change to get back on the beat."],
+		tab: bars("C", "G", "Am", "Em")
+	},
+	{
+		id: "s04-road-4",
+		name: "Four-chord road: coming home",
+		how: ["C, Am, D7, G: the loop you know, ending on the chord that feels like home.", "Let the last G ring until it is gone."],
+		tab: bars("C", "Am", "D7", "G")
+	}
+]);
+const dyad = (bass, tune, dur = "2") => chord$1(dur, [bass, tune]);
+const G2 = "0:3";
+const C3 = "1:3";
+const grace = tabPart({
+	id: "s04-grace-chords",
+	name: "Amazing Grace: tune and bass",
+	fret: 4,
+	collection: "s04-more-chords",
+	start: 50,
+	target: 76,
+	time: "3/4",
+	req: [
+		"s02-grace",
+		"s04-g",
+		"s04-c"
+	],
+	amp: amp("cw", 3, 5, 5, "Reverb: Plate"),
+	why: "The tune from stage 2, now with a bass note from G and C chords under the long notes. It is your first taste of playing a melody and its chords together.",
+	how: [
+		"Hold the chord shape from the chord drills while you play the tune over it. The bass note and the tune start together on beat 1.",
+		"Play it from the first bar to the last without stopping, with the click.",
+		"A mistake is not a reason to stop: keep your place and come back in."
+	]
+}, [
+	{
+		id: "s04-grace-1",
+		name: "Amazing Grace, bass: line one",
+		how: ["Bar two is the G chord: play G on the low E string, 3rd fret, together with the G string. Then play B alone.", "Bar four is the C chord: the bass note is the A string, 3rd fret, with the open G string on top."],
+		tab: [
+			"r2 4(2:0)",
+			`${dyad(G2, "3:0")} 4(4:0)`,
+			`${dyad(G2, "4:0")} 4(3:2)`,
+			`${dyad(C3, "3:0")} 4(2:2)`
+		]
+	},
+	{
+		id: "s04-grace-2",
+		name: "Amazing Grace, bass: line two",
+		how: ["D, D, G, B, then bar three: B, A, B with the G bass underneath.", "The last bar is a high D on the B string, 3rd fret, with the low G bass. Hold it for three beats."],
+		tab: [
+			`${dyad(G2, "2:0")} 4(2:0)`,
+			`${dyad(G2, "3:0")} 4(4:0)`,
+			`${dyad(G2, "4:0")} 8(3:2) 8(4:0)`,
+			dyad(G2, "4:3", "2.")
+		]
+	},
+	{
+		id: "s04-grace-3",
+		name: "Amazing Grace, bass: the high line",
+		how: ["The high D is tied across the barline. Play it once and let it ring.", "Then B, A, G, E again, with the C chord bass on the last bar."],
+		tab: [
+			"2(4:3~) 4(4:0)",
+			`${dyad(G2, "4:3")} 4(4:0)`,
+			`${dyad(G2, "4:0")} 4(3:2)`,
+			`${dyad(C3, "3:0")} 4(2:2)`
+		]
+	},
+	{
+		id: "s04-grace-4",
+		name: "Amazing Grace, bass: last line",
+		how: ["D, D, G, B, B, A, then a long G with the low G bass underneath it.", "Let the last chord ring until it fades, and relax your hand."],
+		tab: [
+			`${dyad(G2, "2:0")} 4(2:0)`,
+			`${dyad(G2, "3:0")} 4(4:0)`,
+			`${dyad(G2, "4:0")} 4(3:2)`,
+			dyad(G2, "3:0", "2.")
+		]
+	}
+]);
+const ITEMS_04 = [
+	...drills,
+	...road,
+	...grace
+];
+const COLLECTIONS_04 = [{
+	key: "s04-more-chords",
+	title: "More chords",
+	by: "Woodshed course (original) and traditional",
+	stage: 4,
+	tag: "E standard",
+	note: "A four-chord progression piece, and Amazing Grace again with bass notes under the tune."
+}];
+//#endregion
+//#region src/woodshed-core/stages/stage05.ts
+const COL$7 = "s05-rhythm";
+const EM$2 = [...SHAPES.Em];
+const AM$1 = [...SHAPES.Am];
+const A = [...SHAPES.A];
+const D = [...SHAPES.D];
+const E5$3 = ["0:0", "1:2"];
+const A5$3 = ["1:0", "2:2"];
+const D5 = ["2:0", "3:2"];
+const E5o = [
+	"0:0",
+	"1:2",
+	"2:2"
+];
+const A5o = [
+	"1:0",
+	"2:2",
+	"3:2"
+];
+const D5o = [
+	"2:0",
+	"3:2",
+	"4:3"
+];
+/** downstroke of a chord: every string, one eighth note */
+const dn = (c) => chord$1("8", c);
+/** upstroke: the pick only catches the top three strings */
+const up = (c) => chord$1("8", c.slice(-3));
+/** a muted strum (a "chuck"): the strings are deadened, you hear the rhythm and not the chord */
+const chuck = (c) => chord$1("8", c, "pm");
+const q$2 = (c, mark = "") => chord$1("4", c, mark);
+/** one beat: down then up */
+const du = (c) => `${dn(c)} ${up(c)}`;
+/** one beat: muted down then up */
+const cu = (c) => `${chuck(c)} ${up(c)}`;
+/** a bar with the chucks on beats 2 and 4 */
+const backbeat = (c) => `${du(c)} ${cu(c)} ${du(c)} ${cu(c)}`;
+/** a bar that starts on one long downstroke, then chucks on 2 and 4 */
+const longdown = (c) => `${q$2(c)} ${cu(c)} ${du(c)} ${cu(c)}`;
+/** a light strum: the top three strings only */
+const soft = (c) => chord$1("8", c.slice(-3));
+/** a full-strength strum for an accent */
+const hard = (c) => chord$1("8", c);
+const CRUNCH$1 = amp("cr", 5, 5, 2);
+const CRUNCH_POWER = amp("cr", 5, 4, 1);
+const ITEMS_05 = [
+	drill({
+		id: "s05-eighths",
+		name: "Down-up eighths on one chord",
+		lane: "rhythm",
+		fret: 5,
+		mins: 4,
+		start: 50,
+		target: 90,
+		why: "A strumming arm that never stops is the base of all rhythm guitar. This is the plain version: no gaps, no changes, just steady eighths.",
+		how: [
+			"Hold E minor. Swing your arm down on the click and up between clicks, like a pendulum that never stops.",
+			"The tab shows the upstrokes with fewer strings. That is how it feels: the pick only brushes the top three strings on the way up.",
+			"Bar one is downstrokes only. Keep the same arm swing in bars two to four: the arm moves, the pick touches or misses.",
+			"Count \"1 and 2 and 3 and 4 and\" out loud."
+		],
+		tab: [
+			rep$1(q$2(EM$2), 4),
+			rep$1(du(EM$2), 4),
+			rep$1(du(EM$2), 4),
+			`${rep$1(du(EM$2), 3)} ${q$2(EM$2)}`
+		],
+		amp: CRUNCH$1
+	}),
+	drill({
+		id: "s05-chuck",
+		name: "Muted strums on beats 2 and 4",
+		lane: "rhythm",
+		fret: 5,
+		req: ["s05-eighths", "r-strum"],
+		mins: 4,
+		start: 50,
+		target: 85,
+		why: "A strum that you choke is a drum hit made with a guitar. Chucks on 2 and 4 make a simple chord pattern feel like a groove.",
+		how: [
+			"Strum as before, but on a chuck relax your fretting fingers until the strings go dead, while the arm still swings through.",
+			"Do not lift your fingers off the strings, only ease the pressure. Press again for the next downstroke.",
+			"The chucks are written as muted chords. Bars three and four move to A minor and back to E minor."
+		],
+		tab: [
+			`${q$2(EM$2)} ${q$2(EM$2, "pm")} ${q$2(EM$2)} ${q$2(EM$2, "pm")}`,
+			backbeat(EM$2),
+			backbeat(AM$1),
+			backbeat(EM$2)
+		],
+		amp: CRUNCH$1
+	}),
+	drill({
+		id: "s05-accent",
+		name: "Accent patterns",
+		lane: "rhythm",
+		fret: 5,
+		req: ["s05-eighths", "r-strum"],
+		mins: 4,
+		start: 50,
+		target: 90,
+		why: "Real rhythm playing is loud and soft hits in a pattern, not all strums the same. Accents are what make the same chord sound like a different groove.",
+		how: [
+			"Keep the arm swinging in eighths the whole time. A full-strength strum is an accent; a soft one only brushes the high strings.",
+			"Bar one accents beats 1 and 3, bar two accents 2 and 4. Bar three puts accents on the \"and\" of 2 and 4. Bar four mixes all three.",
+			"Say the accents out loud as you play: \"ONE and two and THREE and four and\"."
+		],
+		tab: [
+			`${hard(A)} ${soft(A)} ${soft(A)} ${soft(A)} ${hard(A)} ${soft(A)} ${soft(A)} ${soft(A)}`,
+			`${soft(A)} ${soft(A)} ${hard(A)} ${soft(A)} ${soft(A)} ${soft(A)} ${hard(A)} ${soft(A)}`,
+			`${soft(A)} ${soft(A)} ${soft(A)} ${hard(A)} ${soft(A)} ${soft(A)} ${soft(A)} ${hard(A)}`,
+			`${hard(A)} ${soft(A)} ${soft(A)} ${hard(A)} ${soft(A)} ${soft(A)} ${hard(A)} ${soft(A)}`
+		],
+		amp: CRUNCH$1
+	}),
+	drill({
+		id: "s05-power-quarters",
+		name: "Power chords: one hit per beat",
+		lane: "rhythm",
+		fret: 5,
+		req: ["r-power", "s05-eighths"],
+		mins: 4,
+		start: 50,
+		target: 100,
+		why: "E5, A5 and D5 are the same two-finger shape on three pairs of strings. Changing between them on the beat is the first real riff skill.",
+		how: [
+			"E5: open low E and the A string 2nd fret. A5: open A and the D string 2nd fret. D5: open D and the G string 2nd fret.",
+			"Hit only the two strings. Your picking hand aims at the right pair each time, and your hand moves one string over, not up the neck.",
+			"Look ahead: place your finger on the next shape the moment you have played the last hit."
+		],
+		tab: [
+			`${q$2(E5$3)} ${q$2(E5$3)} ${q$2(A5$3)} ${q$2(A5$3)}`,
+			`${q$2(E5$3)} ${q$2(A5$3)} ${q$2(D5)} ${q$2(A5$3)}`,
+			`${q$2(D5)} ${q$2(D5)} ${q$2(A5$3)} ${q$2(E5$3)}`,
+			`${q$2(E5$3)} ${q$2(A5$3)} ${q$2(D5)} ${q$2(E5$3)}`
+		],
+		amp: CRUNCH_POWER
+	}),
+	drill({
+		id: "s05-power-eighths",
+		name: "Power chords in eighths",
+		lane: "rhythm",
+		fret: 5,
+		req: ["s05-power-quarters"],
+		mins: 4,
+		start: 50,
+		target: 95,
+		why: "Eighth-note power chords are the engine of rock rhythm. Now the change has to happen halfway through the bar, and the octave note is added.",
+		how: [
+			"Three strings per chord: index on the root, ring finger on the fifth, pinky one fret up on the next string for the octave (D5 needs the B string 3rd fret).",
+			"Alternate down-up, but only strum the three strings. Use short strokes.",
+			"In bars two and three the change comes on beat 3. Move during the last upstroke of the old chord."
+		],
+		tab: [
+			rep$1(chord$1("8", E5o), 8),
+			`${rep$1(chord$1("8", E5o), 4)} ${rep$1(chord$1("8", A5o), 4)}`,
+			`${rep$1(chord$1("8", D5o), 4)} ${rep$1(chord$1("8", A5o), 4)}`,
+			`${rep$1(chord$1("8", E5o), 4)} ${chord$1("2", E5o)}`
+		],
+		amp: CRUNCH_POWER
+	}),
+	drill({
+		id: "s05-stabs",
+		name: "Stop the chord dead",
+		lane: "rhythm",
+		fret: 5,
+		req: ["s05-power-quarters"],
+		mins: 4,
+		start: 50,
+		target: 90,
+		why: "A silence is part of the riff. The picking hand has to stop the strings the instant a note ends, or every rest turns into mush.",
+		how: [
+			"Strike the chord, then lay the edge of your picking hand flat on the strings. Your fretting hand can stay put.",
+			"Rests are written as r. Play nothing, but keep your arm or foot moving so you know where the next hit lands.",
+			"Bar three has a short hit then a rest in each half. Bar four hits twice then rests for a full beat."
+		],
+		tab: [
+			`${q$2(E5$3)} r4 ${q$2(E5$3)} r4`,
+			rep$1(`${chord$1("8", E5$3)} r8`, 4),
+			`${q$2(E5$3)} ${chord$1("8", E5$3)} r8 ${q$2(A5$3)} ${chord$1("8", A5$3)} r8`,
+			`${chord$1("8", E5$3)} ${chord$1("8", E5$3)} r4 ${chord$1("8", A5$3)} ${chord$1("8", A5$3)} r4`
+		],
+		amp: CRUNCH_POWER
+	}),
+	drill({
+		id: "s05-pushed",
+		name: "Pushed chords: hit before the beat",
+		lane: "time",
+		fret: 5,
+		req: ["s05-power-eighths"],
+		mins: 4,
+		start: 50,
+		target: 85,
+		why: "Rock riffs often land a chord on the \"and\" before a beat instead of on the beat. It is the first taste of syncopation and sounds more like a band.",
+		how: [
+			"Count \"1, 2 and, 3 and, 4\". The second hit lands on the \"and\" of 3, which is half a beat before beat 4.",
+			"Hold the long chord for its full length, then play the short push and the beat-four chord.",
+			"Tap your foot on every beat and let the pushed hit fall between two taps."
+		],
+		tab: [
+			`${q$2(E5$3)} ${chord$1("4.", E5$3)} ${chord$1("8", E5$3)} ${q$2(E5$3)}`,
+			`${q$2(A5$3)} ${chord$1("4.", A5$3)} ${chord$1("8", A5$3)} ${q$2(A5$3)}`,
+			`${chord$1("4.", D5)} ${chord$1("8", D5)} ${chord$1("4.", A5$3)} ${chord$1("8", A5$3)}`,
+			`${chord$1("4.", E5$3)} ${chord$1("8", E5$3)} ${chord$1("2", E5$3)}`
+		],
+		amp: CRUNCH_POWER
+	}),
+	...tabPart({
+		id: "s05-gate",
+		name: "Power Chord Rock",
+		fret: 5,
+		collection: COL$7,
+		start: 56,
+		target: 92,
+		req: ["s05-power-eighths", "p-palm"],
+		extraReq: ["s05-stabs", "s05-pushed"],
+		why: "An original rock riff in E that uses everything from this stage: palm-muted chugs, power-chord changes, stabs and a pushed hit. Make it Solid and you can start learning riffs.",
+		gear: "Crunch, bridge pickup. Palm-mute the chugs.",
+		amp: amp("cr", 6, 4, 1)
+	}, [
+		{
+			id: "s05-gate-1",
+			name: "Power Chord Rock: the chug",
+			how: ["Rest the palm on the strings near the bridge for the four chugs, then lift it for the two quarter hits at the end of the bar.", "The change to A5 in bar three is the same shape one string up: move on the last chug."],
+			tab: [
+				`${rep$1(chord$1("8", E5o, "pm"), 4)} ${q$2(E5o)} ${q$2(E5o)}`,
+				`${rep$1(chord$1("8", E5o, "pm"), 4)} ${q$2(E5o)} ${q$2(E5o)}`,
+				`${rep$1(chord$1("8", A5o, "pm"), 4)} ${q$2(A5o)} ${q$2(A5o)}`,
+				`${rep$1(chord$1("8", E5o, "pm"), 4)} ${q$2(E5o)} ${chord$1("8", E5o)} r8`
+			]
+		},
+		{
+			id: "s05-gate-2",
+			name: "Power Chord Rock: the climb",
+			how: ["Quarter hits on A5, D5 then E5. Bar two uses the pushed hit from the drill: hit on the \"and\" of 3.", "Let the chord ring for its whole length, then change on the beat."],
+			tab: [
+				`${q$2(A5$3)} ${q$2(A5$3)} ${q$2(D5)} ${q$2(D5)}`,
+				`${q$2(E5$3)} ${chord$1("4.", E5$3)} ${chord$1("8", E5$3)} ${q$2(E5$3)}`,
+				`${q$2(A5$3)} ${q$2(A5$3)} ${q$2(D5)} ${q$2(D5)}`,
+				`${chord$1("4.", E5$3)} ${chord$1("8", E5$3)} ${chord$1("2", E5$3)}`
+			]
+		},
+		{
+			id: "s05-gate-3",
+			name: "Power Chord Rock: the stops",
+			how: ["Every rest is a stop: strike, then stop the strings with the picking hand, then wait.", "Bar four is four eighths in a row, then one held chord that you let ring out."],
+			tab: [
+				rep$1(`${chord$1("8", E5$3)} r8`, 4),
+				`${q$2(A5$3)} r4 ${q$2(A5$3)} r4`,
+				`${chord$1("8", D5)} r8 ${chord$1("8", D5)} r8 ${q$2(E5$3)} r4`,
+				`${rep$1(chord$1("8", E5$3), 4)} ${chord$1("2", E5$3)}`
+			]
+		},
+		{
+			id: "s05-gate-4",
+			name: "Power Chord Rock: the finish",
+			how: ["Six palm-muted chugs on E5, then open it up: a loud A5, then D5 and a final E5 held to the end.", "Lift the palm exactly on the A5 so the open chords sound big against the chugs."],
+			tab: [`${rep$1(chord$1("8", E5o, "pm"), 6)} ${q$2(A5o)}`, `${q$2(D5o)} ${q$2(A5o)} ${chord$1("2", E5o)}`]
+		}
+	]),
+	...tabPart({
+		id: "s05-groove",
+		name: "Muted Strum Groove",
+		fret: 5,
+		collection: COL$7,
+		start: 56,
+		target: 88,
+		req: ["s05-chuck", "s05-accent"],
+		extraReq: ["s05-eighths"],
+		why: "An original strummed groove on four open chords. The chucks on 2 and 4 carry the rhythm while your fretting hand just changes shapes.",
+		gear: "Crunch, bridge and middle pickup (position 2). Keep Gain moderate so the chucks stay clear.",
+		amp: amp("cr", 4, 5, 2)
+	}, [
+		{
+			id: "s05-groove-1",
+			name: "Muted Strum Groove: Em and Am",
+			how: ["Two bars of each chord. Bars two and four start on a long downstroke instead of a down-up.", "Chuck on 2 and 4 and keep the arm swinging the whole time."],
+			tab: [
+				backbeat(EM$2),
+				longdown(EM$2),
+				backbeat(AM$1),
+				longdown(AM$1)
+			]
+		},
+		{
+			id: "s05-groove-2",
+			name: "Muted Strum Groove: D and back",
+			how: ["D, then back through E minor. The D chord is four strings, so aim your first strum from the D string.", "Change on beat 1 of the bar and leave no gap in the arm swing."],
+			tab: [
+				backbeat(D),
+				longdown(D),
+				backbeat(EM$2),
+				longdown(EM$2)
+			]
+		},
+		{
+			id: "s05-groove-3",
+			name: "Muted Strum Groove: round and out",
+			how: ["Am, D, then E minor for two bars. The last bar is one big E minor chord: let it ring.", "Keep the arm swinging in the air during the ringing chord so the next pass starts on time."],
+			tab: [
+				backbeat(AM$1),
+				backbeat(D),
+				backbeat(EM$2),
+				`${chord$1("1", EM$2)}`
+			]
+		}
+	])
+];
+const COLLECTIONS_05 = [{
+	key: COL$7,
+	title: "Rhythm pieces",
+	by: "Woodshed",
+	stage: 5,
+	tag: "E standard",
+	note: "Two original pieces for stage 5: a power-chord rock riff and a muted strum groove. Both need a steady arm and clean stops."
+}];
+//#endregion
+//#region src/woodshed-core/stages/stage06.ts
+const COL$6 = "s06-riffs";
+const E5$2 = [
+	"0:0",
+	"1:2",
+	"2:2"
+];
+const G5$1 = [
+	"0:3",
+	"1:5",
+	"2:5"
+];
+const A5$2 = [
+	"0:5",
+	"1:7",
+	"2:7"
+];
+const q$1 = (c) => chord$1("4", c);
+const h = (c) => chord$1("2", c);
+/** a palm-muted low E: the pedal note of the riff */
+const P = "8(0:0pm)";
+/** the same, on the A string */
+const PA = "8(1:0pm)";
+const RIFF = amp("cr", 6, 4, 1);
+const ITEMS_06 = [
+	drill({
+		id: "s06-low-e",
+		name: "A riff on the low E string",
+		lane: "rhythm",
+		fret: 6,
+		mins: 4,
+		start: 56,
+		target: 100,
+		why: "Most rock riffs live on one or two low strings. The notes E, G, A and B-flat on the low E string are the start of hundreds of them.",
+		how: [
+			"Palm-mute the open E notes (marked pm) and let the fretted notes ring. Use your index on fret 3 and ring finger on 5.",
+			"Pick strictly down-up and listen for the open E to sound short and tight, and the fretted notes to ring clear.",
+			"Bar two walks E, G, A, B-flat, A, G, E. That B-flat is the \"blue note\": it should sound a little dark."
+		],
+		tab: [
+			`${P} ${P} 8(0:3) ${P} ${P} 8(0:5) 8(0:3) ${P}`,
+			`${P} 8(0:3) 8(0:5) 8(0:6) 8(0:5) 8(0:3) ${P} r8`,
+			`4(0:0pm) 8(0:3) 8(0:5) 4(0:3) 4(0:0)`,
+			`${P} ${P} 8(0:3) ${P} 8(0:5) 8(0:3) 4(0:0)`
+		],
+		amp: RIFF
+	}),
+	drill({
+		id: "s06-pedal",
+		name: "Open-string pedal riff",
+		lane: "pick",
+		fret: 6,
+		req: ["s06-low-e", "p-cross"],
+		mins: 4,
+		start: 56,
+		target: 100,
+		why: "Bouncing between a low open string and a moving note is one of the most used riff shapes in rock. The open string is the \"pedal\" under everything.",
+		how: [
+			"Every other note is the open low E, palm-muted. The notes in between are on the A string: 2nd, 3rd, 5th fret.",
+			"Alternate pick the whole time. Down on the open E, up on the A string note.",
+			"Bar three plays the same idea one string up: open A bouncing with notes on the D string."
+		],
+		tab: [
+			`${P} 8(1:2) ${P} 8(1:3) ${P} 8(1:5) ${P} 8(1:3)`,
+			`${P} 8(1:0) ${P} 8(1:2) ${P} 8(1:3) ${P} 8(1:2)`,
+			`${PA} 8(2:2) ${PA} 8(2:3) ${PA} 8(2:5) ${PA} 8(2:3)`,
+			`${P} 8(1:2) ${P} 8(1:3) ${P} 8(1:2) 4(0:0)`
+		],
+		amp: RIFF
+	}),
+	drill({
+		id: "s06-two-string",
+		name: "Two-string riff in E minor",
+		lane: "fret",
+		fret: 6,
+		req: ["s06-low-e", "p-cross"],
+		mins: 4,
+		start: 56,
+		target: 100,
+		why: "Moving across two strings is where riffs start to sound like melodies. All of these notes are in the E minor pentatonic shape you will use for solos later.",
+		how: [
+			"Notes are on the low E string (open, 3, 5) and the A string (2, 5). Let your index hover at fret 2 on the A string.",
+			"Keep the picking hand moving down-up on every eighth, including the rests.",
+			"Say the note names as you play: E, G, A, B, A, G, E. Know where you are."
+		],
+		tab: [
+			"8(0:0) 8(0:3) 8(0:5) 8(1:2) 8(0:5) 8(0:3) 8(0:0) r8",
+			"8(1:2) 8(1:5) 8(1:2) 8(0:5) 8(0:3) 8(0:5) 8(0:3) 8(0:0)",
+			"4(1:5) 8(1:2) 8(0:5) 4(0:3) 8(0:5) 8(0:3)",
+			"8(0:5) 8(0:3) 8(0:0) 8(0:3) 2(0:0)"
+		],
+		amp: RIFF
+	}),
+	drill({
+		id: "s06-dotted-eighth",
+		name: "Dotted eighth, then sixteenth",
+		lane: "time",
+		fret: 6,
+		req: ["t-dotted", "s06-low-e"],
+		mins: 4,
+		start: 50,
+		target: 84,
+		why: "A long-short pair that fills one beat. It gives a riff a bounce, and it is one of the most common feels in rock and metal.",
+		how: [
+			"Count \"1 e and a\". The long note lands on \"1\" and the short one lands on \"a\". The long note lasts three of the four sixteenths.",
+			"Keep your hand moving in sixteenths and skip the strokes you do not play.",
+			"Start slow. In bar two the short note changes pitch, so listen for it landing right before the next beat."
+		],
+		tab: [
+			rep$1("8.(0:0pm) 16(0:0pm)", 4),
+			"8.(0:0pm) 16(0:3) 8.(0:0pm) 16(0:5) 8.(0:0pm) 16(0:3) 8.(0:0pm) 16(0:0pm)",
+			"8.(0:0pm) 16(0:3) 8.(0:5) 16(0:3) 8.(0:0pm) 16(0:3) 4(0:5)",
+			"8.(0:5) 16(0:3) 8.(0:3) 16(0:0) 2(0:0)"
+		],
+		amp: RIFF
+	}),
+	drill({
+		id: "s06-rests",
+		name: "Riffs with air",
+		lane: "time",
+		fret: 6,
+		req: ["s06-low-e"],
+		mins: 4,
+		start: 56,
+		target: 100,
+		why: "What you leave out makes a riff. Rests give it a pulse, and the space is as tight as the notes when you stop the strings.",
+		how: [
+			"On a rest, stop the string with the palm of your picking hand. A ringing rest is a sloppy rest.",
+			"Keep the arm moving down-up so the notes after a rest land on the right stroke.",
+			"Count the eighths out loud, \"1 and 2 and 3 and 4 and\", and sing the rests as silent counts."
+		],
+		tab: [
+			`${P} ${P} r8 8(0:3) ${P} r8 8(0:5) r8`,
+			"4(0:0) r8 8(0:3) 4(0:5) r8 8(0:3)",
+			`r8 ${P} r8 ${P} 8(0:3) 8(0:3) 4(0:5)`,
+			`${P} ${P} ${P} r8 4(0:3) 4(0:0)`
+		],
+		amp: RIFF
+	}),
+	drill({
+		id: "s06-half-steps",
+		name: "Half-step tension riff",
+		lane: "fret",
+		fret: 6,
+		req: ["f-1234", "s06-low-e"],
+		mins: 4,
+		start: 56,
+		target: 96,
+		why: "Two notes a fret apart sound dark and tense. Riffs use it constantly. This also trains one finger per fret on the low string.",
+		how: [
+			"Index on fret 1, middle on 2, ring on 3, pinky on 4. Do not slide your hand; each finger takes its own fret.",
+			"Bars one and two are a tense two-note rock figure. Bars three and four crawl down a fret at a time.",
+			"The open string sounds in bar one so you can hear how close the notes are."
+		],
+		tab: [
+			`${rep$1(`${P} 8(0:1) ${P} 8(0:3)`, 2)}`,
+			`${rep$1(`${PA} 8(1:1) ${PA} 8(1:3)`, 2)}`,
+			"4(0:4) 4(0:3) 4(0:2) 4(0:1)",
+			"4(0:3) 4(0:2) 4(0:1) 4(0:0)"
+		],
+		amp: RIFF
+	}),
+	drill({
+		id: "s06-stab-riff",
+		name: "Chug and stab",
+		lane: "rhythm",
+		fret: 6,
+		req: ["s06-low-e", "s05-stabs"],
+		mins: 4,
+		start: 56,
+		target: 100,
+		why: "A palm-muted chug that ends in a chord hit is the shape of countless riffs. It joins this stage to the power chords of the last.",
+		how: [
+			"Four palm-muted chugs, then take the palm off and let the chord ring. The chords are the same power-chord shape you know, now on the low strings.",
+			"G5 sits at fret 3, A5 at fret 5. The shape does not change, only the position.",
+			"Practise the move from G5 to A5: slide the whole hand up two frets and keep the shape."
+		],
+		tab: [
+			`${rep$1(P, 4)} ${q$1(E5$2)} r4`,
+			`${rep$1(P, 4)} ${q$1(G5$1)} ${q$1(A5$2)}`,
+			`${rep$1(P, 4)} ${q$1(E5$2)} r4`,
+			`${rep$1(P, 4)} ${h(E5$2)}`
+		],
+		amp: RIFF
+	}),
+	...tabPart({
+		id: "s06-gate",
+		name: "Low and Mean",
+		fret: 6,
+		collection: COL$6,
+		start: 56,
+		target: 96,
+		req: ["s06-pedal", "s06-low-e"],
+		extraReq: [
+			"t-dotted",
+			"s06-dotted-eighth",
+			"s06-two-string",
+			"s06-stab-riff"
+		],
+		why: "An original riff in E that uses everything from this stage: an open-string pedal, a dotted bounce, a two-string answer and chord stabs.",
+		gear: "Crunch, bridge pickup. Palm-mute the open E notes.",
+		amp: amp("cr", 6, 4, 1)
+	}, [
+		{
+			id: "s06-gate-1",
+			name: "Low and Mean: the pedal",
+			how: ["Open low E palm-muted between each note on the A string: B, C, D, C, then back.", "The last bar ends with two power chords: G5 then A5. Slide the hand up two frets and keep the shape."],
+			tab: [
+				`${P} 8(1:2) ${P} 8(1:3) ${P} 8(1:5) ${P} 8(1:3)`,
+				`${P} 8(1:2) ${P} 8(1:3) ${P} 8(1:2) 4(0:0)`,
+				`${P} 8(1:2) ${P} 8(1:3) ${P} 8(1:5) ${P} 8(1:3)`,
+				`${P} 8(1:2) ${P} 8(1:3) ${q$1(G5$1)} ${q$1(A5$2)}`
+			]
+		},
+		{
+			id: "s06-gate-2",
+			name: "Low and Mean: the dotted answer",
+			how: ["Long open E, then a short note one sixteenth before the next beat. Hold the pulse in sixteenths with your picking hand.", "Bar two lands on the B-flat, the dark blue note, then falls to A. Bar four ends on a long E."],
+			tab: [
+				"8.(0:0pm) 16(0:3) 8.(0:0pm) 16(0:5) 8.(0:0pm) 16(0:3) 8.(0:0pm) 16(0:0pm)",
+				"8.(0:0pm) 16(0:3) 8.(0:0pm) 16(0:5) 4(0:6) 4(0:5)",
+				"8.(0:0pm) 16(0:3) 8.(0:0pm) 16(0:5) 8.(0:0pm) 16(0:3) 8.(0:0pm) 16(0:0pm)",
+				"8.(0:0pm) 16(0:3) 8.(0:5) 16(0:3) 2(0:0)"
+			]
+		},
+		{
+			id: "s06-gate-3",
+			name: "Low and Mean: the two-string line",
+			how: ["A melody across the low E and A strings, in eighths with no palm muting. Let the notes ring clean.", "The picking stays down-up throughout, even over the rest in bars one and four."],
+			tab: [
+				"8(0:0) 8(0:3) 8(0:5) 8(1:2) 8(0:5) 8(0:3) 8(0:0) r8",
+				"8(1:2) 8(1:5) 8(1:2) 8(0:5) 8(0:3) 8(0:5) 8(0:3) 8(0:0)",
+				"8(0:0) 8(0:3) 8(0:5) 8(1:2) 8(0:5) 8(0:3) 8(0:0) r8",
+				"8(0:5) 8(0:3) 8(0:0) r8 4(0:0) r4"
+			]
+		},
+		{
+			id: "s06-gate-4",
+			name: "Low and Mean: the stabs",
+			how: ["Four chugs, G5, A5. Then four chugs and a long E5 that rings to the end.", "Let the last chord ring. Count two beats of rest in your head before starting again."],
+			tab: [`${rep$1(P, 4)} ${q$1(G5$1)} ${q$1(A5$2)}`, `${rep$1(P, 4)} ${h(E5$2)}`]
+		}
+	]),
+	...tabPart({
+		id: "s06-prowl",
+		name: "Two-String Prowl",
+		fret: 6,
+		collection: COL$6,
+		start: 56,
+		target: 96,
+		req: ["s06-two-string", "s06-dotted-eighth"],
+		extraReq: ["s06-rests"],
+		why: "A second original riff, this time in A on the A and D strings. The same ideas, moved over a string.",
+		gear: "Crunch, bridge pickup. Palm-mute the open A notes.",
+		amp: amp("cr", 5, 5, 1)
+	}, [
+		{
+			id: "s06-prowl-1",
+			name: "Two-String Prowl: the walk",
+			how: ["Open A palm-muted, then C, D and E climbing, back down. The E is the first note on the D string, 2nd fret.", "Move your hand as one, not note by note."],
+			tab: [
+				`${PA} ${PA} 8(1:3) 8(1:5) 8(2:2) 8(1:5) 8(1:3) ${PA}`,
+				`${PA} ${PA} 8(1:3) 8(1:5) 8(2:2) 8(1:5) 4(1:3)`,
+				"8(2:2) 8(2:2) 8(2:5) 8(2:2) 8(1:5) 8(1:3) 8(1:5) 8(1:3)",
+				`4(1:3) ${PA} r8 4(1:0) r4`
+			]
+		},
+		{
+			id: "s06-prowl-2",
+			name: "Two-String Prowl: the dotted turn",
+			how: ["The dotted bounce again, now on the A string. The short note is the pickup to the next long one.", "In bar two the short notes climb from C to the D string, 2nd fret. Move your hand as one piece."],
+			tab: [
+				"8.(1:0pm) 16(1:3) 8.(1:0pm) 16(1:5) 8.(1:0pm) 16(1:3) 8.(1:0pm) 16(1:0pm)",
+				"8.(1:0pm) 16(1:3) 8.(1:5) 16(2:2) 4(2:5) 4(2:2)",
+				"8.(1:0pm) 16(1:3) 8.(1:0pm) 16(1:5) 8.(1:0pm) 16(1:3) 8.(1:0pm) 16(1:0pm)",
+				"4(1:5) 4(1:3) 2(1:0)"
+			]
+		},
+		{
+			id: "s06-prowl-3",
+			name: "Two-String Prowl: the finish",
+			how: ["Climb up to G, then walk down in quarter notes. Four chugs, an A5 stab and a long final chord.", "The A5 is open A and the D string 2nd fret: two strings, two fingers."],
+			tab: [
+				`${PA} ${PA} 8(1:3) 8(1:5) 8(2:2) 8(2:5) 8(2:2) 8(1:5)`,
+				"4(1:3) 4(1:5) 4(1:3) 4(1:0)",
+				`${rep$1(PA, 4)} 4(1:0 2:2) r4`,
+				chord$1("1", [
+					"1:0",
+					"2:2",
+					"3:2"
+				])
+			]
+		}
+	])
+];
+const COLLECTIONS_06 = [{
+	key: COL$6,
+	title: "Riff pieces",
+	by: "Woodshed",
+	stage: 6,
+	tag: "E standard",
+	note: "Two original riffs for stage 6. Low strings, palm-muted pedal notes, a dotted bounce and a few stabs."
+}];
+//#endregion
+//#region src/woodshed-core/stages/stage07.ts
+const COL$5 = "s07-blues";
+const E5$1 = ["0:0", "1:2"];
+const A5$1 = ["1:0", "2:2"];
+const B5$1 = ["1:2", "2:4"];
+const E6 = ["0:0", "1:4"];
+const A6 = ["1:0", "2:4"];
+const B6 = ["1:2", "2:6"];
+const E7S = [
+	"0:0",
+	"2:0",
+	"3:1"
+];
+const A7S = [
+	"1:0",
+	"3:0",
+	"4:2"
+];
+const B7S = [
+	"1:2",
+	"2:1",
+	"3:2"
+];
+/** one swung beat: long note, then short note */
+const sw$1 = (long, short) => `4t(${long}) 8t(${short})`;
+const p = (n) => n.join(" ");
+/** the shuffle: root + fifth (long), root + sixth (short), four beats in a bar */
+const shuffle = (five, six) => rep$1(sw$1(p(five), p(six)), 4);
+/** boogie bar: root on the long note, then fifth, sixth, flat seventh, sixth on the short ones */
+const boogie = (root, fifth, sixth, flat7) => `${sw$1(root, fifth)} ${sw$1(root, sixth)} ${sw$1(root, flat7)} ${sw$1(root, sixth)}`;
+const boogieE = boogie("0:0", "1:2", "1:4", "1:5");
+const boogieA = boogie("1:0", "2:2", "2:4", "2:5");
+const boogieD = boogie("2:0", "3:2", "3:4", "3:5");
+/** bar 12 of the form in E: a walk down E, D, C-sharp, B into the V chord */
+const walkDown = `${sw$1("2:2", "2:0")} ${sw$1("1:4", "1:2")} ${chord$1("2", B5$1)}`;
+const q = (c) => chord$1("4", c);
+const SHUFFLE = amp("cr", 3, 5, 4, "Reverb: Spring");
+const BOOGIE = amp("cb", 6, 5, 4, "Reverb: Spring");
+const ITEMS_07 = [
+	drill({
+		id: "s07-shuffle",
+		name: "The shuffle: long, short, long, short",
+		lane: "time",
+		fret: 7,
+		mins: 4,
+		start: 50,
+		target: 100,
+		why: "Blues eighths are not even: the first is long and the second short, like a skipping step. Written here as a triplet, it is the sound of every shuffle.",
+		how: [
+			"Say \"1-uh 2-uh 3-uh 4-uh\". The click lands on the numbers, the \"uh\" is the short note two-thirds of the way through the beat.",
+			"Palm-mute the open low E and pick down on the long note, up on the short one.",
+			"Bar two accents the long notes. Bar three repeats on the A string. Bar four ends on a held E."
+		],
+		tab: [
+			rep$1(sw$1("0:0pm", "0:0pm"), 4),
+			rep$1(sw$1("0:0", "0:0pm"), 4),
+			rep$1(sw$1("1:0pm", "1:0pm"), 4),
+			`${rep$1(sw$1("0:0pm", "0:0pm"), 3)} ${chord$1("4", ["0:0"])}`
+		],
+		amp: SHUFFLE
+	}),
+	drill({
+		id: "s07-shuffle-56",
+		name: "Shuffle on the fifth and the sixth",
+		lane: "rhythm",
+		fret: 7,
+		req: ["s07-shuffle", "s05-power-quarters"],
+		mins: 5,
+		start: 50,
+		target: 100,
+		why: "The shuffle riff under thousands of blues songs: root and fifth, then root and sixth, in every beat. The sixth is just the fifth moved up two frets.",
+		how: [
+			"Fifth and sixth are on the same string. Index or ring finger on the fifth, then a finger two frets higher on the sixth.",
+			"Open E: fifth on the A string 2nd fret, sixth on fret 4. For A, the same shapes sit on the D string; for B, they sit two frets up.",
+			"Keep a loose wrist and let the pick skip across the string pair. Start slow so the long-short feel is steady."
+		],
+		tab: [
+			shuffle(E5$1, E6),
+			shuffle(E5$1, E6),
+			shuffle(A5$1, A6),
+			shuffle(B5$1, B6)
+		],
+		amp: SHUFFLE
+	}),
+	drill({
+		id: "s07-boogie",
+		name: "Boogie bass line",
+		lane: "rhythm",
+		fret: 7,
+		req: ["s07-shuffle", "s06-low-e"],
+		mins: 5,
+		start: 50,
+		target: 96,
+		why: "A single-note boogie line: the root on the long beat, the other notes bouncing above it. It walks the same pattern up each string with the same fingers.",
+		how: [
+			"The root is the open string. The upper notes are two, four and five frets up on the next string up: index, ring, pinky.",
+			"Alternate pick, down on the root and up on the climber. Palm-mute lightly so the line is tight.",
+			"Bar three moves the pattern up one string for the A chord. Bar four is back on E. Same shape, same fingers."
+		],
+		tab: [
+			boogieE,
+			boogieE,
+			boogieA,
+			boogieE
+		],
+		amp: BOOGIE
+	}),
+	drill({
+		id: "s07-form",
+		name: "Learn the twelve bars",
+		lane: "time",
+		fret: 7,
+		req: ["s07-shuffle", "s07-shuffle-56"],
+		mins: 5,
+		start: 50,
+		target: 90,
+		why: "Twelve bars is the blues. Chord one for four bars, chord four for two, back to one for two, then five, four, one, five. Learn the order before the rhythm.",
+		how: [
+			"Count each bar \"1 2 3 4\" out loud and change on the next 1. Say the chord names as you go: E, E, E, E, A, A, E, E, B, A, E, B.",
+			"Whole notes first, so you can focus on the change. Everything else in this stage is played over this form.",
+			"If you lose your place, stop and start again from bar 1. This is the one thing you must know without looking."
+		],
+		tab: [...[
+			E5$1,
+			E5$1,
+			E5$1,
+			E5$1,
+			A5$1,
+			A5$1,
+			E5$1,
+			E5$1,
+			B5$1,
+			A5$1,
+			E5$1,
+			B5$1
+		].map((c) => chord$1("1", c))],
+		amp: SHUFFLE
+	}),
+	drill({
+		id: "s07-shells",
+		name: "Seventh shells: E7, A7 and B7",
+		lane: "fret",
+		fret: 7,
+		req: ["s07-form"],
+		mins: 5,
+		start: 50,
+		target: 90,
+		why: "Blues chords are sevenths. These three-note shells, root, seventh and third, give the sound without the clutter of a full chord.",
+		how: [
+			"E7: open low E, open D, G string 1st fret. A7: open A, open G, B string 2nd fret. B7: A string 2nd, D string 1st, G string 2nd.",
+			"Play only those three strings. Skip the one in between by aiming the pick; stray strings muddy the sound.",
+			"Bar four plays the whole form shape in quarter notes: E7, A7, E7, B7."
+		],
+		tab: [
+			rep$1(q(E7S), 4),
+			rep$1(q(A7S), 4),
+			rep$1(q(B7S), 4),
+			`${q(E7S)} ${q(A7S)} ${q(E7S)} ${q(B7S)}`
+		],
+		amp: amp("cr", 3, 5, 4)
+	}),
+	drill({
+		id: "s07-hammer-56",
+		name: "Hammer the fifth up to the sixth",
+		lane: "voice",
+		fret: 7,
+		req: ["s07-shuffle-56", "v-hammer"],
+		mins: 4,
+		start: 50,
+		target: 90,
+		why: "The sixth does not have to be picked. A hammer-on, and its pull-off back, puts the shuffle in the fretting hand and keeps the picking hand loose.",
+		how: [
+			"Pick the root and fifth together, then hammer the finger two frets higher onto the string. The root keeps ringing.",
+			"Bar three pulls the sixth back to the fifth: flick the finger down as it leaves.",
+			"Bar four mixes both. Every swung beat is one pick stroke and one hammer or pull."
+		],
+		tab: [
+			rep$1(`4t(0:0 1:2h) 8t(1:4)`, 4),
+			rep$1(`4t(1:0 2:2h) 8t(2:4)`, 4),
+			rep$1(`4t(0:0 1:4h) 8t(1:2)`, 4),
+			`${rep$1(`4t(0:0 1:2h) 8t(1:4)`, 2)} ${rep$1(`4t(0:0 1:4h) 8t(1:2)`, 2)}`
+		],
+		amp: SHUFFLE
+	}),
+	drill({
+		id: "s07-slide-chords",
+		name: "Slide into the chord",
+		lane: "voice",
+		fret: 7,
+		req: ["s07-form", "v-slide"],
+		mins: 4,
+		start: 50,
+		target: 90,
+		why: "Blues players slide the same shape up the neck to reach the next chord. Sliding is how the IV and V chords arrive with their own bite.",
+		how: [
+			"The two-string shape does not change. Slide the whole hand, and stop right on the fret: A5 is the 5th fret, B5 the 7th.",
+			"Bar one slides in from two frets below. Bar two slides back down. Bar three is one note on the low E.",
+			"Bar four slides into B5 twice. Keep your fingers pressed through the slide so the notes do not drop."
+		],
+		tab: [
+			`g(0:3/ 1:5/) 4(0:5 1:7) 4(0:5 1:7) g(0:5/ 1:7/) 4(0:7 1:9) 4(0:7 1:9)`,
+			`4(0:7/ 1:9/) 4(0:5 1:7) 2(0:5 1:7)`,
+			`4(0:5/) 4(0:7) 4(0:7/) 4(0:9)`,
+			`g(0:5/ 1:7/) 4(0:7 1:9) r4 g(0:5/ 1:7/) 4(0:7 1:9) r4`
+		],
+		amp: SHUFFLE
+	}),
+	drill({
+		id: "s07-turnaround",
+		name: "The turnaround: last four bars",
+		lane: "rhythm",
+		fret: 7,
+		req: ["s07-boogie", "s07-shuffle-56"],
+		mins: 5,
+		start: 50,
+		target: 90,
+		why: "Bars 9 to 12 are where the blues builds and resolves. The walk down to B at the end is how the form spins back to the start.",
+		how: [
+			"Bar one plays B, bar two A. Bar three is the boogie line on E, and bar four is a walk E, D, C-sharp, B into a B5 chord.",
+			"The walk starts on the D string (2nd fret, then open) and finishes on the A string (4th fret, then 2nd). Each step is a swung pair.",
+			"End by letting the B5 ring for two beats. Then start the form again at bar 1."
+		],
+		tab: [
+			shuffle(B5$1, B6),
+			shuffle(A5$1, A6),
+			boogieE,
+			walkDown
+		],
+		amp: SHUFFLE
+	}),
+	...tabPart({
+		id: "s07-gate",
+		name: "Twelve Bars in E",
+		fret: 7,
+		collection: COL$5,
+		start: 56,
+		target: 96,
+		req: ["s07-shuffle-56", "s07-form"],
+		extraReq: [
+			"s07-boogie",
+			"s07-hammer-56",
+			"s07-turnaround"
+		],
+		why: "A traditional twelve-bar blues in E, written out bar by bar: shuffle, hammer-ons, a boogie line and the turnaround. Play it over and over without losing the beat.",
+		gear: "Crunch with the gain low, or Clean Bright pushed. Middle and neck pickup together (position 4).",
+		amp: amp("cr", 3, 5, 4, "Reverb: Spring")
+	}, [
+		{
+			id: "s07-gate-1",
+			name: "Twelve Bars in E: bars 1 to 4",
+			how: ["Four bars on E. Shuffle on the fifth and sixth, then a boogie line, then the hammer version.", "The long notes are on the click, the short notes land two-thirds of the way through each beat."],
+			tab: [
+				shuffle(E5$1, E6),
+				shuffle(E5$1, E6),
+				boogieE,
+				rep$1("4t(0:0 1:2h) 8t(1:4)", 4)
+			]
+		},
+		{
+			id: "s07-gate-2",
+			name: "Twelve Bars in E: bars 5 to 8",
+			how: ["Two bars on A, back to E for two. The A shuffle sits on the same two shapes, one string up.", "Change on beat 1, and keep the swing going through the change."],
+			tab: [
+				shuffle(A5$1, A6),
+				shuffle(A5$1, A6),
+				shuffle(E5$1, E6),
+				boogieE
+			]
+		},
+		{
+			id: "s07-gate-3",
+			name: "Twelve Bars in E: bars 9 to 12",
+			how: ["B for one bar, A, then E with the boogie line, then the walk down into the B5.", "Hold the final B5 chord for two beats. Its job is to send you back to bar 1."],
+			tab: [
+				shuffle(B5$1, B6),
+				shuffle(A5$1, A6),
+				boogieE,
+				walkDown
+			]
+		}
+	]),
+	...tabPart({
+		id: "s07-boogie-a",
+		name: "Little Boogie in A",
+		fret: 7,
+		collection: COL$5,
+		start: 56,
+		target: 96,
+		req: ["s07-boogie", "s07-form"],
+		extraReq: ["s07-slide-chords", "s07-gate"],
+		why: "The same twelve bars in the key of A, as a single-note boogie line. It sits on open strings, so your fingers only have to find three small shapes.",
+		gear: "Clean Bright with the gain pushed a little, neck pickup position. The notes ring clear.",
+		amp: amp("cb", 6, 5, 4, "Reverb: Spring")
+	}, [
+		{
+			id: "s07-boogie-a-1",
+			name: "Little Boogie in A: bars 1 to 4",
+			how: ["Four bars of the A boogie. Root on the open A, the climber on the D string: index on fret 2, ring on 4, pinky on 5.", "In bar four the line stops on an A5 chord. Let it ring for two beats."],
+			tab: [
+				boogieA,
+				boogieA,
+				boogieA,
+				`${sw$1("1:0", "2:2")} ${sw$1("1:0", "2:4")} ${chord$1("2", ["1:0", "2:2"])}`
+			]
+		},
+		{
+			id: "s07-boogie-a-2",
+			name: "Little Boogie in A: bars 5 to 8",
+			how: ["Two bars of D, then two of A. D is the same shape one string up, with the open D as its root.", "In bar eight a quick slide on the D string, from the 1st fret into the 2nd, adds a blues bite."],
+			tab: [
+				boogieD,
+				boogieD,
+				boogieA,
+				`${sw$1("1:0", "2:2")} ${sw$1("1:0", "2:4")} 4t(1:0) g(2:1/) 8t(2:2) ${sw$1("1:0", "2:4")}`
+			]
+		},
+		{
+			id: "s07-boogie-a-3",
+			name: "Little Boogie in A: bars 9 to 12",
+			how: ["E, then D, then A, with the same shape. The last bar walks A, G, F-sharp, E and lands on E5.", "Let the final E5 ring and count two beats before looping."],
+			tab: [
+				boogieE,
+				boogieD,
+				boogieA,
+				`${sw$1("3:2", "3:0")} ${sw$1("2:4", "2:2")} ${chord$1("2", E5$1)}`
+			]
+		}
+	])
+];
+const COLLECTIONS_07 = [{
+	key: COL$5,
+	title: "Blues pieces",
+	by: "Traditional form",
+	stage: 7,
+	tag: "E standard",
+	note: "Two twelve-bar blues written out bar by bar, one in E and one in A. The chord order is traditional; the lines are original."
+}];
+//#endregion
+//#region src/woodshed-core/stages/stage08.ts
+const COL$4 = "s08-pentatonic";
+/** box 1 from the low A to the high C, lowest note first (12 notes) */
+const BOX$1 = [
+	"0:5",
+	"0:8",
+	"1:5",
+	"1:7",
+	"2:5",
+	"2:7",
+	"3:5",
+	"3:7",
+	"4:5",
+	"4:8",
+	"5:5",
+	"5:8"
+];
+const n = (dur, i, mark = "") => `${dur}(${BOX$1[i]}${mark})`;
+/** a run of box notes by index, one duration each: run('8', 0, 7) goes up, run('8', 7, 0) comes down */
+const run = (dur, from, to) => {
+	const out = [];
+	const step = from <= to ? 1 : -1;
+	for (let i = from; i !== to + step; i += step) out.push(n(dur, i));
+	return out.join(" ");
+};
+const BOXAMP = amp("o1", 5, 5, 1);
+const LEAD$3 = amp("o1", 6, 5, 1, "Delay: Tape");
+const ITEMS_08 = [
+	drill({
+		id: "s08-box1",
+		name: "Box 1: up and down",
+		lane: "fret",
+		fret: 8,
+		mins: 5,
+		start: 50,
+		target: 96,
+		why: "The minor pentatonic box is the shape under most rock and blues solos. Learn its fingers first, and play it in eighth notes up and back.",
+		how: [
+			"Index on the 5th fret. On strings with 5 and 7, use index and ring. On strings with 5 and 8, use index and pinky.",
+			"Strict alternate picking, down on every click. Say the notes out loud: A C, D E, G A, C D, E G, A C.",
+			"Keep every finger near the strings. Pull your hand slightly back if the pinky stretches."
+		],
+		tab: [
+			run("8", 0, 7),
+			`${run("8", 8, 11)} ${run("8", 10, 7)}`,
+			`${run("8", 6, 1)} ${n("4", 0)}`
+		],
+		amp: BOXAMP
+	}),
+	drill({
+		id: "s08-roots",
+		name: "Box 1: find the roots",
+		lane: "fret",
+		fret: 8,
+		req: ["s08-box1"],
+		mins: 4,
+		start: 50,
+		target: 90,
+		why: "Every note in the box is measured from A, the root. Knowing where the A notes are is how you know where you are on the neck.",
+		how: [
+			"The A notes are low E 5th fret, D string 7th fret and high e 5th fret. Find all three with your eyes before you play.",
+			"Bars two and three are the scale from one A to the next. Say \"root\" out loud when you land on A.",
+			"Land on every A with your index or ring finger, and let it ring."
+		],
+		tab: [
+			`${n("4", 0)} ${n("4", 5)} ${n("4", 10)} ${n("4", 5)}`,
+			`${run("8", 0, 4)} ${n("4.", 5)}`,
+			`${run("8", 5, 9)} ${n("4.", 10)}`,
+			`${n("4", 10)} ${n("4", 5)} ${n("2", 0)}`
+		],
+		amp: BOXAMP
+	}),
+	drill({
+		id: "s08-box1-threes",
+		name: "Box 1 in groups of three",
+		lane: "pick",
+		fret: 8,
+		req: ["s08-box1"],
+		mins: 5,
+		start: 50,
+		target: 90,
+		why: "Groups of three turn a plain scale into a lick. It also trains your fingers and picking hand to cross the beat without losing it.",
+		how: [
+			"Three notes, step up one, three notes again. Notes one to three, two to four, three to five, and so on.",
+			"The groups do not line up with the beat. Keep your foot on the click and ignore the offset.",
+			"Bars one to three go up the box; bars four to six come back down."
+		],
+		tab: [...[
+			0,
+			1,
+			2
+		].map((b) => {
+			return Array.from({ length: 8 }, (_, g) => [
+				g,
+				g + 1,
+				g + 2
+			]).flat().slice(b * 8, b * 8 + 8).map((i) => n("8", i)).join(" ");
+		}), ...[
+			0,
+			1,
+			2
+		].map((b) => {
+			return Array.from({ length: 8 }, (_, g) => [
+				11 - g,
+				10 - g,
+				9 - g
+			]).flat().slice(b * 8, b * 8 + 8).map((i) => n("8", i)).join(" ");
+		})],
+		amp: BOXAMP
+	}),
+	drill({
+		id: "s08-lick1",
+		name: "Lick 1: the pull-off run",
+		lane: "voice",
+		fret: 8,
+		req: ["s08-box1", "v-hammer"],
+		mins: 4,
+		start: 50,
+		target: 90,
+		why: "Your first lick: three pull-offs down the box, each pair on one string. It sounds like a solo and it is only three finger flicks.",
+		how: [
+			"Pick the higher note of each pair and pull the finger off with a small downward flick to sound the lower note.",
+			"Both notes should be the same volume. If the second is weak, flick harder, not slower.",
+			"Bar three ends on one long A. Let it ring and add a little vibrato."
+		],
+		tab: [
+			"8(5:8h) 8(5:5) 8(4:8h) 8(4:5) 8(3:7h) 8(3:5) 4(2:7)",
+			"8(5:8h) 8(5:5) 8(4:8h) 8(4:5) 8(3:7h) 8(3:5) 8(2:7h) 8(2:5)",
+			"1(2:7)"
+		],
+		amp: LEAD$3
+	}),
+	drill({
+		id: "s08-lick2",
+		name: "Lick 2: slide up and answer",
+		lane: "voice",
+		fret: 8,
+		req: ["s08-lick1", "v-slide"],
+		mins: 4,
+		start: 50,
+		target: 90,
+		why: "Slides join two notes with no gap. In the box, a slide from the 5th to the 7th fret on one string is a ready-made phrase.",
+		how: [
+			"Slide with the same finger, with enough pressure to sound the notes the whole way. Land on the 7th fret, not past it.",
+			"Bars one and two climb. Bar three slides on the A and D strings. Bar four comes back down to A.",
+			"The slides have no rests: the note moves, the click does not."
+		],
+		tab: [
+			"4(2:5) 8(3:5/) 8(3:7) 4(4:5) 4(3:7)",
+			"8(3:5) 8(3:7) 8(4:5) 8(4:8) 4(4:5) 4(3:7)",
+			"8(1:5/) 8(1:7) 8(2:5/) 8(2:7) 4(3:5) 4(2:7)",
+			"4(3:7) 4(3:5) 2(2:7)"
+		],
+		amp: LEAD$3
+	}),
+	drill({
+		id: "s08-lick3",
+		name: "Lick 3: the blues bend",
+		lane: "voice",
+		fret: 8,
+		req: ["s08-lick1", "v-bend-half"],
+		mins: 5,
+		why: "The C on the high e string bent up a half step, towards C-sharp, is the sound that makes a minor pentatonic phrase sound bluesy.",
+		how: [
+			"Play the 8th fret with your ring finger, with the middle and index fingers behind it. Bend until the note is exactly one fret higher: check by playing the 9th fret first.",
+			"Hold the bend for a full beat, then release without picking again. The tie marks show pick, bend and release.",
+			"Bar two is the same descent as lick one. Bar four is two quiet long notes."
+		],
+		tab: [
+			"4(5:5) 4(5:8) 4(5:8~b50) 4(5:8~b0)",
+			"8(5:8) 8(5:5) 8(4:8) 8(4:5) 8(3:7) 8(3:5) 4(2:7)",
+			"4(5:8) 2(5:8~b50) 4(5:8~b0)",
+			"2(4:8) 2(4:5)"
+		],
+		amp: LEAD$3
+	}),
+	drill({
+		id: "s08-callresp",
+		name: "Call and response",
+		lane: "voice",
+		fret: 8,
+		req: ["s08-lick2", "s08-lick3"],
+		mins: 5,
+		start: 50,
+		target: 88,
+		why: "Solos talk. Play a short phrase, leave a gap, and answer it. The silence is what turns a pile of notes into a conversation.",
+		how: [
+			"Play the call in the first two beats, then wait. Do not fill the gap: the click counts the rest.",
+			"The response is the call turned upside down: it comes down where the call went up.",
+			"Try inventing your own response with any notes in the box. Keep the gap the same length."
+		],
+		tab: [
+			"8(2:7) 8(3:5) 8(3:7) 8(4:5) r2",
+			"r2 8(4:5) 8(3:7) 8(3:5) 8(2:7)",
+			"8(4:5) 8(4:8) 8(5:5) 8(5:8) r2",
+			"r2 8(5:8) 8(5:5) 8(4:8) 8(4:5)"
+		],
+		amp: LEAD$3
+	}),
+	drill({
+		id: "s08-box1-16",
+		name: "Box 1 in sixteenth notes",
+		lane: "time",
+		fret: 8,
+		req: ["s08-box1", "t-sixteenth"],
+		mins: 4,
+		start: 40,
+		target: 66,
+		why: "Sixteenths are the next gear after eighths. Four notes per click, in the shape you already know, in short bursts that end on a held note.",
+		how: [
+			"Eight sixteenths, then a held note while you reset. Four per click: \"1 e and a\".",
+			"Keep your wrist loose and the pick motion small. If your forearm tightens you are over your tempo.",
+			"Bars one and three go up, bars two and four come down."
+		],
+		tab: [
+			`${run("16", 0, 7)} ${n("2", 7)}`,
+			`${run("16", 7, 0)} ${n("2", 0)}`,
+			`${run("16", 4, 11)} ${n("2", 11)}`,
+			`${run("16", 11, 4)} ${n("2", 4)}`
+		],
+		amp: BOXAMP
+	}),
+	...tabPart({
+		id: "s08-gate",
+		name: "First Solo in A Minor",
+		fret: 8,
+		collection: COL$4,
+		start: 50,
+		target: 80,
+		req: ["s08-lick1", "s08-lick2"],
+		extraReq: [
+			"s08-lick3",
+			"s08-callresp",
+			"v-vibrato",
+			"v-bend-half"
+		],
+		why: "Sixteen bars built from the licks in this stage: a pull-off run, a slide, a bend, and a run up the box. A short, real solo that you can play over a backing track.",
+		gear: "OD 1 on the bridge pickup. A little tape delay helps hold the long notes.",
+		amp: amp("o1", 6, 5, 1, "Delay: Tape")
+	}, [
+		{
+			id: "s08-gate-1",
+			name: "First Solo: the statement",
+			how: ["Lick one: three pull-off pairs, then a long A. The second time through it carries on to the next pair.", "Bar two is the answer: a quarter-note rest and a short climb. Hold the last A in bar four."],
+			tab: [
+				"8(5:8h) 8(5:5) 8(4:8h) 8(4:5) 8(3:7h) 8(3:5) 4(2:7)",
+				"r4 8(2:5) 8(2:7) 8(3:5) 8(3:7) 4(4:5)",
+				"8(5:8h) 8(5:5) 8(4:8h) 8(4:5) 8(3:7h) 8(3:5) 8(2:7) 8(2:5)",
+				"2(2:7) r2"
+			]
+		},
+		{
+			id: "s08-gate-2",
+			name: "First Solo: the slide answer",
+			how: ["Slides on the G string first, then on the A and D strings. Do not pause on a slide: it is a single movement.", "Bar four comes back down the box and lands on A. Keep the same finger for each slide."],
+			tab: [
+				"4(2:5) 8(3:5/) 8(3:7) 4(4:5) 4(3:7)",
+				"8(3:5) 8(3:7) 8(4:5) 8(4:8) 4(4:5) 4(3:7)",
+				"8(1:5/) 8(1:7) 8(2:5/) 8(2:7) 4(3:5) 4(2:7)",
+				"4(3:7) 4(3:5) 2(2:7)"
+			]
+		},
+		{
+			id: "s08-gate-3",
+			name: "First Solo: the bend",
+			how: ["Two bends on the high C, one in bar one and one in bar three. Both are a half step up, held, then let down.", "Between them, a fast descent in eighths with no pulls."],
+			tab: [
+				"4(5:5) 4(5:8) 4(5:8~b50) 4(5:8~b0)",
+				"8(5:8) 8(5:5) 8(4:8) 8(4:5) 8(3:7) 8(3:5) 4(2:7)",
+				"4(5:8) 4(5:8~b50) 4(5:8~b0) 4(5:5)",
+				"2(4:8) 2(4:5)"
+			]
+		},
+		{
+			id: "s08-gate-4",
+			name: "First Solo: the climb and landing",
+			how: ["A full run up the box, then back down in eighths. Strict down-up picking all the way.", "End on the low A and let it ring out for the whole last bar."],
+			tab: [
+				run("8", 0, 7),
+				`${run("8", 8, 11)} ${n("8", 10)} ${n("8", 9)} ${n("8", 8)} ${n("8", 7)}`,
+				`${run("8", 6, 1)} ${n("4", 0)}`,
+				"1(0:5)"
+			]
+		}
+	]),
+	...tabPart({
+		id: "s08-answers",
+		name: "Questions and Answers",
+		fret: 8,
+		collection: COL$4,
+		start: 50,
+		target: 80,
+		req: ["s08-callresp", "s08-lick3"],
+		extraReq: ["s08-gate"],
+		why: "A slower solo built as three questions and three answers, with gaps. The space is what you practise: leaving it empty and playing the next phrase on time.",
+		gear: "OD 1 on the bridge or middle and bridge pickup (position 1 or 2), tape delay low.",
+		amp: amp("o1", 5, 5, 2, "Delay: Tape")
+	}, [
+		{
+			id: "s08-answers-1",
+			name: "Questions and Answers: the first pair",
+			how: ["The question comes down the box in four eighths and holds. The answer starts after two beats of rest and goes up.", "Play the question twice. The second answer is shorter and lands on D, then A."],
+			tab: [
+				"8(4:8) 8(4:5) 8(3:7) 8(3:5) 2(2:7)",
+				"r2 8(2:5) 8(2:7) 8(3:5) 8(3:7)",
+				"8(4:8) 8(4:5) 8(3:7) 8(3:5) 2(2:7)",
+				"r2 4(3:7) 4(2:7)"
+			]
+		},
+		{
+			id: "s08-answers-2",
+			name: "Questions and Answers: slides",
+			how: ["Slides of two frets: G to A, C to D, then E to G and A to C on the thin strings.", "Bar four runs down the box and stops on D. Let it ring for two beats."],
+			tab: [
+				"4(2:5/) 4(2:7) 4(3:5/) 4(3:7)",
+				"r4 8(4:5) 8(3:7) 4(3:5) 4(2:7)",
+				"4(4:5/) 4(4:8) 4(5:5/) 4(5:8)",
+				"8(5:8) 8(5:5) 8(4:8) 8(4:5) 2(3:7)"
+			]
+		},
+		{
+			id: "s08-answers-3",
+			name: "Questions and Answers: the bend",
+			how: ["The half-step bend returns. Hold it, let it down, and answer it with a short run.", "End on the low A. The piece ends on a quiet note so that it sounds finished."],
+			tab: [
+				"4(5:5) 4(5:8) 4(5:8~b50) 4(5:8~b0)",
+				"r2 8(4:8) 8(4:5) 8(3:7) 8(3:5)",
+				"4(5:8) 2(5:8~b50) 4(5:8~b0)",
+				"4(3:5) 4(2:7) 2(0:5)"
+			]
+		}
+	])
+];
+const COLLECTIONS_08 = [{
+	key: COL$4,
+	title: "First solos",
+	by: "Woodshed",
+	stage: 8,
+	tag: "E standard",
+	note: "Two original solos in A minor pentatonic, box 1. Licks with pull-offs, slides and half-step bends, and a lot of space to leave."
+}];
+//#endregion
+//#region src/woodshed-core/stages/stage09.ts
+const s$3 = (str, fret) => `${str}:${fret}`;
+/** E-shape major: root on the low E string */
+const eMaj = (n) => [
+	s$3(0, n),
+	s$3(1, n + 2),
+	s$3(2, n + 2),
+	s$3(3, n + 1),
+	s$3(4, n),
+	s$3(5, n)
+];
+/** E-shape minor: the middle finger lifts */
+const eMin = (n) => [
+	s$3(0, n),
+	s$3(1, n + 2),
+	s$3(2, n + 2),
+	s$3(3, n),
+	s$3(4, n),
+	s$3(5, n)
+];
+/** A-shape major: root on the A string, five strings */
+const aMaj = (n) => [
+	s$3(1, n),
+	s$3(2, n + 2),
+	s$3(3, n + 2),
+	s$3(4, n + 2),
+	s$3(5, n)
+];
+/** A-shape minor */
+const aMin = (n) => [
+	s$3(1, n),
+	s$3(2, n + 2),
+	s$3(3, n + 2),
+	s$3(4, n + 1),
+	s$3(5, n)
+];
+/** A-shape suspended fourth: the B-string note moves up one fret */
+const aSus4 = (n) => [
+	s$3(1, n),
+	s$3(2, n + 2),
+	s$3(3, n + 2),
+	s$3(4, n + 3),
+	s$3(5, n)
+];
+/** every string at one fret: the barre alone */
+const bare = (n) => [
+	0,
+	1,
+	2,
+	3,
+	4,
+	5
+].map((x) => s$3(x, n));
+/** root, fifth, octave on the low E string / on the A string */
+const pE = (n) => [
+	s$3(0, n),
+	s$3(1, n + 2),
+	s$3(2, n + 2)
+];
+const pA = (n) => [
+	s$3(1, n),
+	s$3(2, n + 2),
+	s$3(3, n + 2)
+];
+const F_MINI$1 = [
+	s$3(2, 3),
+	s$3(3, 2),
+	s$3(4, 1),
+	s$3(5, 1)
+];
+const A_OPEN = [
+	"1:0",
+	"2:2",
+	"3:2",
+	"4:2",
+	"5:0"
+];
+const A_SUS4 = [
+	"1:0",
+	"2:2",
+	"3:2",
+	"4:3",
+	"5:0"
+];
+const A_SUS2 = [
+	"1:0",
+	"2:2",
+	"3:2",
+	"4:0",
+	"5:0"
+];
+const D_OPEN = [
+	"2:0",
+	"3:2",
+	"4:3",
+	"5:2"
+];
+const D_SUS4 = [
+	"2:0",
+	"3:2",
+	"4:3",
+	"5:3"
+];
+const D_SUS2 = [
+	"2:0",
+	"3:2",
+	"4:3",
+	"5:0"
+];
+const E_OPEN = [
+	"0:0",
+	"1:2",
+	"2:2",
+	"3:1",
+	"4:0",
+	"5:0"
+];
+const E_SUS4 = [
+	"0:0",
+	"1:2",
+	"2:2",
+	"3:2",
+	"4:0",
+	"5:0"
+];
+/** a bar of one chord, four strums */
+const q4 = (x) => [
+	1,
+	2,
+	3,
+	4
+].map(() => chord$1("4", x)).join(" ");
+/** the long-short bar: three counts then one more, then two single beats */
+const LS = (x) => `${chord$1("4.", x)} ${chord$1("8", x)} ${chord$1("4", x)} ${chord$1("4", x)}`;
+/** two chords, two beats each */
+const h2$2 = (a, b) => `${chord$1("2", a)} ${chord$1("2", b)}`;
+/** one whole-note chord */
+const w1 = (x) => chord$1("1", x);
+/** eight notes one after another, in the order given */
+const run8 = (notes) => notes.map((n) => `8(${n})`).join(" ");
+const CB$1 = amp("cb", 3, 5, 4, "Reverb: Spring");
+const CRUNCH = amp("cr", 4, 4, 2);
+const KEY = [
+	"s09-barre-grip",
+	"s09-f-clean",
+	"s09-e-shape",
+	"s09-a-shape",
+	"s09-minor-barres",
+	"s09-barre-changes"
+];
+const DRILLS$4 = [
+	drill({
+		id: "s09-barre-grip",
+		name: "The barre: index finger across the neck",
+		lane: "fret",
+		fret: 9,
+		mins: 4,
+		start: 50,
+		target: 80,
+		amp: CB$1,
+		why: "A barre is one finger holding down several strings at once. Learn it high on the neck, where the strings are looser and the frets are closer.",
+		how: [
+			"Lay your index flat across all six strings at the 5th fret, close behind the fret wire. Roll it slightly onto its bony side edge.",
+			"Thumb behind the neck, about opposite your middle finger. Squeeze with the whole hand, not just the thumb.",
+			"Pick each string alone in bar 2. A buzz or dead note means a gap under the finger: shift it a few millimetres and try again.",
+			"Bars 3 and 4 move down to the 3rd and 1st frets, where the strings are tighter. Rest if your hand tires; short, fresh sessions work best."
+		],
+		tab: [
+			[
+				1,
+				2,
+				3,
+				4
+			].map(() => chord$1("4", bare(5))).join(" "),
+			run8([
+				...[
+					0,
+					1,
+					2,
+					3,
+					4,
+					5
+				].map((x) => s$3(x, 5)),
+				s$3(4, 5),
+				s$3(3, 5)
+			]),
+			run8([
+				...[
+					0,
+					1,
+					2,
+					3,
+					4,
+					5
+				].map((x) => s$3(x, 3)),
+				s$3(4, 3),
+				s$3(3, 3)
+			]),
+			run8([
+				...[
+					0,
+					1,
+					2,
+					3,
+					4,
+					5
+				].map((x) => s$3(x, 1)),
+				s$3(4, 1),
+				s$3(3, 1)
+			])
+		]
+	}),
+	drill({
+		id: "s09-f-clean",
+		name: "A clean F chord",
+		lane: "fret",
+		fret: 9,
+		mins: 5,
+		start: 50,
+		target: 90,
+		req: ["s09-barre-grip"],
+		amp: CB$1,
+		why: "F is the first chord that needs a real barre. Build it in two steps: the four-string F first, then all six strings.",
+		how: [
+			"Bar 1, four strings: index flat across the B and high e strings at fret 1, middle on G string fret 2, ring on D string fret 3.",
+			"Bar 3, full F: index across all six strings at fret 1, middle on G string fret 2, ring on A string fret 3, pinky on D string fret 3.",
+			"In bar 2 pick each string and fix any dead one. In bar 4 relax the squeeze on each rest without lifting off, then squeeze again for the next hit."
+		],
+		tab: [
+			q4(F_MINI$1),
+			run8([
+				"0:1",
+				"1:3",
+				"2:3",
+				"3:2",
+				"4:1",
+				"5:1",
+				"4:1",
+				"3:2"
+			]),
+			q4(eMaj(1)),
+			`${chord$1("4", eMaj(1))} r4 ${chord$1("4", eMaj(1))} r4`
+		]
+	}),
+	drill({
+		id: "s09-e-shape",
+		name: "E-shape barres up the neck",
+		lane: "rhythm",
+		fret: 9,
+		mins: 5,
+		start: 50,
+		target: 80,
+		req: ["s09-f-clean"],
+		amp: CB$1,
+		why: "F is the open E chord moved up one fret with your index finger standing in for the nut. Slide the same shape anywhere and it is a new chord.",
+		how: [
+			"The chord takes its name from the low E string note under your index: fret 1 is F, 3 is G, 5 is A, 7 is B, 8 is C, 10 is D.",
+			"Move the whole hand as one block. Ease the squeeze during the slide but keep the fingers touching the strings.",
+			"Say the chord names as you play. Bar 3 jumps from fret 8 to fret 10: look at the target before you leave."
+		],
+		tab: [
+			h2$2(eMaj(1), eMaj(3)),
+			h2$2(eMaj(5), eMaj(3)),
+			h2$2(eMaj(8), eMaj(10)),
+			w1(eMaj(1))
+		]
+	}),
+	drill({
+		id: "s09-a-shape",
+		name: "A-shape barres: B, C, D",
+		lane: "fret",
+		fret: 9,
+		mins: 5,
+		start: 50,
+		target: 80,
+		req: ["s09-e-shape"],
+		amp: CB$1,
+		why: "The open A chord moved up the neck gives you a second family of barre chords, with the root on the A string.",
+		how: [
+			"Index across the five strings from A to high e. Skip the low E string: start your strum on the A string.",
+			"The other three fingers sit at the same fret, two frets up. Flatten your ring finger across D, G and B if you can; or use middle, ring and pinky.",
+			"Root names on the A string: fret 2 is B, 3 is C, 5 is D, 7 is E, 8 is F."
+		],
+		tab: [
+			h2$2(aMaj(2), aMaj(3)),
+			h2$2(aMaj(5), aMaj(3)),
+			h2$2(aMaj(7), aMaj(8)),
+			w1(aMaj(2))
+		]
+	}),
+	drill({
+		id: "s09-minor-barres",
+		name: "Minor barre chords",
+		lane: "fret",
+		fret: 9,
+		mins: 5,
+		start: 50,
+		target: 80,
+		req: ["s09-a-shape"],
+		amp: CB$1,
+		why: "Every major barre has a minor twin one finger away. With both, any root and either mood is one shape from where you are.",
+		how: [
+			"E-shape minor: lift the middle finger from the G string; the barre now covers it. Gm is at fret 3, Am at fret 5.",
+			"A-shape minor: the B-string note drops one fret, so it sits under the middle finger instead. Bm is at fret 2, Dm at fret 5.",
+			"Play the major and then the minor of the same root, and listen to the one-note difference."
+		],
+		tab: [
+			h2$2(eMin(3), aMin(2)),
+			h2$2(eMin(5), aMin(5)),
+			h2$2(eMin(2), aMin(2)),
+			h2$2(aMin(3), eMin(3))
+		]
+	}),
+	drill({
+		id: "s09-power-move",
+		name: "Barre chords, minus the third",
+		lane: "rhythm",
+		fret: 9,
+		mins: 4,
+		start: 56,
+		target: 100,
+		req: ["s09-e-shape", "r-power"],
+		amp: CRUNCH,
+		why: "A power chord is the bottom three strings of a barre chord. Swap between the two root strings and a chunky riff opens up.",
+		how: [
+			"Root, fifth and octave: index on the root, ring and pinky two frets up on the next two strings. Only play those three strings.",
+			"Bar 1 is on the low E string, bar 2 on the A string. Same shape, only the root string changes. Bar 3 is the A string again, two frets up.",
+			"Palm mute bars 1 to 3 for a tight chug, and let bar 4 ring."
+		],
+		tab: [
+			Array(8).fill(chord$1("8", pE(3), "pm")).join(" "),
+			Array(8).fill(chord$1("8", pA(3), "pm")).join(" "),
+			Array(8).fill(chord$1("8", pA(5), "pm")).join(" "),
+			`${chord$1("4", pE(3))} ${chord$1("4", pA(3))} ${chord$1("4", pA(5))} ${chord$1("4", pA(3))}`
+		]
+	}),
+	drill({
+		id: "s09-sus",
+		name: "Sus2 and sus4 chords",
+		lane: "rhythm",
+		fret: 9,
+		mins: 4,
+		start: 60,
+		target: 100,
+		req: ["s09-a-shape"],
+		amp: CB$1,
+		why: "A suspended chord swaps the third for a neighbour note, so it hangs and wants to resolve. Moving one finger and back is a classic way to decorate a chord.",
+		how: [
+			"Asus4: from A, move the finger on the B string from fret 2 to fret 3. Asus2: lift that finger off. Dsus4: high e string fret 2 to 3. Dsus2: high e string open.",
+			"The change is one finger. Keep the others where they are and keep the strumming steady.",
+			"Bar 4 is the same trick barred: Bsus4 is the B barre with your pinky reaching fret 5 on the B string."
+		],
+		tab: [
+			[
+				A_OPEN,
+				A_OPEN,
+				A_SUS4,
+				A_SUS2
+			].map((x) => chord$1("4", x)).join(" "),
+			[
+				D_OPEN,
+				D_SUS4,
+				D_OPEN,
+				D_SUS2
+			].map((x) => chord$1("4", x)).join(" "),
+			[
+				E_OPEN,
+				E_OPEN,
+				E_SUS4,
+				E_OPEN
+			].map((x) => chord$1("4", x)).join(" "),
+			[
+				aMaj(2),
+				aSus4(2),
+				aMaj(2)
+			].map((x, i) => chord$1(i === 2 ? "2" : "4", x)).join(" ")
+		]
+	}),
+	drill({
+		id: "s09-barre-changes",
+		name: "Changing between barre chords",
+		lane: "time",
+		fret: 9,
+		mins: 5,
+		start: 50,
+		target: 80,
+		req: ["s09-minor-barres"],
+		amp: CB$1,
+		why: "F, Bb and C are the three chords of a whole song in F. Practise them as a loop until the hand knows the moves.",
+		how: [
+			"F to Bb is the easy one: the barre stays at fret 1 and only the other fingers rearrange. F to C slides the barre up two frets.",
+			"Land the barre first, then the other fingers. Look at where you are going and keep the barre finger relaxed during the move.",
+			"Go slow enough that every chord is clean on the first beat. Speed is what clean changes turn into."
+		],
+		tab: [
+			h2$2(eMaj(1), aMaj(1)),
+			h2$2(eMaj(1), aMaj(3)),
+			h2$2(aMaj(1), eMaj(1)),
+			h2$2(aMaj(3), eMaj(1))
+		]
+	})
+];
+const PIECE$3 = "s09-barre";
+const gateAmp = amp("cb", 3, 5, 4, "Reverb: Spring");
+const suspAmp = amp("cb", 3, 5, 4, "Reverb: Plate");
+const F = eMaj(1);
+const Dm = aMin(5);
+const Bb = aMaj(1);
+const C$1 = aMaj(3);
+const Am = eMin(5);
+const Gm = eMin(3);
+const Csus4 = aSus4(3);
+const GATE$1 = tabPart({
+	id: "s09-gate",
+	name: "Barre Road",
+	fret: 9,
+	collection: PIECE$3,
+	start: 50,
+	target: 90,
+	req: ["s09-barre-changes"],
+	amp: gateAmp,
+	extraReq: KEY,
+	why: "Sixteen bars of barre chords in the key of F. If you can play this start to finish, every barre in the next stages is within reach.",
+	how: [
+		"Chords, in order: F, Dm, Bb, C. Then F, Am, Bb, C. Then Gm, Bb, C-sus-C, F. Then Dm, Bb, C, F.",
+		"Strum: three counts, a short one, then two single beats. Play it start to finish with the click.",
+		"A mistake is not a reason to stop: keep your place and come back in. Log it clean only when the whole pass was clean."
+	]
+}, [
+	{
+		id: "s09-gate-1",
+		name: "Barre Road: F, Dm, Bb, C",
+		how: ["Four chords, one per bar: F (E-shape, fret 1), Dm (A-shape minor, fret 5), Bb (A-shape, fret 1), C (A-shape, fret 3).", "The strum is long-short: hold the first hit for three counts, add one quick strum, then two single beats."],
+		tab: [
+			LS(F),
+			LS(Dm),
+			LS(Bb),
+			LS(C$1)
+		]
+	},
+	{
+		id: "s09-gate-2",
+		name: "Barre Road: the Am turn",
+		how: ["Bar 1 is F again. Bar 2 is Am as an E-shape minor at fret 5 (the root on the low E string is A).", "Dm to Am is a small move: both sit near fret 5. Bars 3 and 4 repeat Bb and C."],
+		tab: [
+			LS(F),
+			LS(Am),
+			LS(Bb),
+			LS(C$1)
+		]
+	},
+	{
+		id: "s09-gate-3",
+		name: "Barre Road: Gm and the suspended C",
+		how: ["Gm is the E-shape minor at fret 3. Bb is the A-shape at fret 1, C-sus4 is the A-shape at fret 3 with the B-string note on fret 6.", "Bar 3 is two chords: Csus4 for two counts, then C. Then home to F in bar 4."],
+		tab: [
+			LS(Gm),
+			LS(Bb),
+			h2$2(Csus4, C$1),
+			LS(F)
+		]
+	},
+	{
+		id: "s09-gate-4",
+		name: "Barre Road: the ending",
+		how: ["Dm, Bb, then C with a plain four-beat strum. Bar 4 is one long F: strum once and let it ring.", "Aim for no buzzing on the last chord: it is the one everyone hears."],
+		tab: [
+			LS(Dm),
+			LS(Bb),
+			q4(C$1),
+			w1(F)
+		]
+	}
+]);
+const SUS = tabPart({
+	id: "s09-sus-piece",
+	name: "Suspended Skies",
+	fret: 9,
+	collection: PIECE$3,
+	start: 56,
+	target: 96,
+	req: ["s09-sus"],
+	amp: suspAmp,
+	why: "A short piece in A major that uses suspended chords as decoration, and a barre F#m. It is the same trick as the chord changes in the drills, now with a tune.",
+	how: [
+		"Chords: A, D and E with a sus chord on the third beat, then F#m (a barre at fret 2) in the second phrase.",
+		"Play it with a steady strum. The sus chord is only one finger different from the chord around it.",
+		"A mistake is not a reason to stop: keep your place and come back in."
+	]
+}, [
+	{
+		id: "s09-sus-1",
+		name: "Suspended Skies: A and D",
+		how: ["Beat 3 of each bar swaps to a sus chord: Asus4, Asus2, Dsus4, Dsus2. Beat 4 comes back.", "Keep the strumming hand moving through the swap."],
+		tab: [
+			[
+				A_OPEN,
+				A_OPEN,
+				A_SUS4,
+				A_OPEN
+			].map((x) => chord$1("4", x)).join(" "),
+			[
+				A_OPEN,
+				A_OPEN,
+				A_SUS2,
+				A_OPEN
+			].map((x) => chord$1("4", x)).join(" "),
+			[
+				D_OPEN,
+				D_OPEN,
+				D_SUS4,
+				D_OPEN
+			].map((x) => chord$1("4", x)).join(" "),
+			[
+				D_OPEN,
+				D_OPEN,
+				D_SUS2,
+				D_OPEN
+			].map((x) => chord$1("4", x)).join(" ")
+		]
+	},
+	{
+		id: "s09-sus-2",
+		name: "Suspended Skies: F#m and E",
+		how: ["F#m is the E-shape minor barred at fret 2: the root on the low E string is F#.", "Bar 3 plays E, E, Esus4, E, and bar 4 holds E for the whole bar."],
+		tab: [
+			LS(eMin(2)),
+			LS(D_OPEN),
+			[
+				E_OPEN,
+				E_OPEN,
+				E_SUS4,
+				E_OPEN
+			].map((x) => chord$1("4", x)).join(" "),
+			w1(E_OPEN)
+		]
+	},
+	{
+		id: "s09-sus-3",
+		name: "Suspended Skies: ending",
+		how: ["A, D and E again, each with its sus chord on beat 3, then a whole bar of A to end.", "Let the last chord ring until it fades."],
+		tab: [
+			[
+				A_OPEN,
+				A_OPEN,
+				A_SUS4,
+				A_OPEN
+			].map((x) => chord$1("4", x)).join(" "),
+			[
+				D_OPEN,
+				D_OPEN,
+				D_SUS2,
+				D_OPEN
+			].map((x) => chord$1("4", x)).join(" "),
+			[
+				E_OPEN,
+				E_OPEN,
+				E_SUS4,
+				E_OPEN
+			].map((x) => chord$1("4", x)).join(" "),
+			w1(A_OPEN)
+		]
+	}
+]);
+const ITEMS_09 = [
+	...DRILLS$4,
+	...GATE$1,
+	...SUS
+];
+const COLLECTIONS_09 = [{
+	key: PIECE$3,
+	title: "Barre Road",
+	by: "Woodshed course",
+	stage: 9,
+	tag: "E standard, clean",
+	note: "Two original barre-chord pieces: a sixteen-bar progression in F, and a short piece in A that decorates its chords with suspended notes."
+}];
+//#endregion
+//#region src/woodshed-core/stages/stage10.ts
+const s$2 = (str, fret) => `${str}:${fret}`;
+const n8$2 = (...notes) => notes.map((n) => `8(${n})`).join(" ");
+const n4$2 = (...notes) => notes.map((n) => `4(${n})`).join(" ");
+/** chord hits: one per beat */
+const b4 = (...shapes) => shapes.map((x) => chord$1("4", x)).join(" ");
+const h2$1 = (a, b) => `${chord$1("2", a)} ${chord$1("2", b)}`;
+const NOTES$1 = amp("cw", 3, 5, 5);
+const CHORDS$1 = amp("cb", 3, 5, 4, "Reverb: Room");
+const triAdg = (n, minor = false) => [
+	s$2(1, n),
+	s$2(2, n - (minor ? 2 : 1)),
+	s$2(3, n - 3)
+];
+const triDgb = (n, minor = false) => [
+	s$2(2, n),
+	s$2(3, n - (minor ? 2 : 1)),
+	s$2(4, n - 2)
+];
+const triGbe = (n, minor = false) => [
+	s$2(3, n),
+	s$2(4, n - (minor ? 1 : 0)),
+	s$2(5, n - 2)
+];
+/** root, third, fifth, third, then the same for the minor chord */
+const triArp = (t, n) => {
+	const a = t(n);
+	const m = t(n, true);
+	return n8$2(a[0], a[1], a[2], a[1], m[0], m[1], m[2], m[1]);
+};
+const triBars = (t, n1, n2) => [
+	h2$1(t(n1), t(n1, true)),
+	triArp(t, n1),
+	h2$1(t(n2), t(n2, true)),
+	triArp(t, n2)
+];
+const C_C = [
+	"1:3",
+	"2:2",
+	"3:0",
+	"4:1",
+	"5:0"
+];
+const C_A = [
+	"1:3",
+	"2:5",
+	"3:5",
+	"4:5",
+	"5:3"
+];
+const C_G = [
+	"0:8",
+	"1:7",
+	"2:5",
+	"3:5",
+	"4:5",
+	"5:8"
+];
+const C_E = [
+	"0:8",
+	"1:10",
+	"2:10",
+	"3:9",
+	"4:8",
+	"5:8"
+];
+const C_D = [
+	"2:10",
+	"3:12",
+	"4:13",
+	"5:12"
+];
+const G_G = [
+	"0:3",
+	"1:2",
+	"2:0",
+	"3:0",
+	"4:0",
+	"5:3"
+];
+const G_E = [
+	"0:3",
+	"1:5",
+	"2:5",
+	"3:4",
+	"4:3",
+	"5:3"
+];
+const G_D = [
+	"2:5",
+	"3:7",
+	"4:8",
+	"5:7"
+];
+const G_C = [
+	"1:10",
+	"2:9",
+	"3:7",
+	"4:8",
+	"5:7"
+];
+const G_A = [
+	"1:10",
+	"2:12",
+	"3:12",
+	"4:12",
+	"5:10"
+];
+/** the shape picked from its lowest string up and back down, eight eighth notes (a four-string shape ends on a quarter) */
+const arp = (x) => {
+	if (x.length === 4) return `${n8$2(x[0], x[1], x[2], x[3], x[2], x[1])} 4(${x[0]})`;
+	const up = x.slice();
+	const down = x.slice(1, -1).reverse();
+	return n8$2(...[...up, ...down].slice(0, 8));
+};
+const DRILLS$3 = [
+	drill({
+		id: "s10-low-e",
+		name: "Note names on the low E string",
+		lane: "fret",
+		fret: 10,
+		mins: 4,
+		start: 50,
+		target: 90,
+		amp: NOTES$1,
+		why: "Every barre chord you know is named by the note on the low E string. Learn those names and you can find any chord by sight.",
+		how: [
+			"Say each name out loud while you play: E F G A B C D E. Naming as you play is the whole drill.",
+			"Landmarks: open and fret 12 are E, fret 5 is A, 7 is B, 8 is C, 10 is D. Most others are one of these plus or minus one.",
+			"Between most neighbours there is a sharp (F# at 2, G# at 4, A# at 6, C# at 9, D# at 11). Only E to F and B to C have no note between them."
+		],
+		tab: [
+			n4$2(s$2(0, 0), s$2(0, 1), s$2(0, 3), s$2(0, 5)),
+			n4$2(s$2(0, 7), s$2(0, 8), s$2(0, 10), s$2(0, 12)),
+			n4$2(s$2(0, 12), s$2(0, 10), s$2(0, 8), s$2(0, 7)),
+			n4$2(s$2(0, 5), s$2(0, 3), s$2(0, 1), s$2(0, 0))
+		]
+	}),
+	drill({
+		id: "s10-a-string",
+		name: "Note names on the A string",
+		lane: "fret",
+		fret: 10,
+		mins: 4,
+		start: 50,
+		target: 90,
+		req: ["s10-low-e"],
+		amp: NOTES$1,
+		why: "The A string is the root for the other barre family. It is also the second place to find every note, which gives you two routes to the same chord.",
+		how: [
+			"Name them as you go: A B C D E F G A, at frets 0, 2, 3, 5, 7, 8, 10, 12. The pattern is the low E string pattern shifted five frets.",
+			"Bar 3 plays the same note on both strings: A on the low E string at fret 5 is the same pitch as the open A string. B, C and D match the same way.",
+			"Bar 4 comes back down in eighth notes. Keep naming."
+		],
+		tab: [
+			n4$2(s$2(1, 0), s$2(1, 2), s$2(1, 3), s$2(1, 5)),
+			n4$2(s$2(1, 7), s$2(1, 8), s$2(1, 10), s$2(1, 12)),
+			n8$2(s$2(0, 5), s$2(1, 0), s$2(0, 7), s$2(1, 2), s$2(0, 8), s$2(1, 3), s$2(0, 10), s$2(1, 5)),
+			n8$2(s$2(1, 12), s$2(1, 10), s$2(1, 8), s$2(1, 7), s$2(1, 5), s$2(1, 3), s$2(1, 2), s$2(1, 0))
+		]
+	}),
+	drill({
+		id: "s10-octaves",
+		name: "Octave shapes",
+		lane: "pick",
+		fret: 10,
+		mins: 4,
+		start: 50,
+		target: 90,
+		req: ["s10-a-string"],
+		amp: NOTES$1,
+		why: "An octave is the same note, higher. One shape that works on every pair of strings is the fastest way to find a note you are looking for.",
+		how: [
+			"Low E to D, and A to G: root, then the same fret plus two on the string two over. Skip the string between: touch it with your index finger so it stays quiet.",
+			"D to B and G to high e: the octave is three frets up, not two, because the G and B strings are only four semitones apart, not five.",
+			"Play root, then octave, with strict down-up picking. Bar 1 is G, A, B, C on the low E; bar 2 is C, D, E, F; bar 3 is F, G, A, B; bar 4 is C, D, E, F higher up."
+		],
+		tab: [
+			n8$2(s$2(0, 3), s$2(2, 5), s$2(0, 5), s$2(2, 7), s$2(0, 7), s$2(2, 9), s$2(0, 8), s$2(2, 10)),
+			n8$2(s$2(1, 3), s$2(3, 5), s$2(1, 5), s$2(3, 7), s$2(1, 7), s$2(3, 9), s$2(1, 8), s$2(3, 10)),
+			n8$2(s$2(2, 3), s$2(4, 6), s$2(2, 5), s$2(4, 8), s$2(2, 7), s$2(4, 10), s$2(2, 9), s$2(4, 12)),
+			n8$2(s$2(3, 5), s$2(5, 8), s$2(3, 7), s$2(5, 10), s$2(3, 9), s$2(5, 12), s$2(3, 10), s$2(5, 13))
+		]
+	}),
+	drill({
+		id: "s10-triads-adg",
+		name: "Triads on the A, D and G strings",
+		lane: "fret",
+		fret: 10,
+		mins: 5,
+		start: 50,
+		target: 80,
+		req: ["s10-octaves"],
+		amp: NOTES$1,
+		why: "A triad is a chord of just three notes. Played on three adjacent strings it is the smallest complete chord, and the centre of every barre shape.",
+		how: [
+			"Major triad, root on the A string: D string note one fret below the root, G string note three frets below. C is 3, 2, 0 and D is 5, 4, 2.",
+			"Minor triad: drop the middle note one more fret. C minor is 3, 1, 0. The notes: C E G is major, C Eb G is minor.",
+			"Bars 1 and 3 play each triad as a block, bars 2 and 4 pick them one note at a time."
+		],
+		tab: triBars(triAdg, 3, 5)
+	}),
+	drill({
+		id: "s10-triads-dgb",
+		name: "Triads on the D, G and B strings",
+		lane: "fret",
+		fret: 10,
+		mins: 5,
+		start: 50,
+		target: 80,
+		req: ["s10-triads-adg"],
+		amp: NOTES$1,
+		why: "The same three-note chords on the middle strings. Now the major shape is a straight diagonal: each step one fret down.",
+		how: [
+			"Major triad, root on the D string: each higher string one fret lower. G is 5, 4, 3 (G B D) and A is 7, 6, 5 (A C# E).",
+			"Minor triad: the G and B strings sit on the same fret, two below the root. G minor is 5, 3, 3 (G Bb D).",
+			"Pick the three strings as one block in bars 1 and 3. Bars 2 and 4 spell them out."
+		],
+		tab: triBars(triDgb, 5, 7)
+	}),
+	drill({
+		id: "s10-triads-gbe",
+		name: "Triads on the G, B and e strings",
+		lane: "fret",
+		fret: 10,
+		mins: 5,
+		start: 50,
+		target: 80,
+		req: ["s10-triads-dgb"],
+		amp: NOTES$1,
+		why: "These are the three highest strings, the top of every barre chord. They are the voicing you hear on the high strings of a lead guitar chord.",
+		how: [
+			"Major triad, root on the G string: the B string note sits on the same fret and the high e is two lower. C is 5, 5, 3 (C E G) and D is 7, 7, 5 (D F# A).",
+			"Minor triad: lower the B string note one fret. C minor is 5, 4, 3 (C Eb G).",
+			"Mute the lower strings with the side of your fretting finger or leave them out with careful picking."
+		],
+		tab: triBars(triGbe, 5, 7)
+	}),
+	drill({
+		id: "s10-caged-c",
+		name: "C major in five shapes",
+		lane: "rhythm",
+		fret: 10,
+		mins: 5,
+		start: 50,
+		target: 80,
+		req: ["s10-triads-gbe"],
+		amp: CHORDS$1,
+		why: "Five open chords (C, A, G, E, D) become five movable shapes. Each plays the same chord in a different place on the neck.",
+		how: [
+			"The five shapes of C major climb the neck in the order C, A, G, E, D: open, then frets 3 to 5, 5 to 8, 8 to 10, and 10 to 13.",
+			"Strum each one and check every note is C, E or G. Name each by the open chord it came from.",
+			"Look for the pattern between shapes: where one ends, the next begins."
+		],
+		tab: [
+			h2$1(C_C, C_A),
+			h2$1(C_G, C_E),
+			chord$1("1", C_D),
+			b4(C_E, C_G, C_A, C_C)
+		]
+	}),
+	drill({
+		id: "s10-caged-g",
+		name: "G major in five shapes",
+		lane: "rhythm",
+		fret: 10,
+		mins: 5,
+		start: 50,
+		target: 80,
+		req: ["s10-caged-c"],
+		amp: CHORDS$1,
+		why: "The same five shapes in another key. Starting with a different open chord changes the order: G major goes G, E, D, C, A up the neck.",
+		how: [
+			"Order for G: open G, E-shape barre at fret 3, D shape at frets 5 to 8, C shape at 7 to 10, A shape at 10 to 12.",
+			"The sequence is always the same loop, C A G E D, you just start in a different place.",
+			"Strum each shape slowly and listen: it is the same chord, but the sound gets brighter as the neck goes up."
+		],
+		tab: [
+			h2$1(G_G, G_E),
+			h2$1(G_D, G_C),
+			chord$1("1", G_A),
+			b4(G_C, G_D, G_E, G_G)
+		]
+	})
+];
+const PIECE$2 = "s10-neck-map";
+const caged = tabPart({
+	id: "s10-gate",
+	name: "CAGED Walk in C",
+	fret: 10,
+	collection: PIECE$2,
+	start: 50,
+	target: 80,
+	req: ["s10-caged-c", "s10-triads-gbe"],
+	amp: CHORDS$1,
+	extraReq: [
+		"s10-low-e",
+		"s10-a-string",
+		"s10-octaves",
+		"s10-triads-adg",
+		"s10-triads-dgb",
+		"s10-caged-g"
+	],
+	why: "Walk up the neck through the five shapes of C major, picking each one note by note, then walk back down. Every note on the way is C, E or G.",
+	how: [
+		"Each shape is picked from the lowest string up and back down, then strummed. Hold the whole shape before you pick.",
+		"Name the shape out loud as you play: C, A, G, E, D. Then say the root note of the shape.",
+		"A mistake is not a reason to stop: keep your place and come back in. Log it clean only when the whole pass was clean."
+	]
+}, [
+	{
+		id: "s10-gate-1",
+		name: "CAGED Walk: C shape and A shape",
+		how: ["Bar 1 is open C. Bar 2 is C as the A shape at fret 3 (strings A to e). Bar 3 strums both.", "The A shape: index barres fret 3 on the A to e strings, three more fingers sit on fret 5."],
+		tab: [
+			arp(C_C),
+			arp(C_A),
+			h2$1(C_C, C_A)
+		]
+	},
+	{
+		id: "s10-gate-2",
+		name: "CAGED Walk: G shape and E shape",
+		how: ["Bar 1 is C as the G shape at fret 5 to 8 (all six strings). Bar 2 is the E-shape barre at fret 8.", "The G shape is a stretch: index on fret 5 (D, G, B), middle on 7 (A), pinky on 8 (low E and high e). Give it time."],
+		tab: [
+			arp(C_G),
+			arp(C_E),
+			h2$1(C_G, C_E)
+		]
+	},
+	{
+		id: "s10-gate-3",
+		name: "CAGED Walk: D shape and the way home",
+		how: ["Bar 1 is the D shape at fret 10 (the top four strings). Bar 2 walks back down: E, G, A, C shapes.", "Bar 3 ends on open C. Let it ring."],
+		tab: [
+			arp(C_D),
+			b4(C_E, C_G, C_A, C_C),
+			chord$1("1", C_C)
+		]
+	}
+]);
+const stairs = (t) => `${n8$2(t[0], t[1], t[2], t[1])} ${chord$1("2", t)}`;
+const F3 = triDgb(3);
+const Gm5 = triDgb(5, true);
+const Am7 = triDgb(7, true);
+const Bb8 = triDgb(8);
+const C10 = triDgb(10);
+const stair = tabPart({
+	id: "s10-triad-stairs",
+	name: "Triad Staircase",
+	fret: 10,
+	collection: PIECE$2,
+	start: 50,
+	target: 90,
+	req: ["s10-triads-dgb"],
+	amp: amp("cw", 3, 5, 5, "Reverb: Plate"),
+	why: "A tune made only of triads on the D, G and B strings, climbing the neck one step at a time: F, Gm, Am, Bb, C.",
+	how: [
+		"Each bar is one triad: root, third, fifth, third, then the whole chord for two beats. Keep every note ringing.",
+		"The shapes move up the neck in steps. Look for the next shape before you leave the old one.",
+		"A mistake is not a reason to stop: keep your place and come back in."
+	]
+}, [
+	{
+		id: "s10-stairs-1",
+		name: "Triad Staircase: going up",
+		how: ["F at fret 3 (3, 2, 1), Gm at fret 5 (5, 3, 3), Am at fret 7 (7, 5, 5), Bb at fret 8 (8, 7, 6).", "Pick the three notes up, back to the middle one, then block the chord."],
+		tab: [
+			stairs(F3),
+			stairs(Gm5),
+			stairs(Am7),
+			stairs(Bb8)
+		]
+	},
+	{
+		id: "s10-stairs-2",
+		name: "Triad Staircase: the top and back",
+		how: ["C at fret 10 (10, 9, 8) is the top step. Then Bb, Am and Gm back down.", "Going down, lift the fingers and slide the shape together. Do not lift all at once."],
+		tab: [
+			stairs(C10),
+			stairs(Bb8),
+			stairs(Am7),
+			stairs(Gm5)
+		]
+	},
+	{
+		id: "s10-stairs-3",
+		name: "Triad Staircase: the ending",
+		how: ["F, then Gm, then C, then F again as a whole note. The bar 3 jump from fret 5 to fret 10 is the big move.", "Let the last F ring."],
+		tab: [
+			stairs(F3),
+			stairs(Gm5),
+			stairs(C10),
+			chord$1("1", F3)
+		]
+	}
+]);
+const ITEMS_10 = [
+	...DRILLS$3,
+	...caged,
+	...stair
+];
+const COLLECTIONS_10 = [{
+	key: PIECE$2,
+	title: "Neck Map",
+	by: "Woodshed course",
+	stage: 10,
+	tag: "E standard, clean",
+	note: "Two original pieces for finding your way around the neck: the five CAGED shapes of C major walked up and down, and a triad tune that climbs the middle strings."
+}];
+//#endregion
+//#region src/woodshed-core/stages/stage11.ts
+const s$1 = (str, fret) => `${str}:${fret}`;
+const n8$1 = (...notes) => notes.map((n) => `8(${n})`).join(" ");
+const n4$1 = (...notes) => notes.map((n) => `4(${n})`).join(" ");
+/** A minor pentatonic, box 1 to 5: two frets per string, strings 0 to 5 */
+const BOX = {
+	1: [
+		[5, 8],
+		[5, 7],
+		[5, 7],
+		[5, 7],
+		[5, 8],
+		[5, 8]
+	],
+	2: [
+		[8, 10],
+		[7, 10],
+		[7, 10],
+		[7, 9],
+		[8, 10],
+		[8, 10]
+	],
+	3: [
+		[10, 12],
+		[10, 12],
+		[10, 12],
+		[9, 12],
+		[10, 13],
+		[10, 12]
+	],
+	4: [
+		[12, 15],
+		[12, 15],
+		[12, 14],
+		[12, 14],
+		[13, 15],
+		[12, 15]
+	],
+	5: [
+		[15, 17],
+		[15, 17],
+		[14, 17],
+		[14, 17],
+		[15, 17],
+		[15, 17]
+	]
+};
+/** the twelve notes of a box, lowest to highest */
+const boxNotes = (b) => BOX[b].flatMap((fr, str) => fr.map((f) => s$1(str, f)));
+/** up and down the box in three bars: up (12 notes), down (11), ending on the lowest note as a quarter */
+const boxBars = (b) => {
+	const up = boxNotes(b);
+	const seq = [...up, ...up.slice(1, -1).reverse()];
+	return [
+		n8$1(...seq.slice(0, 8)),
+		n8$1(...seq.slice(8, 16)),
+		`${n8$1(...seq.slice(16, 22))} 4(${up[0]})`
+	];
+};
+const LEAD$2 = amp("o1", 4, 5, 1);
+const LEAD2 = amp("o1", 4, 5, 2);
+const DELAY = amp("o1", 4, 5, 1, "Delay: Tape");
+const SUNNY = amp("o1", 3, 5, 2, "Reverb: Spring");
+const DRILLS$2 = [
+	drill({
+		id: "s11-box-2",
+		name: "Box 2: frets 7 to 10",
+		lane: "fret",
+		fret: 11,
+		mins: 5,
+		start: 50,
+		target: 90,
+		amp: LEAD$2,
+		why: "Box 2 starts where box 1 ends. Knowing it means you can keep playing the same notes after you run out of strings and frets in box 1.",
+		how: [
+			"A minor pentatonic, box 2. The notes are the same five as box 1: A C D E G. Only the place on the neck changes.",
+			"Index finger on the lower note of each string. The second note is two frets up (ring finger) or three frets up (pinky). Your index hovers around fret 7 for the whole box.",
+			"Strict alternate picking, up and then down. Say the string names or the note names: both help the shape stick."
+		],
+		tab: boxBars(2)
+	}),
+	drill({
+		id: "s11-box-3",
+		name: "Box 3: frets 9 to 13",
+		lane: "fret",
+		fret: 11,
+		mins: 5,
+		start: 50,
+		target: 90,
+		req: ["s11-box-2"],
+		amp: LEAD$2,
+		why: "Box 3 sits in the middle of the neck. This is where most pentatonic solos live, because bends and vibrato are easiest here.",
+		how: [
+			"Index finger on the lower note of each string: fret 10 on most, fret 9 on the G string. The upper note is two frets up (ring) or three (pinky).",
+			"The G and B strings have the three-fret gaps: G string 9 to 12 and B string 10 to 13. Use your pinky for those.",
+			"Play up and down. Then play box 2 and box 3 back to back and notice where they overlap."
+		],
+		tab: boxBars(3)
+	}),
+	drill({
+		id: "s11-box-45",
+		name: "Boxes 4 and 5",
+		lane: "fret",
+		fret: 11,
+		mins: 6,
+		start: 50,
+		target: 90,
+		req: ["s11-box-3", "f-box"],
+		amp: LEAD$2,
+		why: "Boxes 4 and 5 finish the map: after box 5 comes box 1 again, an octave higher. Now the pentatonic is a loop that runs the whole neck.",
+		how: [
+			"Box 4 sits at frets 12 to 15 and box 5 at 14 to 17. The frets are narrower up here: aim small and keep your thumb low behind the neck.",
+			"Bars 1 to 3 are box 4, up and down. Bars 4 to 6 are box 5. Play the notes slowly first.",
+			"After box 5 the pattern repeats: box 1 at fret 17 is the same as box 1 at fret 5, an octave higher."
+		],
+		tab: [...boxBars(4), ...boxBars(5)]
+	}),
+	drill({
+		id: "s11-slide-line",
+		name: "Slide from box to box",
+		lane: "fret",
+		fret: 11,
+		mins: 4,
+		start: 50,
+		target: 90,
+		req: ["s11-box-2"],
+		amp: LEAD$2,
+		why: "You can run the same notes up a single string and use slides to pass from one box to the next. It is the quickest way to get across the neck.",
+		how: [
+			"Bar 1 is the low E string: 5, 8, 10, 12, 15, 17 are A, C, D, E, G, A. Bar 2 is the A string and bar 3 is the high E.",
+			"A note marked with a slide: pick it, keep the finger pressed, glide to the next fret. The arrival note is not picked again.",
+			"The slides carry you up a box: 8 to 10 on the low E moves from box 1 to box 2, and 12 to 15 moves from box 3 to box 4."
+		],
+		tab: [
+			n8$1(s$1(0, 5), `${s$1(0, 8)}/`, s$1(0, 10), `${s$1(0, 12)}/`, s$1(0, 15), s$1(0, 17), s$1(0, 15), s$1(0, 12)),
+			n8$1(s$1(1, 5), `${s$1(1, 7)}/`, s$1(1, 10), `${s$1(1, 12)}/`, s$1(1, 15), s$1(1, 17), s$1(1, 15), s$1(1, 12)),
+			n8$1(s$1(5, 5), `${s$1(5, 8)}/`, s$1(5, 10), `${s$1(5, 12)}/`, s$1(5, 15), s$1(5, 17), s$1(5, 15), s$1(5, 12))
+		]
+	}),
+	drill({
+		id: "s11-major-pent",
+		name: "Major pentatonic: same notes, new home",
+		lane: "fret",
+		fret: 11,
+		mins: 5,
+		start: 50,
+		target: 90,
+		req: ["s11-box-3"],
+		amp: LEAD2,
+		why: "Major and minor pentatonic are the same shape. Move the box down three frets and land on a different note, and the same notes sound bright instead of dark.",
+		how: [
+			"A minor pentatonic is A C D E G. A major pentatonic is A B C# E F#. It is the same shapes as F# minor pentatonic (F# A B C# E): the box at fret 2.",
+			"Bar 1: A minor box 1 at fret 5. Bar 2: the same shape at fret 2, which now spells A major. Then play bars 3 and 4 and end on the A.",
+			"Listen for the mood. Minor pulls you down and major lifts you up, even though bar 2 is only a shape moved down three frets."
+		],
+		tab: [
+			n8$1(s$1(0, 5), s$1(0, 8), s$1(1, 5), s$1(1, 7), s$1(2, 5), s$1(2, 7), s$1(3, 5), s$1(3, 7)),
+			n8$1(s$1(0, 2), s$1(0, 5), s$1(1, 2), s$1(1, 4), s$1(2, 2), s$1(2, 4), s$1(3, 2), s$1(3, 4)),
+			n8$1(s$1(5, 5), s$1(5, 2), s$1(4, 5), s$1(4, 2), s$1(3, 4), s$1(3, 2), s$1(2, 4), s$1(2, 2)),
+			`${n8$1(s$1(3, 2), s$1(3, 4), s$1(4, 2), s$1(4, 5))} ${n4$1(s$1(5, 2), s$1(5, 5))}`
+		]
+	}),
+	drill({
+		id: "s11-phrasing",
+		name: "Phrasing: notes and rests",
+		lane: "voice",
+		fret: 11,
+		mins: 5,
+		start: 50,
+		target: 90,
+		req: ["s11-slide-line"],
+		amp: DELAY,
+		why: "Great solos breathe. A short phrase, a rest, an answer: the silence is what makes the notes sound deliberate.",
+		how: [
+			"Play a phrase, then stop and count the rest in your head. Do not rush into the next note.",
+			"Bars 1 and 2 are a call and an answer. Bars 3 and 4 do the same with more notes. Sing or hum the line as you play it.",
+			"Make the first note after a rest the loudest, and let the last note before a rest ring a little longer."
+		],
+		tab: [
+			`${n4$1(s$1(5, 8), s$1(5, 5))} r2`,
+			`r4 ${n8$1(s$1(4, 8), s$1(4, 5))} ${n4$1(s$1(3, 7))} r4`,
+			`${n8$1(s$1(5, 5), s$1(5, 8), s$1(5, 5), s$1(4, 8))} 2(4:5)`,
+			`4(4:5) r4 ${n4$1(s$1(3, 5), s$1(2, 7))}`
+		]
+	}),
+	drill({
+		id: "s11-double-stops",
+		name: "Double stops",
+		lane: "pick",
+		fret: 11,
+		mins: 4,
+		start: 50,
+		target: 90,
+		req: ["s11-box-3"],
+		amp: LEAD$2,
+		why: "Two notes at once sound fuller than one, and they come straight from the box. Double stops are a classic way to start or end a lick.",
+		how: [
+			"Pick two neighbouring strings together. Flatten the fretting finger a little so both notes sound, and keep other strings quiet.",
+			"Same fret on the D and G strings, or on the B and high e, makes a fourth. Same fret on the G and B strings makes a third.",
+			"Bars 1 and 2 are fourths. Bar 3 mixes thirds and fourths. Bar 4 ends with a held fourth."
+		],
+		tab: [
+			[
+				s$1(2, 5) + " " + s$1(3, 5),
+				s$1(2, 7) + " " + s$1(3, 7),
+				s$1(2, 5) + " " + s$1(3, 5),
+				s$1(2, 7) + " " + s$1(3, 7)
+			].map((x) => `4(${x})`).join(" "),
+			[
+				s$1(4, 5) + " " + s$1(5, 5),
+				s$1(4, 8) + " " + s$1(5, 8),
+				s$1(4, 5) + " " + s$1(5, 5),
+				s$1(4, 8) + " " + s$1(5, 8)
+			].map((x) => `4(${x})`).join(" "),
+			[
+				s$1(3, 5) + " " + s$1(4, 5),
+				s$1(3, 7) + " " + s$1(4, 8),
+				s$1(3, 9) + " " + s$1(4, 10),
+				s$1(3, 7) + " " + s$1(4, 8)
+			].map((x) => `4(${x})`).join(" "),
+			`4(4:8 5:8) 4(4:5 5:5) 2(4:5 5:5)`
+		]
+	})
+];
+const PIECE$1 = "s11-five-boxes";
+const GATE = tabPart({
+	id: "s11-gate",
+	name: "Five Boxes Solo",
+	fret: 11,
+	collection: PIECE$1,
+	start: 56,
+	target: 100,
+	req: ["s11-box-3", "s11-phrasing"],
+	amp: DELAY,
+	extraReq: [
+		"s11-box-45",
+		"s11-slide-line",
+		"s11-major-pent",
+		"s11-double-stops"
+	],
+	why: "A sixteen-bar solo over the four-bar loop Am, G, F, G, moving from box 1 up to box 3 and back. It uses rests, a bend and a double stop.",
+	how: [
+		"Backing, one bar each: A minor, G, F, G. Four passes. Loop a backing track or strum it yourself.",
+		"Phrase 1 is box 1, phrase 2 is box 2, phrase 3 is boxes 3 and 4 and ends on a bend. Phrase 4 comes home to the A.",
+		"A mistake is not a reason to stop: keep your place and come back in. Log it clean only when the whole pass was clean."
+	]
+}, [
+	{
+		id: "s11-gate-1",
+		name: "Five Boxes Solo: box 1",
+		how: ["Four bars of box 1 over Am, G, F, G. Bar 1 walks down A, G, E and holds D; bar 2 climbs D, E, G, A and holds the D above.", "Bar 3 has a rest on beat 3. Count it. Bar 4 ends on E."],
+		tab: [
+			"4(2:7) 8(2:5) 8(1:7) 2(1:5)",
+			`${n8$1(s$1(1, 5), s$1(1, 7), s$1(2, 5), s$1(2, 7))} 2(3:7)`,
+			"4(3:5) 4(3:7) r4 8(2:7) 8(2:5)",
+			"4(2:5) 4(2:7) 2(1:7)"
+		]
+	},
+	{
+		id: "s11-gate-2",
+		name: "Five Boxes Solo: box 2",
+		how: ["The same loop, one box up. Bar 1 starts on the B string at fret 8 and falls to C on the D string.", "Bar 4 climbs D, E, G, A and leads into the high box."],
+		tab: [
+			`${n8$1(s$1(4, 8), s$1(4, 10), s$1(4, 8), s$1(3, 9))} 4(3:7) 4(2:10)`,
+			`4(3:7) 8(3:9) 8(3:7) 4(2:10) r4`,
+			`${n8$1(s$1(2, 10), s$1(2, 7), s$1(1, 10), s$1(1, 7))} 2(2:7)`,
+			n4$1(s$1(3, 7), s$1(3, 9), s$1(4, 8), s$1(4, 10))
+		]
+	},
+	{
+		id: "s11-gate-3",
+		name: "Five Boxes Solo: the high box",
+		req: ["s11-gate-2", "v-bend-vib"],
+		how: ["Bar 1 ends on a full-step bend from D up to E on the high e string. Reference first: play fret 12, then bend fret 10 up to match.", "Bars 2 to 4 come back down box 3 to the G and the A."],
+		tab: [
+			`4(4:10) 8(4:13) 8(4:10) 2(5:10b100)`,
+			`${n8$1(s$1(5, 12), s$1(5, 10), s$1(4, 13), s$1(4, 10))} 2(3:12)`,
+			`4(3:12) 8(2:12) 8(2:10) 4(1:12) r4`,
+			`4(2:12) 4(3:12) 2(3:14)`
+		]
+	},
+	{
+		id: "s11-gate-4",
+		name: "Five Boxes Solo: home to the A",
+		how: ["Box 1 again, from the top of the high e string down. Bar 3 has a rest on beat 2.", "Bar 4 is one long A on the D string. Add vibrato if it is ready."],
+		tab: [
+			n4$1(s$1(5, 8), s$1(5, 5), s$1(4, 8), s$1(4, 5)),
+			`${n8$1(s$1(3, 7), s$1(3, 5), s$1(2, 7), s$1(2, 5))} ${n4$1(s$1(1, 7), s$1(1, 5))}`,
+			`4(2:7) r4 ${n8$1(s$1(1, 7), s$1(1, 5))} 4(0:8)`,
+			"1(2:7)"
+		]
+	}
+]);
+const SUNNY_TUNE = tabPart({
+	id: "s11-sunny",
+	name: "Sunny Side: a major pentatonic tune",
+	fret: 11,
+	collection: PIECE$1,
+	start: 60,
+	target: 100,
+	req: ["s11-major-pent"],
+	amp: SUNNY,
+	why: "A bright twelve-bar tune that stays inside A major pentatonic, with no minor notes at all. It shows how different the same five boxes can sound.",
+	how: [
+		"Chords underneath: A, D, E, A, repeated. Play it over a backing loop or strum it yourself.",
+		"Every note is one of A, B, C#, E and F#. The melody lives in the box at fret 2 to 5.",
+		"A mistake is not a reason to stop: keep your place and come back in."
+	]
+}, [
+	{
+		id: "s11-sunny-1",
+		name: "Sunny Side: the first phrase",
+		how: ["Bar 1 climbs C#, E, F#, A and steps back down. Bar 3 climbs B, C#, E, F# and holds the E.", "Bar 4 steps down C#, B, A and holds the A."],
+		tab: [
+			`${n8$1(s$1(4, 2), s$1(4, 5), s$1(5, 2), s$1(5, 5))} ${n4$1(s$1(5, 2), s$1(4, 5))}`,
+			`${n4$1(s$1(5, 2), s$1(4, 5), s$1(4, 2))} r4`,
+			`${n8$1(s$1(3, 4), s$1(4, 2), s$1(4, 5), s$1(5, 2))} 2(4:5)`,
+			`${n4$1(s$1(4, 2), s$1(3, 4))} 2(3:2)`
+		]
+	},
+	{
+		id: "s11-sunny-2",
+		name: "Sunny Side: the answer",
+		how: ["Starts at the bottom: A, B, C#, E, then back down. Bar 2 has a rest on beat 4.", "Bar 4 plays A, E, A: the root, the fifth, the root."],
+		tab: [
+			`${n8$1(s$1(3, 2), s$1(3, 4), s$1(4, 2), s$1(4, 5), s$1(4, 2), s$1(3, 4))} 4(3:2)`,
+			`4(2:4) 8(2:2) 8(3:2) 4(3:4) r4`,
+			`${n8$1(s$1(2, 2), s$1(3, 2), s$1(3, 4), s$1(4, 2))} ${n4$1(s$1(4, 5), s$1(3, 4))}`,
+			`${n4$1(s$1(3, 2), s$1(2, 2))} 2(3:2)`
+		]
+	},
+	{
+		id: "s11-sunny-3",
+		name: "Sunny Side: the high ending",
+		how: ["Starts on E and reaches the high F# and A. Bar 2 comes down C#, B, A, B, C#.", "Bar 4 ends on A, then A an octave lower. Let it ring."],
+		tab: [
+			`${n8$1(s$1(4, 5), s$1(5, 2), s$1(5, 5), s$1(5, 2))} ${n4$1(s$1(4, 5), s$1(4, 2))}`,
+			`4(4:2) 8(3:4) 8(3:2) 4(3:4) 4(4:2)`,
+			n4$1(s$1(4, 5), s$1(5, 2), s$1(5, 5), s$1(5, 2)),
+			`2(5:5) 2(3:2)`
+		]
+	}
+]);
+const ITEMS_11 = [
+	...DRILLS$2,
+	...GATE,
+	...SUNNY_TUNE
+];
+const COLLECTIONS_11 = [{
+	key: PIECE$1,
+	title: "Five Boxes",
+	by: "Woodshed course",
+	stage: 11,
+	tag: "E standard, lead",
+	note: "Two original pentatonic pieces: a sixteen-bar solo that climbs from box 1 to box 3 and back, and a bright tune in A major pentatonic."
+}];
+//#endregion
+//#region src/woodshed-core/stages/stage12.ts
+const s = (str, fret) => `${str}:${fret}`;
+const n8 = (...notes) => notes.map((n) => `8(${n})`).join(" ");
+const n4 = (...notes) => notes.map((n) => `4(${n})`).join(" ");
+const h2 = (a, b) => `${chord$1("2", [...a])} ${chord$1("2", [...b])}`;
+const F_MINI = [
+	"2:3",
+	"3:2",
+	"4:1",
+	"5:1"
+];
+/** B diminished: B D F (a diminished triad is two minor thirds stacked) */
+const B_DIM = [
+	"1:2",
+	"2:3",
+	"3:4",
+	"4:3"
+];
+const NOTES = amp("cw", 3, 5, 5);
+const CHORDS = amp("cb", 3, 5, 4, "Reverb: Room");
+const DRILLS$1 = [
+	drill({
+		id: "s12-c-major-open",
+		name: "C major scale in open position",
+		lane: "fret",
+		fret: 12,
+		mins: 4,
+		start: 50,
+		target: 90,
+		amp: NOTES,
+		why: "The C major scale has no sharps or flats. Played in the first four frets it is the base for everything else in theory.",
+		how: [
+			"Start on the A string, third fret, and go up: C D E F G A B C. Say the names as you play.",
+			"The frets: A string 3, D string 0 2 3, G string 0 2, B string 0 1. A is on the G string second fret, B on the open B string.",
+			"Bar 4 comes back down, ending on the low C. Keep the picking strictly alternate."
+		],
+		tab: [
+			n4(s(1, 3), s(2, 0), s(2, 2), s(2, 3)),
+			n4(s(3, 0), s(3, 2), s(4, 0), s(4, 1)),
+			n8(s(1, 3), s(2, 0), s(2, 2), s(2, 3), s(3, 0), s(3, 2), s(4, 0), s(4, 1)),
+			`${n8(s(4, 0), s(3, 2), s(3, 0), s(2, 3), s(2, 2), s(2, 0))} 4(1:3)`
+		]
+	}),
+	drill({
+		id: "s12-g-major-7th",
+		name: "G major scale in 7th position",
+		lane: "fret",
+		fret: 12,
+		mins: 5,
+		start: 50,
+		target: 90,
+		req: ["s12-c-major-open"],
+		amp: NOTES,
+		why: "The same scale, in a different part of the neck and a different key. G major has one sharp, F#. Position playing means your hand stays put and your fingers cover four frets.",
+		how: [
+			"7th position: index on fret 7, middle on 8, ring on 9, pinky on 10. The whole bar uses frets 7 to 10 and the hand does not move.",
+			"G major is G A B C D E F# G: A string 10, D string 7 9 10, G string 7 9, B string 7 8. The F# is the one sharp: B string fret 7.",
+			"Bar 4 comes back down from F# to G. Name each note as you pass it."
+		],
+		tab: [
+			n4(s(1, 10), s(2, 7), s(2, 9), s(2, 10)),
+			n4(s(3, 7), s(3, 9), s(4, 7), s(4, 8)),
+			n8(s(1, 10), s(2, 7), s(2, 9), s(2, 10), s(3, 7), s(3, 9), s(4, 7), s(4, 8)),
+			`${n8(s(4, 7), s(3, 9), s(3, 7), s(2, 10), s(2, 9), s(2, 7))} 4(1:10)`
+		]
+	}),
+	drill({
+		id: "s12-whole-half",
+		name: "Whole steps and half steps: any key",
+		lane: "fret",
+		fret: 12,
+		mins: 5,
+		start: 50,
+		target: 90,
+		req: ["s12-c-major-open"],
+		amp: NOTES,
+		why: "A major scale is a pattern of steps, not a set of frets: whole, whole, half, whole, whole, whole, half. Start on any note and the same pattern makes that major scale.",
+		how: [
+			"A whole step is two frets, a half step is one. The pattern is 2 2 1 2 2 2 1. Count the frets as you climb.",
+			"Bar 1 is C major on the A string (3 5 7 8 10 12 14 15). Bar 2 starts on D (5) and finds F# and C# for itself. Bar 3 is G on the low E, bar 4 is F on the low E.",
+			"Notice the sharps: G major has F#, D major has F# and C#. F major has a flat: Bb on the low E string fret 6."
+		],
+		tab: [
+			n8(s(1, 3), s(1, 5), s(1, 7), s(1, 8), s(1, 10), s(1, 12), s(1, 14), s(1, 15)),
+			n8(s(1, 5), s(1, 7), s(1, 9), s(1, 10), s(1, 12), s(1, 14), s(1, 16), s(1, 17)),
+			n8(s(0, 3), s(0, 5), s(0, 7), s(0, 8), s(0, 10), s(0, 12), s(0, 14), s(0, 15)),
+			n8(s(0, 1), s(0, 3), s(0, 5), s(0, 6), s(0, 8), s(0, 10), s(0, 12), s(0, 13))
+		]
+	}),
+	drill({
+		id: "s12-intervals",
+		name: "Intervals as shapes",
+		lane: "fret",
+		fret: 12,
+		mins: 5,
+		start: 50,
+		target: 80,
+		req: ["s12-g-major-7th"],
+		amp: NOTES,
+		why: "An interval is the distance between two notes. Each one has a shape on the neck, and learning the shapes lets you hear a note and find it.",
+		how: [
+			"On the A and D strings, starting from a note on the A string: two frets lower on the D string is a minor third, one fret lower is a major third, the same fret is a fourth, two frets higher is a fifth.",
+			"The octave is two strings over, two frets higher. Each bar plays the note, then the other note, then both together. From C: Eb, E, F, G, then C.",
+			"Sing the second note before you play it, then check. That is ear training."
+		],
+		tab: [
+			`${n4(s(1, 3), s(2, 1))} 2(1:3 2:1)`,
+			`${n4(s(1, 3), s(2, 2))} 2(1:3 2:2)`,
+			`${n4(s(1, 3), s(2, 3))} 2(1:3 2:3)`,
+			`${n4(s(1, 3), s(2, 5))} 2(1:3 2:5)`,
+			`${n4(s(1, 3), s(3, 5))} 2(1:3 3:5)`
+		]
+	}),
+	drill({
+		id: "s12-thirds",
+		name: "Thirds up the major scale",
+		lane: "pick",
+		fret: 12,
+		mins: 5,
+		start: 50,
+		target: 80,
+		req: ["s12-intervals", "s12-whole-half"],
+		amp: NOTES,
+		why: "Stack a note two scale steps above each note and you get thirds. Some are major, some minor, and that mix is what makes the chords of a key.",
+		how: [
+			"C major in thirds on the A and D strings: C-E, D-F, E-G, F-A, G-B, A-C, B-D, C-E. Pick both strings together.",
+			"A third of four semitones is major (C-E, F-A, G-B): the D string note is one fret below the A string note. Three semitones is minor (D-F, E-G, A-C, B-D): two frets below.",
+			"Bars 1 and 2 are slow quarter notes. Bars 3 and 4 play the same eight pairs in eighths, up and down."
+		],
+		tab: [
+			[
+				`${s(1, 3)} ${s(2, 2)}`,
+				`${s(1, 5)} ${s(2, 3)}`,
+				`${s(1, 7)} ${s(2, 5)}`,
+				`${s(1, 8)} ${s(2, 7)}`
+			].map((x) => `4(${x})`).join(" "),
+			[
+				`${s(1, 10)} ${s(2, 9)}`,
+				`${s(1, 12)} ${s(2, 10)}`,
+				`${s(1, 14)} ${s(2, 12)}`,
+				`${s(1, 15)} ${s(2, 14)}`
+			].map((x) => `4(${x})`).join(" "),
+			[
+				[3, 2],
+				[5, 3],
+				[7, 5],
+				[8, 7],
+				[10, 9],
+				[12, 10],
+				[14, 12],
+				[15, 14]
+			].map(([a, b]) => `8(${s(1, a)} ${s(2, b)})`).join(" "),
+			[
+				[15, 14],
+				[14, 12],
+				[12, 10],
+				[10, 9],
+				[8, 7],
+				[7, 5],
+				[5, 3],
+				[3, 2]
+			].map(([a, b]) => `8(${s(1, a)} ${s(2, b)})`).join(" ")
+		]
+	}),
+	drill({
+		id: "s12-harmonised",
+		name: "The major scale as chords",
+		lane: "rhythm",
+		fret: 12,
+		mins: 5,
+		start: 50,
+		target: 80,
+		req: ["s12-thirds"],
+		amp: CHORDS,
+		why: "Build a chord on every note of the scale using only the scale notes and you get the seven chords of the key. That is where chord progressions come from.",
+		how: [
+			"Stack every other scale note: C E G, D F A, E G B, F A C, G B D, A C E, B D F. In C major those are C, Dm, Em, F, G, Am and B diminished.",
+			"The pattern is always the same: major, minor, minor, major, major, minor, diminished: I ii iii IV V vi vii. Learn the pattern and you know it in every key.",
+			"The F is the four-string version. The B diminished is a stretch: only play the four strings shown."
+		],
+		tab: [
+			h2(SHAPES.C, SHAPES.Dm),
+			h2(SHAPES.Em, F_MINI),
+			h2(SHAPES.G, SHAPES.Am),
+			h2(B_DIM, SHAPES.C)
+		]
+	}),
+	drill({
+		id: "s12-progressions",
+		name: "Roman numerals: I IV V and vi",
+		lane: "rhythm",
+		fret: 12,
+		mins: 5,
+		start: 50,
+		target: 80,
+		req: ["s12-harmonised"],
+		amp: CHORDS,
+		why: "A progression described in numbers works in any key. I IV V I and vi IV I V are the backbones of thousands of songs.",
+		how: [
+			"In C: I is C, IV is F, V is G, vi is Am. In G: I is G, IV is C, V is D, vi is Em. Same numbers, different chords.",
+			"Bars 1 and 2 play I IV V I in C. Bars 3 and 4 play vi IV I V in C. Bars 5 to 8 play the same two in G.",
+			"Say the numbers out loud as you play. You are learning to think in the key, not the chord."
+		],
+		tab: [
+			h2(SHAPES.C, F_MINI),
+			h2(SHAPES.G, SHAPES.C),
+			h2(SHAPES.Am, F_MINI),
+			h2(SHAPES.C, SHAPES.G),
+			h2(SHAPES.G, SHAPES.C),
+			h2(SHAPES.D, SHAPES.G),
+			h2(SHAPES.Em, SHAPES.C),
+			h2(SHAPES.G, SHAPES.D)
+		]
+	}),
+	drill({
+		id: "s12-minor-scale",
+		name: "A natural minor: the relative minor",
+		lane: "fret",
+		fret: 12,
+		mins: 5,
+		start: 50,
+		target: 90,
+		req: ["s12-whole-half"],
+		amp: NOTES,
+		why: "Every major key has a relative minor that uses the same seven notes, starting on the sixth. For C major it is A minor: same notes, different home.",
+		how: [
+			"A natural minor is A B C D E F G A: the C major notes starting from A. The A string 0 2 3, D string 0 2 3, G string 0 2.",
+			"Play it and listen: the first note is A, so A feels like home. Play the C major scale from the earlier drill and hear C as home.",
+			"The A minor pentatonic is this scale without the B and the F. You already know those boxes."
+		],
+		tab: [
+			n4(s(1, 0), s(1, 2), s(1, 3), s(2, 0)),
+			n4(s(2, 2), s(2, 3), s(3, 0), s(3, 2)),
+			n8(s(1, 0), s(1, 2), s(1, 3), s(2, 0), s(2, 2), s(2, 3), s(3, 0), s(3, 2)),
+			`${n8(s(3, 0), s(2, 3), s(2, 2), s(2, 0), s(1, 3), s(1, 2))} 4(1:0)`
+		]
+	})
+];
+const PIECE = "s12-home-keys";
+const HOME = tabPart({
+	id: "s12-gate",
+	name: "Home in C",
+	fret: 12,
+	collection: PIECE,
+	start: 56,
+	target: 96,
+	req: ["s12-progressions", "s12-minor-scale"],
+	amp: amp("cw", 3, 5, 4, "Reverb: Plate"),
+	extraReq: [
+		"s12-c-major-open",
+		"s12-g-major-7th",
+		"s12-intervals",
+		"s12-thirds",
+		"s12-harmonised"
+	],
+	why: "An original tune in C major, with its chord underneath in the bass of every bar. Every note comes from the C major scale, and every chord from the harmonised scale.",
+	how: [
+		"Chords, one per bar: C, Am, F, G. Then C, Am, Dm, G. Then F, C, G, Am. Then C, F, G, C.",
+		"The melody is the top voice. The bass note under it on beat 1 is the root of the chord: C, A, F, G, D.",
+		"A mistake is not a reason to stop: keep your place and come back in. Log it clean only when the whole pass was clean."
+	]
+}, [
+	{
+		id: "s12-gate-1",
+		name: "Home in C: C, Am, F, G",
+		how: ["I, vi, IV, V. The bass is C (A string 3), A (open A), F (D string 3) and G (low E 3). The melody runs E C D E, E F E D, F E D C, then D B D.", "Bar 4 is the dominant chord G: it wants to return to C."],
+		tab: [
+			"4(1:3 5:0) 4(4:1) 4(4:3) 4(5:0)",
+			"4(1:0 5:0) 4(5:1) 4(5:0) 4(4:3)",
+			"4(2:3 5:1) 4(5:0) 4(4:3) 4(4:1)",
+			"4(0:3 4:3) 4(4:0) 2(4:3)"
+		]
+	},
+	{
+		id: "s12-gate-2",
+		name: "Home in C: Dm and back to G",
+		how: ["Bar 1 is C again, but the melody climbs C, D, E, F. Bar 3 is Dm (bass: open D string).", "The last bar goes B, A, G: a step-by-step walk down to the G."],
+		tab: [
+			"4(1:3 4:1) 8(4:3) 8(5:0) 4(5:1) 4(5:0)",
+			"4(1:0 5:0) 4(4:3) 4(4:1) 4(3:2)",
+			"4(2:0 5:1) 4(5:0) 4(4:3) 4(4:1)",
+			"4(0:3 4:0) 4(3:2) 2(3:0)"
+		]
+	},
+	{
+		id: "s12-gate-3",
+		name: "Home in C: the high turn",
+		how: ["F, C, G, Am. The melody uses the high G on the high e string, third fret, in bars 1 and 3.", "Bar 4 walks down E, D, C, B toward the last phrase."],
+		tab: [
+			"4(2:3 5:3) 8(5:1) 8(5:0) 4(5:1) 4(4:3)",
+			"4(1:3 5:0) 4(5:3) 4(5:0) 4(4:1)",
+			"4(0:3 4:0) 4(4:3) 4(5:3) 4(4:3)",
+			"4(1:0 5:0) 4(4:3) 4(4:1) 4(4:0)"
+		]
+	},
+	{
+		id: "s12-gate-4",
+		name: "Home in C: arriving",
+		how: ["I, IV, V, I. The melody outlines each chord: C E G E, then A C F C, then B D G B.", "The last bar is a whole-note C chord, all five strings. Let it ring."],
+		tab: [
+			"4(1:3 4:1) 4(5:0) 4(5:3) 4(5:0)",
+			"4(2:3 3:2) 4(4:1) 4(5:1) 4(4:1)",
+			"4(0:3 4:0) 4(4:3) 4(3:0) 4(4:0)",
+			chord$1("1", SHAPES.C)
+		]
+	}
+]);
+const WALTZ = tabPart({
+	id: "s12-waltz",
+	name: "Minor Key Waltz",
+	fret: 12,
+	collection: PIECE,
+	start: 56,
+	target: 100,
+	time: "3/4",
+	req: ["s12-minor-scale"],
+	amp: amp("cw", 2, 5, 5, "Reverb: Hall"),
+	why: "A short waltz in A natural minor. The chords come from the same scale as the melody: Am, G, F, Em and Dm. Count three to a bar.",
+	how: [
+		"Count 1 2 3 in every bar. The first beat has a bass note under the melody.",
+		"The chords: Am, G, F, Em; then Am, Dm, G, Em; then F, G, Em, Am.",
+		"A mistake is not a reason to stop: keep your place and come back in."
+	]
+}, [
+	{
+		id: "s12-waltz-1",
+		name: "Minor Key Waltz: Am, G, F, Em",
+		how: ["The melody walks E C D, then arpeggiates G (B, D, G), then falls F E D, then E B A.", "The bass notes: open A, low G (fret 3), the D string fret 3, open low E."],
+		tab: [
+			"4(1:0 5:0) 4(4:1) 4(4:3)",
+			"4(0:3 4:0) 4(4:3) 4(3:0)",
+			"4(2:3 5:1) 4(5:0) 4(4:3)",
+			"4(0:0 5:0) 4(4:0) 4(3:2)"
+		]
+	},
+	{
+		id: "s12-waltz-2",
+		name: "Minor Key Waltz: Am, Dm, G, Em",
+		how: ["Bar 1 climbs C, D, E, F in one bar. Dm in bar 2 has its bass on the open D string.", "The phrase ends on a held B over the Em chord: B is the fifth of Em, so it sounds settled."],
+		tab: [
+			"4(1:0 4:1) 8(4:3) 8(5:0) 4(5:1)",
+			"4(2:0 5:1) 4(5:0) 4(4:3)",
+			"4(0:3 4:0) 4(4:3) 4(5:3)",
+			"4(0:0 5:0) 2(4:0)"
+		]
+	},
+	{
+		id: "s12-waltz-3",
+		name: "Minor Key Waltz: ending",
+		how: ["F, G, Em arpeggios (A C F, then G B D, then G B E) then a last Am chord held for three beats.", "Let the last chord ring until it fades."],
+		tab: [
+			"4(2:3 3:2) 4(4:1) 4(5:1)",
+			"4(0:3 3:0) 4(4:0) 4(4:3)",
+			"4(0:0 3:0) 4(4:0) 4(5:0)",
+			`2.(${SHAPES.Am.join(" ")})`
+		]
+	}
+]);
+const ITEMS_12 = [
+	...DRILLS$1,
+	...HOME,
+	...WALTZ
+];
+const COLLECTIONS_12 = [{
+	key: PIECE,
+	title: "Home Keys",
+	by: "Woodshed course",
+	stage: 12,
+	tag: "E standard, clean",
+	note: "Two original tunes built from the major scale and its relative minor: a melody in C with its chords, and a waltz in A minor."
+}];
+//#endregion
+//#region src/woodshed-core/stages/stage13.ts
+const COL$3 = "s13-fingerstyle";
+const CW$1 = amp("cw", 2, 6, 5, "Reverb: Plate");
+const CW_HALL = amp("cw", 2, 6, 5, "Reverb: Hall");
+/** one bar (or part of one) of a pattern: pick(AM, 'pimapima') plays the finger named by each letter */
+const pick = (c, order, dur = "8") => order.split("").map((ch) => `${dur}(${c["pima".indexOf(ch)]})`).join(" ");
+const AM = [
+	"1:0",
+	"3:2",
+	"4:1",
+	"5:0"
+];
+const C = [
+	"1:3",
+	"3:0",
+	"4:1",
+	"5:0"
+];
+const G = [
+	"0:3",
+	"3:0",
+	"4:0",
+	"5:3"
+];
+const EM$1 = [
+	"0:0",
+	"3:0",
+	"4:0",
+	"5:0"
+];
+const ITEMS_13 = [
+	drill({
+		id: "s13-pima",
+		name: "Thumb and fingers: p i m a",
+		lane: "pick",
+		fret: 13,
+		mins: 4,
+		start: 50,
+		target: 90,
+		why: "Fingerstyle gives each finger its own string. The names are the same in every book and lesson: p is the thumb, i the index, m the middle and a the ring finger.",
+		how: [
+			"Rest your picking hand over the strings: thumb on the D string, i on G, m on B, a on the high E. Pluck with the fingertips, a little nail is fine.",
+			"Bar one climbs p i m a on the open D, G, B and high E strings. Bar two comes back down. One finger per string.",
+			"Bar three is the thumb alone, walking over D, A and the low E. Bar four joins them: p i m a m i p i."
+		],
+		tab: [
+			"4(2:0) 4(3:0) 4(4:0) 4(5:0)",
+			"4(5:0) 4(4:0) 4(3:0) 4(2:0)",
+			"4(2:0) 4(1:0) 4(0:0) 4(1:0)",
+			"8(2:0) 8(3:0) 8(4:0) 8(5:0) 8(4:0) 8(3:0) 8(2:0) 8(3:0)"
+		],
+		collection: COL$3,
+		amp: CW$1
+	}),
+	drill({
+		id: "s13-pinch",
+		name: "Pinch: bass and treble together",
+		lane: "pick",
+		fret: 13,
+		req: ["s13-pima"],
+		mins: 4,
+		start: 50,
+		target: 90,
+		why: "A pinch plays a bass note and a treble note at the same instant, thumb and finger closing like a clothes peg. It gives an arpeggio its strong first beat.",
+		how: [
+			"Hold Am. Thumb on the A string and a on the high E string. Squeeze them together so both notes sound at exactly the same moment.",
+			"After each pinch, i, m and i play the inner strings. Keep the chord shape pressed down so every note rings.",
+			"Bars two to four change chord: C, G, Em. Move all the fingers at once, then pinch again on beat one."
+		],
+		tab: [
+			`${chord$1("4", ["1:0", "5:0"])} 4(3:2) 4(4:1) 4(3:2)`,
+			`${chord$1("4", ["1:3", "5:0"])} 4(3:0) 4(4:1) 4(3:0)`,
+			`${chord$1("4", ["0:3", "5:3"])} 4(3:0) 4(4:0) 4(3:0)`,
+			`${chord$1("4", ["0:0", "5:0"])} 4(3:0) 4(4:0) 4(3:0)`
+		],
+		collection: COL$3,
+		amp: CW$1
+	}),
+	drill({
+		id: "s13-arp-am",
+		name: "Arpeggio patterns over Am",
+		lane: "pick",
+		fret: 13,
+		req: ["s13-pima"],
+		mins: 5,
+		start: 50,
+		target: 90,
+		why: "An arpeggio is a chord played one note at a time. Am is a friendly shape to hold, so it is the best place to learn the three finger patterns you will use most.",
+		how: [
+			"Hold Am: index on the B string fret 1, middle on the D string fret 2, ring on the G string fret 2. The thumb plays the A string; i, m, a take the G, B and high E.",
+			"Bar one rolls up, p i m a twice. Bar two comes back, p a m i twice. Bar three is p i m a m i in triplets, two patterns per bar.",
+			"Let every note ring into the next. Keep the whole shape pressed down for the full bar."
+		],
+		tab: [
+			pick(AM, "pimapima"),
+			pick(AM, "pamipami"),
+			rep$1(pick(AM, "pimami", "8t"), 2)
+		],
+		collection: COL$3,
+		amp: CW$1
+	}),
+	drill({
+		id: "s13-arp-changes",
+		name: "Arpeggios through Am C G Em",
+		lane: "pick",
+		fret: 13,
+		req: ["s13-arp-am", "s13-pinch"],
+		mins: 5,
+		start: 50,
+		target: 90,
+		why: "Real pieces change chord every bar. This is the usual Am, C, G, Em loop with one pattern kept going while the left hand moves underneath it.",
+		how: [
+			"The pattern is p i m a m i m i, eight eighth notes. The thumb takes the lowest note of each chord: A, C, then G and E on the low string.",
+			"Change chord on the last eighth of the bar. Look at the next shape before you leave the old one.",
+			"If you stumble, slow down until the change makes no gap at all, then speed up one click at a time."
+		],
+		tab: [
+			pick(AM, "pimamimi"),
+			pick(C, "pimamimi"),
+			pick(G, "pimamimi"),
+			pick(EM$1, "pimamimi")
+		],
+		collection: COL$3,
+		amp: CW$1
+	}),
+	drill({
+		id: "s13-travis",
+		name: "Travis picking: alternating bass",
+		lane: "pick",
+		fret: 13,
+		req: ["s13-arp-am"],
+		mins: 6,
+		start: 50,
+		target: 90,
+		why: "Travis picking keeps the thumb steady on two bass notes that take turns, while the fingers play the tune above. It sounds like two guitarists from one pair of hands.",
+		how: [
+			"The thumb plays on every beat and alternates between two bass notes. For C that is the A string, then the D string. For G it is the low E, then the D.",
+			"The fingers play between the thumb notes: i takes the B string, m takes the high E. The pattern is the same in every bar.",
+			"Play the thumb alone first until it is automatic. Then add the fingers, and keep the thumb steady when they join."
+		],
+		tab: [
+			rep$1("8(1:3) 8(4:1) 8(2:2) 8(5:0)", 2),
+			rep$1("8(0:3) 8(4:0) 8(2:0) 8(5:3)", 2),
+			rep$1("8(1:0) 8(4:1) 8(2:2) 8(5:0)", 2),
+			rep$1("8(1:3) 8(4:1) 8(2:2) 8(5:0)", 2)
+		],
+		collection: COL$3,
+		amp: CW$1
+	}),
+	drill({
+		id: "s13-bass-melody",
+		name: "Bass and melody: Ode to Joy",
+		lane: "voice",
+		fret: 13,
+		req: ["s13-travis"],
+		mins: 6,
+		start: 50,
+		target: 90,
+		why: "The thumb keeps a bass line going while a finger plays the tune. This is the start of Ode to Joy, a melody you may know, with a bass under it.",
+		how: [
+			"Play the tune on the top two strings with i and m. The thumb plays the lower note of each pair: the A, G or low E string.",
+			"Where two notes are written together, pinch them. The thumb and the finger land at exactly the same moment.",
+			"Learn the bass alone, then the tune alone, then put them together at half speed."
+		],
+		tab: [
+			`${chord$1("4", ["1:3", "5:0"])} 4(5:0) ${chord$1("4", ["3:0", "5:1"])} 4(5:3)`,
+			`${chord$1("4", ["0:3", "5:3"])} 4(5:1) ${chord$1("4", ["1:3", "5:0"])} 4(4:3)`,
+			`${chord$1("4", ["1:3", "4:1"])} 4(4:1) ${chord$1("4", ["3:0", "4:3"])} 4(5:0)`,
+			`${chord$1("4.", ["1:3", "5:0"])} 8(4:3) ${chord$1("2", ["0:3", "4:3"])}`
+		],
+		collection: COL$3,
+		amp: CW$1
+	}),
+	drill({
+		id: "s13-rest-stroke",
+		name: "Free stroke and rest stroke",
+		lane: "pick",
+		fret: 13,
+		req: ["s13-pima"],
+		mins: 3,
+		start: 50,
+		target: 90,
+		why: "Classical players pluck two ways. Free stroke clears the strings, rest stroke lands on the next string and sounds fuller. Knowing both gives you more tone.",
+		how: [
+			"Free stroke, bar one: pluck the B string and let the finger curl toward your palm without touching another string.",
+			"Rest stroke, bar two: pluck the high E and let the finger land on the B string below it. The note is rounder and louder: use it for melody.",
+			"Bar three climbs a scale, alternating i and m. Listen for the same volume from both fingers."
+		],
+		tab: [
+			"4(4:0) 4(4:1) 4(4:3) 4(4:1)",
+			"4(5:0) 4(5:1) 4(5:3) 4(5:1)",
+			"8(4:0) 8(4:1) 8(4:3) 8(5:0) 8(5:1) 8(5:3) 8(5:1) 8(5:0)"
+		],
+		collection: COL$3,
+		amp: CW$1
+	}),
+	...tabPart({
+		id: "s13-gate",
+		name: "Courtyard: an arpeggio piece",
+		fret: 13,
+		collection: COL$3,
+		start: 50,
+		target: 90,
+		req: ["s13-arp-am", "s13-arp-changes"],
+		extraReq: ["s13-bass-melody"],
+		amp: CW$1,
+		why: "Four phrases that use everything in this stage: rolling arpeggios, a changing pattern, Travis picking, and a melody over the bass. Play it when you can do all four without looking.",
+		how: [
+			"Play it from the first bar to the last without stopping, with the click.",
+			"Keep the thumb steady: it is the pulse the fingers hang on.",
+			"Log it clean only when every note rang and nothing was rushed."
+		]
+	}, [
+		{
+			id: "s13-gate-1",
+			name: "Courtyard: rolling arpeggios",
+			how: ["Am, C, G, Em, one bar each, with p i m a p i m a.", "Keep each chord shape down for the whole bar."],
+			tab: [
+				pick(AM, "pimapima"),
+				pick(C, "pimapima"),
+				pick(G, "pimapima"),
+				pick(EM$1, "pimapima")
+			]
+		},
+		{
+			id: "s13-gate-2",
+			name: "Courtyard: the longer pattern",
+			how: ["The same four chords with p i m a m i m i.", "The top notes now come back down, so the tune rises and falls inside each bar."],
+			tab: [
+				pick(AM, "pimamimi"),
+				pick(C, "pimamimi"),
+				pick(G, "pimamimi"),
+				pick(EM$1, "pimamimi")
+			]
+		},
+		{
+			id: "s13-gate-3",
+			name: "Courtyard: Travis picking",
+			req: ["s13-gate-2", "s13-travis"],
+			how: ["C, G, Am, then Em. The thumb alternates the bass on every beat.", "The Em bar uses the low E string and the A string for its two bass notes."],
+			tab: [
+				rep$1("8(1:3) 8(4:1) 8(2:2) 8(5:0)", 2),
+				rep$1("8(0:3) 8(4:0) 8(2:0) 8(5:3)", 2),
+				rep$1("8(1:0) 8(4:1) 8(2:2) 8(5:0)", 2),
+				rep$1("8(0:0) 8(4:0) 8(1:2) 8(5:0)", 2)
+			]
+		},
+		{
+			id: "s13-gate-4",
+			name: "Courtyard: pinch and finish",
+			req: ["s13-gate-3", "s13-pinch"],
+			how: ["Pinch the bass and the top note on beat one of each bar, then i and m fill in.", "The last bar is Am as a whole note: roll it gently from the thumb to a and let it ring out."],
+			tab: [
+				`${chord$1("4", ["1:0", "5:0"])} 4(3:2) 4(4:1) 4(5:0)`,
+				`${chord$1("4", ["1:3", "5:0"])} 4(3:0) 4(4:1) 4(5:3)`,
+				`${chord$1("4", ["0:3", "5:3"])} 4(3:0) 4(4:0) 4(5:3)`,
+				chord$1("1", [
+					"1:0",
+					"2:2",
+					"3:2",
+					"4:1",
+					"5:0"
+				])
+			]
+		}
+	]),
+	...tabPart({
+		id: "s13-study",
+		name: "Evening Study in E minor",
+		fret: 13,
+		collection: COL$3,
+		time: "3/4",
+		start: 50,
+		target: 90,
+		req: ["s13-gate"],
+		amp: CW_HALL,
+		why: "A small classical-style study in waltz time: the thumb on beat one and the fingers rolling over it. It is original, written for this course. Em, Am and B7 are the three chords of the key of E minor.",
+		how: [
+			"Count 1 2 3 and give the thumb a little weight on one.",
+			"Play it slowly with the click, then let the tune in the last two phrases sing out over the arpeggio.",
+			"Log it clean only when no note is missing and the waltz keeps swaying."
+		]
+	}, [
+		{
+			id: "s13-study-1",
+			name: "Study: the waltz arpeggio",
+			req: ["s13-arp-changes"],
+			how: ["Em, Am, B7, Em with p i m a m i in six eighth notes.", "For B7, i, m and a skip the B string: thumb on the A string, i on D, m on G, a on the high E."],
+			tab: [
+				pick([
+					"0:0",
+					"3:0",
+					"4:0",
+					"5:0"
+				], "pimami"),
+				pick([
+					"1:0",
+					"3:2",
+					"4:1",
+					"5:0"
+				], "pimami"),
+				pick([
+					"1:2",
+					"2:1",
+					"3:2",
+					"5:2"
+				], "pimami"),
+				pick([
+					"0:0",
+					"3:0",
+					"4:0",
+					"5:0"
+				], "pimami")
+			]
+		},
+		{
+			id: "s13-study-2",
+			name: "Study: C, D and back",
+			how: ["The same pattern moves to C and D, then B7 and Em.", "D major uses the D string as its bass: thumb on D, then A, D and F-sharp on top."],
+			tab: [
+				pick([
+					"1:3",
+					"3:0",
+					"4:1",
+					"5:0"
+				], "pimami"),
+				pick([
+					"2:0",
+					"3:2",
+					"4:3",
+					"5:2"
+				], "pimami"),
+				pick([
+					"1:2",
+					"2:1",
+					"3:2",
+					"5:2"
+				], "pimami"),
+				pick([
+					"0:0",
+					"3:0",
+					"4:0",
+					"5:0"
+				], "pimami")
+			]
+		},
+		{
+			id: "s13-study-3",
+			name: "Study: the tune comes in",
+			how: ["Beat one is now a pinch: the thumb with a top note that carries the tune.", "The tune goes E, G, A, E, F-sharp, A, G, E. Sing it in your head while you play."],
+			tab: [
+				`${chord$1("4", ["0:0", "5:0"])} 8(3:0) 8(4:0) 4(5:3)`,
+				`${chord$1("4", ["1:0", "5:5"])} 8(3:2) 8(4:1) 4(5:0)`,
+				`${chord$1("4", ["1:2", "5:2"])} 8(2:1) 8(3:2) 4(5:5)`,
+				`${chord$1("4", ["0:0", "5:3"])} 8(3:0) 8(4:0) 4(5:0)`
+			]
+		},
+		{
+			id: "s13-study-4",
+			name: "Study: the ending",
+			how: ["C, D and B7 carry the tune home.", "The last bar is a whole Em chord, rolled from low to high and left to ring."],
+			tab: [
+				`${chord$1("4", ["1:3", "5:0"])} 8(3:0) 8(4:1) 4(5:0)`,
+				`${chord$1("4", ["2:0", "5:2"])} 8(3:2) 8(4:3) 4(5:2)`,
+				`${chord$1("4", ["1:2", "5:2"])} 8(2:1) 8(3:2) 4(5:5)`,
+				chord$1("2.", [
+					"0:0",
+					"1:2",
+					"2:2",
+					"3:0",
+					"4:0",
+					"5:0"
+				])
+			]
+		}
+	])
+];
+const COLLECTIONS_13 = [{
+	key: COL$3,
+	title: "Fingerstyle",
+	by: "Woodshed course (original pieces and traditional tunes)",
+	stage: 13,
+	tag: "E standard, Clean Warm",
+	note: "Thumb and fingers, arpeggios and Travis picking, finished with a small classical-style study. Play it on the neck pickup with a touch of reverb."
+}];
+//#endregion
+//#region src/woodshed-core/stages/stage14.ts
+const COL$2 = "s14-lead";
+const LEAD$1 = amp("o1", 6, 5, 1);
+const LEAD_DLY$1 = amp("o1", 6, 5, 1, "Delay: Analogue");
+const LEAD_HI = amp("o1", 7, 5, 1);
+const four = (s, a, b, c) => `16(${s}:${a}h) 16(${s}:${b}h) 16(${s}:${c}h) 16(${s}:${b})`;
+const run4 = (s, a, b, c, d) => `16(${s}:${a}h) 16(${s}:${b}h) 16(${s}:${c}h) 16(${s}:${d})`;
+const three = (s, a, b, c) => `8t(${s}:${a}h) 8t(${s}:${b}h) 8t(${s}:${c})`;
+const ITEMS_14 = [
+	drill({
+		id: "s14-trill",
+		name: "Trills",
+		lane: "fret",
+		fret: 14,
+		mins: 4,
+		start: 60,
+		target: 100,
+		why: "A trill is two notes swapped quickly with hammer-ons and pull-offs, from one pick. It builds the finger strength and the evenness that all legato playing needs.",
+		how: [
+			"Pick the first note once. Then hammer on, pull off, hammer on, and keep going with the fretting fingers only.",
+			"Use the index and ring fingers on frets 8 and 10. Keep both fingers close to the string, never flying.",
+			"Aim for even notes, not loud ones. Weak pull-offs are the usual problem: flick each finger sideways as it lifts."
+		],
+		tab: [
+			rep$1("8(4:8h) 8(4:10h)", 4),
+			rep$1("16(4:8h) 16(4:10h)", 8),
+			`${rep$1("16(4:10h) 16(4:12h)", 5)} 16(4:10h) 16(4:12) 4(4:12~)`
+		],
+		collection: COL$2,
+		amp: LEAD$1
+	}),
+	drill({
+		id: "s14-legato3",
+		name: "Legato in groups of three",
+		lane: "voice",
+		fret: 14,
+		req: ["s14-trill", "v-hammer"],
+		mins: 5,
+		start: 50,
+		target: 90,
+		why: "Legato means smooth: you pick the first note of a group and hammer or pull the rest. Three notes to a beat is the easiest group to feel.",
+		how: [
+			"Pick once per group of three. The other two notes are hammered on going up and pulled off going down, and they must be as loud as the picked one.",
+			"Bar one climbs the B string in groups, bar two comes back down. Bar three crosses strings: pick the first note on each new string.",
+			"Count in triplets, \"1 and a, 2 and a\". Keep the three notes of each group even."
+		],
+		tab: [
+			rep$1(three(4, 8, 10, 12), 4),
+			rep$1(three(4, 12, 10, 8), 4),
+			`${three(3, 7, 9, 10)} ${three(4, 8, 10, 12)} ${three(5, 8, 10, 12)} ${three(5, 12, 10, 8)}`
+		],
+		collection: COL$2,
+		amp: LEAD$1
+	}),
+	drill({
+		id: "s14-legato4",
+		name: "Legato in groups of four",
+		lane: "voice",
+		fret: 14,
+		req: ["s14-legato3"],
+		mins: 5,
+		start: 50,
+		target: 90,
+		why: "Four notes to a beat is the speed of most fast lead lines. The pattern is hammer, hammer, pull-off: one pick, four sounds.",
+		how: [
+			"Each beat is one pick followed by three legato notes, going up two steps and back one: 1 2 3 2 of the scale.",
+			"Keep the fingers curved and the notes even. If the last note is weak, pull off with a small flick.",
+			"Bar three moves the same four-note shape up the scale, then crosses to the B string."
+		],
+		tab: [
+			rep$1(four(3, 7, 9, 10), 4),
+			rep$1(four(4, 8, 10, 12), 4),
+			`${four(3, 7, 9, 10)} ${four(3, 9, 10, 12)} ${four(4, 8, 10, 12)} ${four(4, 10, 12, 13)}`
+		],
+		collection: COL$2,
+		amp: LEAD$1
+	}),
+	drill({
+		id: "s14-skip",
+		name: "String skipping",
+		lane: "pick",
+		fret: 14,
+		mins: 5,
+		start: 60,
+		target: 100,
+		why: "Jumping over a string gives a lead line wide, open leaps that scales alone cannot. The pick has to travel exactly the right distance with no extra noise.",
+		how: [
+			"Pick strictly down-up. Bar one jumps from the G string to the high E, over the B string. Mute the B string with a finger so it does not ring.",
+			"Bar two jumps from the D string to the B string over the G. Move only as far as the pick must; a small motion is the secret.",
+			"Bar three climbs in leaps of a sixth and then a third. All the notes belong to C major, the same notes as A minor."
+		],
+		tab: [
+			"8(3:5) 8(5:5) 8(3:7) 8(5:7) 8(3:9) 8(5:8) 8(3:7) 8(5:7)",
+			"8(2:7) 8(4:8) 8(2:9) 8(4:10) 8(2:7) 8(4:8) 8(2:9) 8(4:10)",
+			"8(2:5) 8(4:5) 8(2:7) 8(4:6) 8(2:9) 8(4:8) 8(2:10) 8(4:10)"
+		],
+		collection: COL$2,
+		amp: LEAD$1
+	}),
+	drill({
+		id: "s14-burst",
+		name: "Speed bursts",
+		lane: "pick",
+		fret: 14,
+		req: ["s14-legato4", "p-alt"],
+		mins: 5,
+		start: 50,
+		target: 90,
+		why: "Speed comes from short bursts played cleanly, then a rest to reset. It is faster to learn than long runs played tense, and it teaches you to land on the beat.",
+		how: [
+			"Play the burst of sixteenth notes at full control, then stop and rest for the rest of the beat. Do not rush the rest.",
+			"Bar one is four notes then a beat of rest. Bar two is eight notes. Bar three is twelve. Only lengthen the burst when the shorter one is clean.",
+			"If your forearm tightens, you are over your tempo. Come down by ten clicks and breathe."
+		],
+		tab: [
+			rep$1("16(3:7) 16(3:9) 16(3:10) 16(3:9) r4", 2),
+			"16(3:7) 16(3:9) 16(3:10) 16(3:12) 16(3:10) 16(3:9) 16(3:7) 16(3:9) r2",
+			"16(4:8) 16(4:10) 16(4:12) 16(4:13) 16(4:12) 16(4:10) 16(4:8) 16(4:10) 16(4:12) 16(4:13) 16(4:12) 16(4:10) r4"
+		],
+		collection: COL$2,
+		amp: LEAD_HI
+	}),
+	drill({
+		id: "s14-harm",
+		name: "Natural harmonics at 12, 7 and 5",
+		lane: "voice",
+		fret: 14,
+		mins: 4,
+		start: 50,
+		target: 90,
+		why: "Touch a string lightly over certain frets and it rings in bell-like overtones. They sound at the 12th, 7th and 5th frets and are a lovely way to end a phrase.",
+		how: [
+			"Rest a fretting finger lightly on the string directly over the fret wire, not behind it. Pluck, and lift the finger away at once so it can ring.",
+			"The 12th fret gives the open note an octave higher. The 7th gives a fifth above that. The 5th gives the note two octaves up. Try each.",
+			"The tab shows harmonics in angle brackets, like <12>. Bar four is an Em arpeggio made only of harmonics. The bridge pickup makes them ring loudest."
+		],
+		tab: [
+			"4(1:12Hn) 4(2:12Hn) 4(3:12Hn) 4(4:12Hn)",
+			"4(1:7Hn) 4(2:7Hn) 4(3:7Hn) 4(4:7Hn)",
+			"4(1:5Hn) 4(2:5Hn) 4(3:5Hn) 4(4:5Hn)",
+			"4(0:12Hn) 4(3:12Hn) 4(4:12Hn) 4(5:12Hn)"
+		],
+		collection: COL$2,
+		amp: LEAD$1
+	}),
+	drill({
+		id: "s14-dblstop",
+		name: "Double stops: thirds and sixths",
+		lane: "fret",
+		fret: 14,
+		mins: 4,
+		start: 50,
+		target: 90,
+		why: "Two notes at once make a lead line sound fuller. Thirds and sixths are the classic double stops, heard everywhere from blues to country.",
+		how: [
+			"Play both notes with one pick stroke, one finger on each string. Bars one, two and four use the G and B strings, side by side.",
+			"Bar three plays sixths on the G and high E strings. Lay a finger lightly on the B string between them so it stays quiet.",
+			"Listen to both notes. If one is quiet, press that finger harder or pick closer to its string."
+		],
+		tab: [
+			"4(3:5 4:5) 4(3:7 4:6) 4(3:9 4:8) 4(3:10 4:10)",
+			"4(3:10 4:10) 4(3:9 4:8) 4(3:7 4:6) 4(3:5 4:5)",
+			"4(3:5 5:5) 4(3:7 5:7) 4(3:9 5:8) 4(3:10 5:10)",
+			"4(3:9 4:8) 4(3:10 4:10) 2(3:12 4:12)"
+		],
+		collection: COL$2,
+		amp: LEAD$1
+	}),
+	drill({
+		id: "s14-bend-wide",
+		name: "Bends to pitch and wide vibrato",
+		lane: "voice",
+		fret: 14,
+		req: ["v-bend-vib"],
+		mins: 5,
+		why: "By now your bends should land on the note. Here you check each one against a reference, then widen the vibrato until the note really sings.",
+		how: [
+			"Play the target note first, then bend up to match it. Bar one is a whole step (b100), bar two a half step (b50).",
+			"Bar three is vibrato that swings a half step wide. Bar four swings a whole step wide. Keep the pulse even and steady.",
+			"Tired forearms mean stop. Wide vibrato and big bends build strength slowly."
+		],
+		tab: [
+			"2(3:9) 2(3:7b100)",
+			"2(4:11) 2(4:10b50)",
+			"4(4:10) 4(4:10~b50) 4(4:10~b0) 4(4:10~b50)",
+			"4(3:7) 4(3:7~b100) 4(3:7~b0) 4(3:7~b100)"
+		],
+		collection: COL$2,
+		amp: LEAD_HI
+	}),
+	...tabPart({
+		id: "s14-gate",
+		name: "Skyline: a lead study",
+		fret: 14,
+		collection: COL$2,
+		start: 50,
+		target: 90,
+		req: ["s14-trill", "s14-legato3"],
+		amp: LEAD_DLY$1,
+		why: "A short lead study in A minor that uses the whole stage: a trill, legato runs, string skipping, double stops, harmonics, a bend and a burst. Take it a phrase at a time.",
+		how: [
+			"Play it from the first bar to the last without stopping, with the click.",
+			"Let the long notes ring, with vibrato, so the fast bars stand out.",
+			"Log it clean only when every legato note was as loud as a picked one."
+		]
+	}, [
+		{
+			id: "s14-gate-1",
+			name: "Skyline: trill and run",
+			how: ["The first bar rises, the second trills between B and C, the third plays legato in groups of three.", "End on the long A in the fourth bar with a little vibrato."],
+			tab: [
+				"4.(5:5) 8(5:7) 4(5:8) 4(5:7)",
+				`${rep$1("16(5:7h) 16(5:8h)", 4)} 2(5:7)`,
+				`${three(4, 10, 12, 13)} ${three(4, 13, 12, 10)} 2(4:12)`,
+				"4(4:13) 4(4:12) 2(4:10)"
+			]
+		},
+		{
+			id: "s14-gate-2",
+			name: "Skyline: skips and fours",
+			req: [
+				"s14-gate-1",
+				"s14-skip",
+				"s14-legato4"
+			],
+			how: ["Two bars of string skipping, then a bar of legato fours that climbs, then a landing.", "Mute the strings you skip with the side of a finger so only the notes you chose sound."],
+			tab: [
+				"8(3:5) 8(5:5) 8(3:7) 8(5:7) 8(3:9) 8(5:8) 8(3:7) 8(5:7)",
+				"8(3:9) 8(5:8) 8(3:10) 8(5:10) 8(3:9) 8(5:8) 8(3:7) 8(5:7)",
+				`${four(3, 7, 9, 10)} ${four(3, 9, 10, 12)} ${four(4, 8, 10, 12)} ${four(4, 10, 12, 13)}`,
+				"2(4:12) 2(4:10)"
+			]
+		},
+		{
+			id: "s14-gate-3",
+			name: "Skyline: thirds and harmonics",
+			req: [
+				"s14-gate-2",
+				"s14-dblstop",
+				"s14-harm"
+			],
+			how: ["Thirds walk up and come back down on the G and B strings.", "Bar eleven is the Em arpeggio in harmonics. The last bar rings out on a single harmonic on the A string."],
+			tab: [
+				"4(3:5 4:5) 4(3:7 4:6) 4(3:9 4:8) 4(3:10 4:10)",
+				"4(3:9 4:8) 4(3:7 4:6) 2(3:5 4:5)",
+				"4(0:12Hn) 4(3:12Hn) 4(4:12Hn) 4(5:12Hn)",
+				"1(1:12Hn)"
+			]
+		},
+		{
+			id: "s14-gate-4",
+			name: "Skyline: bend and burst",
+			req: [
+				"s14-gate-3",
+				"s14-bend-wide",
+				"s14-burst"
+			],
+			how: ["A full bend to A, then two bursts of sixteenth notes, each landing cleanly on the beat.", "End on the long A on the B string and finish with wide vibrato."],
+			tab: [
+				"4(4:8) 4(4:8b100) 4(4:8~b0) 4(4:8)",
+				"16(3:7) 16(3:9) 16(3:10) 16(3:12) 16(3:10) 16(3:9) 16(3:7) 16(3:9) r2",
+				"16(4:8) 16(4:10) 16(4:12) 16(4:13) 16(4:12) 16(4:10) 16(4:8) 16(4:10) 16(4:12) 16(4:13) 16(4:12) 16(4:10) 4(4:12)",
+				"1(4:10)"
+			]
+		}
+	]),
+	...tabPart({
+		id: "s14-ladder",
+		name: "Ladder: a legato etude",
+		fret: 14,
+		collection: COL$2,
+		start: 56,
+		target: 96,
+		req: ["s14-gate"],
+		amp: LEAD_HI,
+		why: "Climb and descend the A minor scale in legato, in triplets and in sixteenths. It is a workout for the fretting hand: slow, even and clean is the goal, then faster.",
+		how: [
+			"Keep the picking hand quiet. Most notes are hammered or pulled, and the pick only starts each group.",
+			"Aim for even loudness across every note of a group, then across the whole bar.",
+			"Log it clean only when no note fades away or goes missing."
+		]
+	}, [
+		{
+			id: "s14-ladder-1",
+			name: "Ladder: triplets up and down",
+			how: ["Four groups of three climb the scale across three strings, then four groups come back down.", "Pick only the first note of each group."],
+			tab: [`${three(3, 5, 7, 9)} ${three(4, 5, 6, 8)} ${three(5, 5, 7, 8)} ${three(5, 10, 8, 7)}`, `${three(5, 12, 10, 8)} ${three(4, 13, 12, 10)} ${three(4, 8, 6, 5)} ${three(3, 9, 7, 5)}`]
+		},
+		{
+			id: "s14-ladder-2",
+			name: "Ladder: fours up and down",
+			how: ["Four groups of four climb, then four groups come back down.", "The fours step up one scale note at a time, so each group starts one note higher than the last."],
+			tab: [`${run4(4, 5, 6, 8, 10)} ${run4(4, 6, 8, 10, 12)} ${run4(4, 8, 10, 12, 13)} ${run4(5, 5, 7, 8, 10)}`, `${run4(5, 12, 10, 8, 7)} ${run4(5, 10, 8, 7, 5)} ${run4(4, 13, 12, 10, 8)} ${run4(4, 12, 10, 8, 6)}`]
+		},
+		{
+			id: "s14-ladder-3",
+			name: "Ladder: the landing",
+			how: ["Three even groups of E F G F, a rest, then a short run down to the final A.", "Hold the last note and let it sing."],
+			tab: [`${rep$1("16(4:5h) 16(4:6h) 16(4:8h) 16(4:6)", 3)} r4`, "8(4:8) 8(4:6) 8(4:5) 8(4:6) 2(4:10)"]
+		}
+	])
+];
+const COLLECTIONS_14 = [{
+	key: COL$2,
+	title: "Lead technique",
+	by: "Woodshed course (original studies)",
+	stage: 14,
+	tag: "E standard, OD 1",
+	note: "Legato, skipping, speed bursts, harmonics, double stops and bends, gathered into two short studies in A minor. Use the bridge pickup and a little gain."
+}];
+//#endregion
+//#region src/woodshed-core/stages/stage15.ts
+const COL$1 = "s15-jazz";
+const CW = amp("cw", 2, 6, 4, "Reverb: Hall");
+const CB = amp("cb", 2, 5, 4, "Reverb: Hall");
+const DM7 = [
+	"2:0",
+	"3:2",
+	"4:1",
+	"5:1"
+];
+const G7 = [
+	"0:3",
+	"1:2",
+	"2:0",
+	"3:0",
+	"4:0",
+	"5:1"
+];
+const CM7 = [
+	"1:3",
+	"2:2",
+	"3:0",
+	"4:0",
+	"5:0"
+];
+/** the Charleston rhythm: a long chord, a short one, then rest */
+const charleston = (notes) => `${chord$1("4.", notes)} ${chord$1("8", notes)} r2`;
+/** a swung pair of eighths, written as a triplet quarter then a triplet eighth */
+const sw = (a, b) => `4t(${a}) 8t(${b})`;
+const ITEMS_15 = [
+	drill({
+		id: "s15-dorian-drone",
+		name: "Dorian over a drone",
+		lane: "fret",
+		fret: 15,
+		mins: 5,
+		start: 50,
+		target: 90,
+		why: "Dorian is the minor scale with one brighter note, the sixth. Over a held D string you hear that mode at once, with no chords to confuse the ear.",
+		how: [
+			"Strike the open D string at the start of each bar and let it ring as a drone. Play the scale notes above it.",
+			"D Dorian is D E F G A B C. These are the same notes as C major, but home is D. Lean on the B: that note makes it Dorian.",
+			"Bars one and two climb, bars three and four come back down. Listen to each note against the drone."
+		],
+		tab: [
+			"4(2:0 3:7) 4(2:0~ 3:9) 4(2:0~ 3:10) 4(2:0~ 4:8)",
+			"4(2:0 4:10) 4(2:0~ 4:12) 4(2:0~ 5:8) 4(2:0~ 5:10)",
+			"4(2:0 5:10) 4(2:0~ 5:8) 4(2:0~ 4:12) 4(2:0~ 4:10)",
+			"4(2:0 4:8) 4(2:0~ 3:10) 4(2:0~ 3:9) 4(2:0~ 3:7)"
+		],
+		collection: COL$1,
+		amp: CW
+	}),
+	drill({
+		id: "s15-mixo-drone",
+		name: "Mixolydian over a drone",
+		lane: "fret",
+		fret: 15,
+		req: ["s15-dorian-drone"],
+		mins: 5,
+		start: 50,
+		target: 90,
+		why: "Mixolydian is the major scale with a flat seventh. It is the sound of blues-rock and many riffs. A low G drone lets you hear it clearly.",
+		how: [
+			"Strike the low E string at fret 3 (a G) at the start of each bar and let it ring. Play the notes of G Mixolydian above it.",
+			"G Mixolydian is G A B C D E F: a major scale where the seventh note is F natural, not F sharp. That one note is the whole difference.",
+			"Bar four is a short lick that lands on G. Make up your own and play it over the drone."
+		],
+		tab: [
+			"4(0:3 3:0) 4(0:3~ 3:2) 4(0:3~ 4:0) 4(0:3~ 4:1)",
+			"4(0:3 4:3) 4(0:3~ 5:0) 4(0:3~ 5:1) 4(0:3~ 5:3)",
+			"8(0:3 5:3) 8(0:3~ 5:1) 8(0:3~ 5:0) 8(0:3~ 4:3) 8(0:3~ 4:1) 8(0:3~ 4:0) 8(0:3~ 3:2) 8(0:3~ 3:0)",
+			"8(4:3) 8(5:1) 8(5:3) 8(5:1) 4(5:0) 4(3:0)"
+		],
+		collection: COL$1,
+		amp: CW
+	}),
+	drill({
+		id: "s15-sev-arp",
+		name: "Seventh-chord arpeggios",
+		lane: "pick",
+		fret: 15,
+		mins: 5,
+		start: 50,
+		target: 90,
+		why: "A seventh chord is a triad plus one more note, which gives it the smooth, rich sound of jazz. Playing them as arpeggios shows you every note inside.",
+		how: [
+			"Hold each shape and say the notes as you play. Cmaj7 is C E G B, Dm7 is D F A C, G7 is G B D F.",
+			"Pick the notes with alternate strokes, or play them fingerstyle if you like. Let each note ring into the next.",
+			"The last bar climbs the Cmaj7 shape and ends on a long high E."
+		],
+		tab: [
+			"8(1:3) 8(2:2) 8(3:0) 8(4:0) 8(5:0) 8(4:0) 8(3:0) 8(2:2)",
+			"8(2:0) 8(3:2) 8(4:1) 8(5:1) 8(4:1) 8(3:2) 8(2:0) 8(3:2)",
+			"8(1:2) 8(2:0) 8(3:0) 8(4:0) 8(5:1) 8(4:0) 8(3:0) 8(2:0)",
+			"8(1:3) 8(2:2) 8(3:0) 8(4:0) 2(5:0)"
+		],
+		collection: COL$1,
+		amp: CW
+	}),
+	drill({
+		id: "s15-swing",
+		name: "Swing eighths",
+		lane: "time",
+		fret: 15,
+		mins: 5,
+		start: 60,
+		target: 110,
+		why: "Jazz eighths are not even. The first is long and the second short, like the first and third notes of a triplet. Swing is a feel more than a rule.",
+		how: [
+			"Say \"tri-pl-et\" and play the first and third parts. The long note lands on the beat, the short one on the \"let\".",
+			"In the tab, a long triplet quarter and a short triplet eighth make one beat. Bar one is a single note, just to feel it.",
+			"Bars two to four swing real lines. Keep the swing the same as you speed up, and never rush the short notes."
+		],
+		tab: [
+			rep$1("4t(3:0) 8t(3:0)", 4),
+			[
+				sw("3:0", "3:2"),
+				sw("4:0", "4:1"),
+				sw("4:3", "5:0"),
+				sw("5:1", "5:3")
+			].join(" "),
+			[
+				sw("2:0", "3:2"),
+				sw("4:1", "5:1"),
+				sw("4:1", "3:2"),
+				sw("2:0", "3:2")
+			].join(" "),
+			[
+				sw("1:3", "2:2"),
+				sw("3:0", "4:0"),
+				sw("5:0", "4:0"),
+				sw("3:0", "2:2")
+			].join(" ")
+		],
+		collection: COL$1,
+		amp: CB
+	}),
+	drill({
+		id: "s15-guidetones",
+		name: "Guide tones: thirds and sevenths",
+		lane: "fret",
+		fret: 15,
+		req: ["s15-sev-arp"],
+		mins: 4,
+		start: 50,
+		target: 90,
+		why: "The third and the seventh are what give a chord its character. Following them from chord to chord makes a line that moves by tiny steps.",
+		how: [
+			"In Dm7 the third is F and the seventh is C. In G7 they are B and F. In Cmaj7 they are E and B. Play each pair together, then one at a time.",
+			"Between the first two chords the F stays and the C slips down to B. Between the last two the B stays and the F slips down to E.",
+			"Hear the whole ii-V-I as two lines of notes, not as three chords."
+		],
+		tab: [
+			`${chord$1("2", ["4:1", "5:1"])} 4(4:1) 4(5:1)`,
+			`${chord$1("2", ["4:0", "5:1"])} 4(4:0) 4(5:1)`,
+			`${chord$1("2", ["4:0", "5:0"])} 4(4:0) 4(5:0)`,
+			chord$1("1", ["4:0", "5:0"])
+		],
+		collection: COL$1,
+		amp: CW
+	}),
+	drill({
+		id: "s15-iivi-chords",
+		name: "ii-V-I chords: Dm7 G7 Cmaj7",
+		lane: "rhythm",
+		fret: 15,
+		req: ["s15-sev-arp"],
+		mins: 5,
+		start: 60,
+		target: 110,
+		why: "ii-V-I is the most common chord move in jazz. In C it is Dm7, G7 and Cmaj7: tension that builds in the second chord and settles in the third.",
+		how: [
+			"Dm7: index across the B and high E strings at fret 1, middle on the G string fret 2, the D string open. Strum those four. G7 and Cmaj7 are shapes you know.",
+			"The rhythm is the Charleston: a long chord, a short chord on the \"and\" of 2, then rest. It is the classic jazz comping figure.",
+			"The last bar lets Cmaj7 ring. Change shapes in the rest and keep the beat going."
+		],
+		tab: [
+			charleston(DM7),
+			charleston(G7),
+			charleston(CM7),
+			chord$1("1", CM7)
+		],
+		collection: COL$1,
+		amp: CB
+	}),
+	drill({
+		id: "s15-chordmelody",
+		name: "Chord melody: a ii-V-I tune",
+		lane: "voice",
+		fret: 15,
+		req: ["s15-iivi-chords", "s15-guidetones"],
+		mins: 6,
+		start: 50,
+		target: 90,
+		why: "Chord melody plays the tune and its chords at once, so one guitar sounds like a small band. This short original tune is built from ii-V-I.",
+		how: [
+			"The top note of each chord is the melody note. Play the chord on beat one, and the single notes after it are the rest of the tune.",
+			"The tune stays on F over Dm7 and G7, then falls to E over Cmaj7. Hear the guide tones from the last exercise.",
+			"Learn the melody notes alone first, then add the chord underneath each long note."
+		],
+		tab: [
+			`${chord$1("4", DM7)} 8(5:0) 8(5:1) 4(5:3) 4(5:1)`,
+			`${chord$1("4", [
+				"1:2",
+				"2:0",
+				"3:0",
+				"5:1"
+			])} 8(5:3) 8(5:1) 4(5:0) 4(4:0)`,
+			`${chord$1("2", CM7)} 4(5:1) 4(5:0)`,
+			"8(1:3) 8(2:2) 8(3:0) 8(4:0) 2(5:0)"
+		],
+		collection: COL$1,
+		amp: CW
+	}),
+	...tabPart({
+		id: "s15-gate",
+		name: "Rainy Window: a ii-V-I study",
+		fret: 15,
+		collection: COL$1,
+		start: 56,
+		target: 96,
+		req: ["s15-iivi-chords", "s15-guidetones"],
+		amp: CW,
+		why: "One idea, ii-V-I in C, heard four ways: comping chords, swung arpeggios, modal lines and a chord melody. It is a small tour of the whole stage.",
+		how: [
+			"Play it from the first bar to the last without stopping, with the click.",
+			"Swing the eighths in bars five to eight, and keep the chords light and short in the first four.",
+			"Log it clean only when each chord change landed on the beat."
+		]
+	}, [
+		{
+			id: "s15-gate-1",
+			name: "Rainy Window: the changes",
+			how: ["Dm7, G7, Cmaj7 and Cmaj7 again, in the Charleston rhythm.", "Keep the chords short and soft, like a pianist."],
+			tab: [
+				charleston(DM7),
+				charleston(G7),
+				charleston(CM7),
+				chord$1("1", CM7)
+			]
+		},
+		{
+			id: "s15-gate-2",
+			name: "Rainy Window: swung arpeggios",
+			req: [
+				"s15-gate-1",
+				"s15-swing",
+				"s15-sev-arp"
+			],
+			how: ["Each bar is one chord, played as a swung arpeggio.", "The last bar lands on the root, C, and holds it."],
+			tab: [
+				[
+					sw("2:0", "3:2"),
+					sw("4:1", "5:1"),
+					sw("4:1", "3:2"),
+					sw("2:0", "3:2")
+				].join(" "),
+				[
+					sw("1:2", "2:0"),
+					sw("3:0", "4:0"),
+					sw("5:1", "4:0"),
+					sw("3:0", "2:0")
+				].join(" "),
+				[
+					sw("1:3", "2:2"),
+					sw("3:0", "4:0"),
+					sw("5:0", "4:0"),
+					sw("3:0", "2:2")
+				].join(" "),
+				`${sw("5:0", "4:0")} ${sw("3:0", "2:2")} 2(1:3)`
+			]
+		},
+		{
+			id: "s15-gate-3",
+			name: "Rainy Window: modal lines",
+			req: [
+				"s15-gate-2",
+				"s15-dorian-drone",
+				"s15-mixo-drone"
+			],
+			how: ["Over Dm7 play D Dorian down the strings. Over G7 play G Mixolydian. Over Cmaj7 outline the chord.", "Straight eighths here, no swing, so you can hear the scale notes."],
+			tab: [
+				"8(5:10) 8(5:8) 8(4:12) 8(4:10) 8(4:8) 8(3:10) 8(3:9) 8(3:7)",
+				"8(4:3) 8(5:0) 8(5:1) 8(5:3) 8(5:1) 8(5:0) 8(4:3) 8(4:0)",
+				"8(5:0) 8(4:0) 8(3:0) 8(2:2) 2(1:3)",
+				chord$1("1", CM7)
+			]
+		},
+		{
+			id: "s15-gate-4",
+			name: "Rainy Window: chord melody",
+			req: ["s15-gate-3", "s15-chordmelody"],
+			how: ["The tune and its chords together, as in the chord melody exercise.", "The last bar is a whole Cmaj7 chord. Let it ring until it dies."],
+			tab: [
+				`${chord$1("4", DM7)} 8(5:0) 8(5:1) 4(5:3) 4(5:1)`,
+				`${chord$1("4", [
+					"1:2",
+					"2:0",
+					"3:0",
+					"5:1"
+				])} 8(5:3) 8(5:1) 4(5:0) 4(4:0)`,
+				`${chord$1("2", CM7)} 4(5:1) 4(5:0)`,
+				chord$1("1", CM7)
+			]
+		}
+	]),
+	...tabPart({
+		id: "s15-modal",
+		name: "Two Modes, Two Vamps",
+		fret: 15,
+		collection: COL$1,
+		start: 56,
+		target: 92,
+		req: ["s15-gate"],
+		amp: CW,
+		why: "Two short vamps, a repeating pattern of chords, with a melody that fits each mode: D Dorian over Dm7 and G7, then G Mixolydian over G, F and C. Feel how the same notes change when the home note moves.",
+		how: [
+			"Play it from the first bar to the last without stopping, with the click.",
+			"On the second vamp, notice how the F chord is the flat seventh: a sound that belongs to Mixolydian.",
+			"Log it clean only when the chords and the melody both sounded steady."
+		]
+	}, [
+		{
+			id: "s15-modal-1",
+			name: "Two Modes: the Dorian vamp",
+			req: ["s15-dorian-drone", "s15-iivi-chords"],
+			how: ["Dm7 and G7 take turns: the first beat is a strum, then a little arpeggio.", "This vamp is \"i to IV\" in D Dorian. The G chord is the bright one."],
+			tab: [
+				`${chord$1("4", DM7)} r4 8(3:2) 8(4:1) 8(5:1) 8(4:1)`,
+				`${chord$1("4", G7)} r4 8(3:0) 8(4:0) 8(5:1) 8(4:0)`,
+				`${chord$1("4", DM7)} r4 8(3:2) 8(4:1) 8(5:1) 8(4:1)`,
+				`${chord$1("4", G7)} r4 8(3:0) 8(4:0) 8(5:1) 8(4:0)`
+			]
+		},
+		{
+			id: "s15-modal-2",
+			name: "Two Modes: the Dorian melody",
+			how: ["Now the melody on top: a high note with the bass, then a short run.", "The B in bar one is the Dorian note. Bar three leans on it again before coming down."],
+			tab: [
+				`${chord$1("4", ["2:0", "4:10"])} 8(4:12) 8(5:8) 4(5:10) 4(5:8)`,
+				`${chord$1("4", ["0:3", "5:8"])} 8(5:7) 8(5:5) 4(5:7) 4(5:5)`,
+				`${chord$1("4", ["2:0", "5:10"])} 8(5:8) 8(4:12) 4(4:10) 4(4:8)`,
+				`${chord$1("4", ["0:3", "4:8"])} 8(4:10) 8(4:8) 2(3:10)`
+			]
+		},
+		{
+			id: "s15-modal-3",
+			name: "Two Modes: the Mixolydian vamp",
+			req: ["s15-modal-2", "s15-mixo-drone"],
+			how: ["G, F, C, G. Power-chord shapes with a melody over each.", "F is the chord built on the flat seventh of G. Hear how it pulls toward home when G returns."],
+			tab: [
+				`${chord$1("4", [
+					"0:3",
+					"1:5",
+					"2:5"
+				])} 8(3:0) 8(3:2) 4(4:0) 4(4:1)`,
+				`${chord$1("4", [
+					"0:1",
+					"1:3",
+					"2:3"
+				])} 8(4:1) 8(3:2) 4(3:0) 4(3:2)`,
+				`${chord$1("4", [
+					"1:3",
+					"2:5",
+					"3:5"
+				])} 8(4:3) 8(4:1) 4(3:2) 4(3:0)`,
+				`${chord$1("4", [
+					"0:3",
+					"1:5",
+					"2:5"
+				])} 4(3:0) 2(5:3)`
+			]
+		}
+	])
+];
+const COLLECTIONS_15 = [{
+	key: COL$1,
+	title: "Modes and jazz basics",
+	by: "Woodshed course (original pieces)",
+	stage: 15,
+	tag: "E standard, clean",
+	note: "Dorian and Mixolydian over drones and vamps, seventh-chord arpeggios, swing and a ii-V-I in C. Play it on the neck pickup with Hall reverb."
+}];
+//#endregion
+//#region src/woodshed-core/stages/stage16.ts
+const COL = "s16-expression";
+const LEAD = amp("o2", 6, 5, 1);
+const LEAD_DLY = amp("o2", 6, 5, 1, "Delay: Analogue");
+const RHYTHM = amp("sc", 5, 5, 1);
+const CLEAN = amp("cb", 3, 6, 2, "Reverb: Spring");
+/** tapped triplets on one string: tap the high fret, pull off to the middle one, pull off to the low one, repeat */
+const tap3 = (s, hi, mid, lo, n = 4) => rep$1(`8t(${s}:${hi}h) 8t(${s}:${mid}h) 8t(${s}:${lo}h)`, n);
+/** the same notes in sixteenths: tap, pull, pull, hammer back to the middle note */
+const tap4 = (s, hi, mid, lo) => rep$1(`16(${s}:${hi}h) 16(${s}:${mid}h) 16(${s}:${lo}h) 16(${s}:${mid}h)`, 4);
+/** a three-string sweep written as sixteenths: down across a, b, c, then back to b */
+const sweep = (a, b, c) => rep$1(`16(${a}) 16(${b}) 16(${c}) 16(${b})`, 4);
+const E5 = [
+	"0:0",
+	"1:2",
+	"2:2"
+];
+const G5 = [
+	"0:3",
+	"1:5",
+	"2:5"
+];
+const A5 = [
+	"0:5",
+	"1:7",
+	"2:7"
+];
+const B5 = [
+	"0:7",
+	"1:9",
+	"2:9"
+];
+const AM_CHORD = [
+	"1:0",
+	"2:2",
+	"3:2",
+	"4:1",
+	"5:0"
+];
+const ITEMS_16 = [
+	drill({
+		id: "s16-tap-basic",
+		name: "Two-hand tapping: tap, pull, pull",
+		lane: "voice",
+		fret: 16,
+		mins: 5,
+		start: 50,
+		target: 90,
+		why: "In tapping a finger of the picking hand hammers a note onto the string, so both hands play notes and a whole arpeggio rolls out of one gesture. It is the most showy move in this stage.",
+		how: [
+			"There is no mark for tapping in this tab, so each tapped note is written as a hammer-on (h). Tap with the tip of your index or middle finger, straight down, right behind the 12th fret wire.",
+			"Pull the tapping finger off sideways, as if plucking, so the next note sounds. Your fretting hand holds the notes on frets 8 and 5.",
+			"Bar one is Am on the high E string, bar two is Em on the B string. Bars three and four play the same notes in sixteenths. Mute the other strings with the fretting hand."
+		],
+		tab: [
+			tap3(5, 12, 8, 5),
+			tap3(4, 12, 8, 5),
+			tap4(5, 12, 8, 5),
+			tap4(4, 12, 8, 5)
+		],
+		collection: COL,
+		amp: LEAD
+	}),
+	drill({
+		id: "s16-tap-changes",
+		name: "Tapping through Am, Dm and Em",
+		lane: "voice",
+		fret: 16,
+		req: ["s16-tap-basic"],
+		mins: 5,
+		start: 50,
+		target: 90,
+		why: "Tapping a single chord is a trick. Moving it through chords turns it into music. The fretting hand now has to shift position while the tapping hand keeps going.",
+		how: [
+			"The tapped notes are written as hammer-ons, as in the last drill. Each bar is a three-note arpeggio: the tapped note, then two pull-offs.",
+			"Dm uses a high tap on fret 13 of the high E string. Em moves to the B string. Slide the fretting hand between bars, not during them.",
+			"The last bar ends on a held A, tied across the beat. Let it ring out."
+		],
+		tab: [
+			tap3(5, 12, 8, 5),
+			tap3(5, 13, 10, 5),
+			tap3(4, 12, 8, 5),
+			`${rep$1("8t(5:12h) 8t(5:8h) 8t(5:5h)", 2)} 8t(5:12h) 8t(5:8h) 8t(5:5) 4(5:5~)`
+		],
+		collection: COL,
+		amp: LEAD
+	}),
+	drill({
+		id: "s16-sweep3",
+		name: "Three-string sweeps",
+		lane: "pick",
+		fret: 16,
+		mins: 5,
+		start: 50,
+		target: 90,
+		why: "A sweep drags the pick across several strings in one stroke while the fretting finger rolls from note to note. Three strings is the place to start: it is fast but easy to control.",
+		how: [
+			"Each beat is four sixteenths: sweep down across three strings in one smooth stroke, then pick the middle string back up. Think of it as a slow strum.",
+			"The fretting finger plays one string at a time: it lifts as the pick moves on, so only one note sounds at once. A dead pause between notes is the sign you are too slow.",
+			"The four bars are Am, Am at fret 5, Dm and Em. Start at the slowest tempo and speed up only when every note is distinct."
+		],
+		tab: [
+			sweep("3:2", "4:1", "5:0"),
+			sweep("3:5", "4:5", "5:5"),
+			sweep("3:7", "4:6", "5:5"),
+			sweep("3:9", "4:8", "5:7")
+		],
+		collection: COL,
+		amp: LEAD
+	}),
+	drill({
+		id: "s16-hybrid",
+		name: "Hybrid picking: pick plus fingers",
+		lane: "pick",
+		fret: 16,
+		mins: 5,
+		start: 50,
+		target: 100,
+		why: "Hybrid picking holds the pick and also plucks with the free fingers. The pick plays a low note and the fingers play the high ones, so skipping strings becomes easy.",
+		how: [
+			"Hold the pick as normal. Pick the open A string with the pick and pluck the high notes with your middle finger (m) or ring finger (a), keeping the pick steady.",
+			"Where two notes are written together on the B and high E strings, pluck both at once with m and a.",
+			"Bar four ends on a held Am chord. Strum it gently from low to high with the pick and let it ring."
+		],
+		tab: [
+			"8(1:0) 8(4:1) 8(1:0) 8(5:0) 8(1:0) 8(4:1) 8(1:0) 8(5:0)",
+			"8(1:0) 8(4:1 5:0) 8(1:0) 8(4:1 5:0) 8(1:0) 8(4:3 5:1) 8(1:0) 8(4:3 5:1)",
+			"8(1:0) 8(5:5) 8(1:0) 8(5:7) 8(1:0) 8(5:8) 8(1:0) 8(5:7)",
+			`8(1:0) 8(5:5) 8(1:0) 8(5:7) ${chord$1("2", AM_CHORD)}`
+		],
+		collection: COL,
+		amp: CLEAN
+	}),
+	drill({
+		id: "s16-five-four",
+		name: "5/4 groove: three plus two",
+		lane: "time",
+		fret: 16,
+		mins: 5,
+		start: 60,
+		target: 120,
+		time: "5/4",
+		why: "Five beats to a bar is easiest to feel as three and two. It is the heartbeat of many famous odd-time tunes and a good first step out of four.",
+		how: [
+			"Count 1 2 3 4 5 and feel it as 3 plus 2: the accent falls on 1 and again on 4. Tap your foot on every count.",
+			"Bar one is the groove: the open E for three counts, then G for two. Mute the quiet notes with the palm. Bar two plays the same groove in eighths.",
+			"Bar three uses power chords: three counts of E5, two of G5. Bar four ends on A.",
+			"The click is a quarter note, so it falls on each of the five counts. The bar is five clicks long."
+		],
+		tab: [
+			"4(0:0) 4(0:0pm) 4(0:0pm) 4(0:3) 4(0:3pm)",
+			"8(0:0) 8(0:0pm) 8(0:0pm) 8(0:0pm) 8(0:0pm) 8(0:0pm) 8(0:3) 8(0:3pm) 8(0:3pm) 8(0:3pm)",
+			`${chord$1("2.", E5)} ${chord$1("2", G5)}`,
+			"4(0:0pm) 4(0:0pm) 4(0:0pm) 8(0:3) 8(0:3) 4(0:5)"
+		],
+		collection: COL,
+		amp: RHYTHM
+	}),
+	drill({
+		id: "s16-seven-eight",
+		name: "7/8: two, two, three",
+		lane: "time",
+		fret: 16,
+		req: ["s16-five-four"],
+		mins: 5,
+		start: 60,
+		target: 110,
+		time: "7/8",
+		why: "Seven eighth notes to a bar feels like a limp that keeps its balance. Count it as 2 plus 2 plus 3 and it settles into a groove.",
+		how: [
+			"Count the eighths out loud: 1 2, 1 2, 1 2 3. Stress each group start. Bars one and two use 2+2+3, and bar three uses 3+2+2.",
+			"The click is a quarter note, so bar one starts on a click and bar two starts between clicks. That is normal: count the eighths and let the click guide you only loosely.",
+			"Bar four plays the groove as power chords and ends on a dotted quarter, three eighths long."
+		],
+		tab: [
+			"8(0:0) 8(0:0pm) 8(0:3) 8(0:3pm) 8(0:5) 8(0:5pm) 8(0:5pm)",
+			`${chord$1("8", E5)} 8(0:0pm) ${chord$1("8", G5)} 8(0:3pm) ${chord$1("8", A5)} 8(0:5pm) 8(0:5pm)`,
+			"8(0:0) 8(0:0pm) 8(0:0pm) 8(0:3) 8(0:3pm) 8(0:5) 8(0:5pm)",
+			`${chord$1("4", E5)} ${chord$1("4", G5)} ${chord$1("4.", E5)}`
+		],
+		collection: COL,
+		amp: RHYTHM
+	}),
+	drill({
+		id: "s16-transcribe",
+		name: "Work it out by ear: a short riff",
+		lane: "fret",
+		fret: 16,
+		mins: 6,
+		start: 60,
+		target: 100,
+		why: "Working out a riff by ear is the skill that lets you learn anything you hear. Start with a short one on one string, and use the tab only to check your answer.",
+		how: [
+			"Try without the tab first. Press play, loop one bar, and hum the notes. The whole riff is on the low E string.",
+			"Find each note by trying frets from 0 to 7 until the pitch matches. Write down the frets you find, then check them against the tab.",
+			"Bar two begins like bar one. Spot the repeat before you work it out, and you only have to find the ending."
+		],
+		tab: ["8(0:0) 8(0:0) 8(0:3) r8 8(0:5) 8(0:3) 8(0:0) r8", "8(0:0) 8(0:0) 8(0:3) r8 8(0:5) 8(0:7) 4(0:5)"],
+		collection: COL,
+		amp: amp("sc", 4, 5, 1)
+	}),
+	...tabPart({
+		id: "s16-gate",
+		name: "Aurora: a showpiece",
+		fret: 16,
+		collection: COL,
+		start: 50,
+		target: 90,
+		req: ["s16-tap-basic", "s16-tap-changes"],
+		amp: LEAD_DLY,
+		why: "A showpiece in A minor that uses tapping, a sweep and hybrid picking, with a tapped finish. It is short and shows off everything this stage taught. It also prepares you for the final boss.",
+		how: [
+			"Play it from the first bar to the last without stopping, with the click.",
+			"Tapped notes are written as hammer-ons. Each section uses a different technique, so take a breath at each change.",
+			"Log it clean only when every phrase sounded as good as the drill it came from."
+		]
+	}, [
+		{
+			id: "s16-gate-1",
+			name: "Aurora: the tapped opening",
+			how: ["Tapped arpeggios through Am and Dm, then Em and Am in sixteenths.", "Each tapped note is written as a hammer-on. Mute the strings you are not tapping."],
+			tab: [
+				tap3(5, 12, 8, 5),
+				tap3(5, 13, 10, 5),
+				tap4(4, 12, 8, 5),
+				tap4(5, 12, 8, 5)
+			]
+		},
+		{
+			id: "s16-gate-2",
+			name: "Aurora: the sweeps",
+			req: ["s16-gate-1", "s16-sweep3"],
+			how: ["Four sweep bars: Am at fret 5, Dm, Em and open Am.", "Think of each beat as one stroke down and one back up on the middle string."],
+			tab: [
+				sweep("3:5", "4:5", "5:5"),
+				sweep("3:7", "4:6", "5:5"),
+				sweep("3:9", "4:8", "5:7"),
+				sweep("3:2", "4:1", "5:0")
+			]
+		},
+		{
+			id: "s16-gate-3",
+			name: "Aurora: the hybrid groove",
+			req: ["s16-gate-2", "s16-hybrid"],
+			amp: CLEAN,
+			how: ["Change to a clean sound for this phrase. The pick plays the A string and the fingers play the high notes.", "The last bar ends on a held Am chord."],
+			tab: [
+				"8(1:0) 8(4:1) 8(1:0) 8(5:0) 8(1:0) 8(4:1) 8(1:0) 8(5:0)",
+				"8(1:0) 8(4:1 5:0) 8(1:0) 8(4:1 5:0) 8(1:0) 8(4:3 5:1) 8(1:0) 8(4:3 5:1)",
+				"8(1:0) 8(5:5) 8(1:0) 8(5:7) 8(1:0) 8(5:8) 8(1:0) 8(5:7)",
+				`8(1:0) 8(5:5) 8(1:0) 8(5:7) ${chord$1("2", AM_CHORD)}`
+			]
+		},
+		{
+			id: "s16-gate-4",
+			name: "Aurora: the finale",
+			req: ["s16-gate-3"],
+			how: ["An open Am sweep, then tapped Dm and Em, and a final Am chord left ringing.", "Back on the lead sound. Hold the last chord until it dies."],
+			tab: [
+				sweep("3:2", "4:1", "5:0"),
+				tap3(5, 13, 10, 5),
+				tap3(4, 12, 8, 5),
+				chord$1("1", AM_CHORD)
+			]
+		}
+	]),
+	...tabPart({
+		id: "s16-lanterns",
+		name: "Five Lanterns: a 5/4 piece",
+		fret: 16,
+		collection: COL,
+		time: "5/4",
+		start: 60,
+		target: 120,
+		req: ["s16-five-four"],
+		amp: RHYTHM,
+		why: "A short piece in five beats to the bar: a power-chord groove, a lead line over it, and a quiet bass ending. Play it after you can count the 3 plus 2 without thinking.",
+		how: [
+			"Play it from the first bar to the last without stopping, with the click.",
+			"Count 1 2 3 4 5 and keep the 3 plus 2 accent all the way through.",
+			"Log it clean only when you never lost the count, even in the quiet bars."
+		]
+	}, [
+		{
+			id: "s16-lanterns-1",
+			name: "Five Lanterns: the groove",
+			how: ["Power chords on 1 and 3, quiet muted pairs between, and a different chord on beat five each time.", "Beat five goes to G5, A5, G5 and then B5, which pulls toward Em."],
+			tab: [
+				`${chord$1("4", E5)} 8(0:0pm) 8(0:0pm) ${chord$1("4", E5)} 8(0:0pm) 8(0:0pm) ${chord$1("4", G5)}`,
+				`${chord$1("4", E5)} 8(0:0pm) 8(0:0pm) ${chord$1("4", E5)} 8(0:0pm) 8(0:0pm) ${chord$1("4", A5)}`,
+				`${chord$1("4", E5)} 8(0:0pm) 8(0:0pm) ${chord$1("4", E5)} 8(0:0pm) 8(0:0pm) ${chord$1("4", G5)}`,
+				`${chord$1("4", E5)} 8(0:0pm) 8(0:0pm) ${chord$1("4", E5)} 8(0:0pm) 8(0:0pm) ${chord$1("4", B5)}`
+			]
+		},
+		{
+			id: "s16-lanterns-2",
+			name: "Five Lanterns: the melody",
+			how: ["A lead line in E minor pentatonic: E G A B D E. Play it clean and singing on the high strings.", "The last bar is a held E5 for four counts, then a rest."],
+			tab: [
+				"4(5:0) 8(5:3) 8(5:5) 4(5:7) 4(5:5) 4(5:3)",
+				"4(5:7) 8(5:10) 8(5:7) 4(5:5) 4(5:3) 4(5:0)",
+				"8(4:3) 8(4:5) 8(5:0) 8(5:3) 4(5:5) 4(5:3) 4(5:0)",
+				`${chord$1("1", E5)} r4`
+			]
+		},
+		{
+			id: "s16-lanterns-3",
+			name: "Five Lanterns: bass and ending",
+			how: ["A low-string walk in quarters, then eighths, then the power chords climbing and falling.", "End on one E5 held for the whole bar, then a last low E."],
+			tab: [
+				"4(0:0) 4(0:3) 4(0:5) 4(0:3) 4(0:0)",
+				"8(0:0) 8(0:0) 8(0:3) 8(0:3) 8(0:5) 8(0:5) 8(0:3) 8(0:3) 8(0:0) 8(0:0)",
+				`${chord$1("4", E5)} ${chord$1("4", G5)} ${chord$1("4", A5)} ${chord$1("4", G5)} ${chord$1("4", E5)}`,
+				`${chord$1("1", E5)} 4(0:0)`
+			]
+		}
+	])
+];
+const COLLECTIONS_16 = [{
+	key: COL,
+	title: "Advanced expression",
+	by: "Woodshed course (original pieces)",
+	stage: 16,
+	tag: "E standard, OD 2",
+	note: "Tapping, sweeps and hybrid picking in a showpiece, then a piece in 5/4. Tapped notes are written as hammer-ons: there is no tapping mark in this notation."
+}];
+//#endregion
+//#region src/woodshed-core/stages/index.ts
+const STAGE_ITEMS = [
+	...SONGBOOK_ITEMS,
+	...ITEMS_01,
+	...ITEMS_02,
+	...ITEMS_03,
+	...ITEMS_04,
+	...ITEMS_05,
+	...ITEMS_06,
+	...ITEMS_07,
+	...ITEMS_08,
+	...ITEMS_09,
+	...ITEMS_10,
+	...ITEMS_11,
+	...ITEMS_12,
+	...ITEMS_13,
+	...ITEMS_14,
+	...ITEMS_15,
+	...ITEMS_16
+];
+const STAGE_COLLECTIONS = [
+	...SONGBOOK_COLLECTIONS,
+	...COLLECTIONS_01,
+	...COLLECTIONS_02,
+	...COLLECTIONS_03,
+	...COLLECTIONS_04,
+	...COLLECTIONS_05,
+	...COLLECTIONS_06,
+	...COLLECTIONS_07,
+	...COLLECTIONS_08,
+	...COLLECTIONS_09,
+	...COLLECTIONS_10,
+	...COLLECTIONS_11,
+	...COLLECTIONS_12,
+	...COLLECTIONS_13,
+	...COLLECTIONS_14,
+	...COLLECTIONS_15,
+	...COLLECTIONS_16
+];
 //#endregion
 //#region src/woodshed-core/course.ts
 const rep = (tok, n) => Array(n).fill(tok).join(" ");
@@ -25441,9 +33494,111 @@ const BB = "bone-bottom";
 const BW = "bilewater";
 const LV = "theme-of-laura-v2";
 const MK = "mantis-lords";
-const LOW_GEAR = "Written for a guitar tuned far below a normal six-string. In D standard, drop your low string one more step to C and play the same frets: the shapes and the picking are identical, it just sounds higher than the record.";
+const LOW_GEAR = "The recording uses a much lower tuning than your stock .009-.042 strings are suited to. Practise the same frets in Drop D. Choose recording pitch to hear the original register; matching it on a real guitar requires suitable strings and a setup.";
+const DROP_D = [
+	38,
+	45,
+	50,
+	55,
+	59,
+	64
+];
+const RYS_AMPS = {
+	[BB]: [
+		{
+			voice: "o2",
+			gain: 5,
+			isf: 3,
+			pickup: 1,
+			note: "Tight, dry distortion for power chords. Keep the gain moderate so the individual notes stay clear."
+		},
+		{
+			voice: "o1",
+			gain: 5,
+			isf: 5,
+			pickup: 1,
+			fx: "Reverb: Plate",
+			fxLevel: 2,
+			note: "A singing lead with room for sustained notes and bends."
+		},
+		{
+			voice: "o1",
+			gain: 5,
+			isf: 6,
+			pickup: 1,
+			fx: "Reverb: Plate",
+			fxLevel: 2,
+			note: "A slightly warmer second lead; keep it clear enough to hear the harmony."
+		},
+		{
+			voice: "cw",
+			gain: 2,
+			isf: 6,
+			pickup: 5,
+			fx: "Reverb: Hall",
+			fxLevel: 3,
+			note: "A round, spacious clean for the ringing arpeggios; no distortion."
+		},
+		{
+			voice: "cb",
+			gain: 3,
+			isf: 5,
+			pickup: 4,
+			fx: "Reverb: Plate",
+			fxLevel: 2,
+			note: "A glassier clean to distinguish the second layer of guitar."
+		}
+	],
+	[BW]: [
+		{
+			voice: "o2",
+			gain: 6,
+			isf: 3,
+			pickup: 1,
+			note: "Dry, tight distortion for octave riffs and palm-muted chugs. Let the muting hand create the gaps."
+		},
+		{
+			voice: "o1",
+			gain: 6,
+			isf: 4,
+			pickup: 1,
+			fx: "Reverb: Plate",
+			fxLevel: 2,
+			note: "Sustain for the long bends and enough attack for the fast solo runs."
+		},
+		{
+			voice: "o1",
+			gain: 5,
+			isf: 5,
+			pickup: 1,
+			fx: "Reverb: Plate",
+			fxLevel: 2,
+			note: "A slightly softer lead sound for the counter-melody and harmony."
+		},
+		{
+			voice: "cw",
+			gain: 2,
+			isf: 6,
+			pickup: 5,
+			fx: "Reverb: Hall",
+			fxLevel: 3,
+			note: "A spacious clean so the rolling intro and verse arpeggios ring into each other."
+		},
+		{
+			voice: "cb",
+			gain: 3,
+			isf: 5,
+			pickup: 4,
+			fx: "Reverb: Plate",
+			fxLevel: 2,
+			note: "A brighter clean melody to sit over the warm first guitar."
+		}
+	]
+};
 /** A guitar part = its phrases in order, then the part played whole. */
 function part(p, phrases) {
+	const amp = RYS_AMPS[p.song ?? ""]?.[p.track ?? -1];
+	const practiceTuning = amp && p.track === 0 ? DROP_D : void 0;
 	const out = phrases.map(([id, name, from, to, req, how, extra]) => ({
 		id,
 		name,
@@ -25464,6 +33619,8 @@ function part(p, phrases) {
 		},
 		part: p.id,
 		gear: p.gear,
+		amp,
+		practiceTuning,
 		...extra
 	}));
 	out.push({
@@ -25478,6 +33635,8 @@ function part(p, phrases) {
 		target: p.target,
 		why: p.why,
 		gear: p.gear,
+		amp,
+		practiceTuning,
 		how: p.how ?? [
 			"Play the part from its first bar to its last without stopping, with the recording or the metronome.",
 			"A mistake is not a reason to stop: keep your place and come back in. That is the skill being trained here.",
@@ -26496,8 +34655,88 @@ const SONGS = [
 		]
 	])
 ];
-/** Course order: technique by fret, then the songs in the order they open up. */
-const ITEMS = [...DRILLS].sort((a, b) => a.fret - b.fret).concat(SONGS);
+const DRILL_STAGE = {
+	"t-click": 2,
+	"f-1234": 2,
+	"p-alt": 3,
+	"r-strum": 5,
+	"p-palm": 5,
+	"r-power": 5,
+	"p-cross": 6,
+	"t-dotted": 6,
+	"v-slide": 7,
+	"v-hammer": 7,
+	"v-bend-half": 8,
+	"v-vibrato": 8,
+	"p-ring": 8,
+	"t-sixteenth": 8,
+	"f-stretch": 9,
+	"v-grace": 9,
+	"v-bend-full": 9,
+	"r-chug": 9,
+	"f-high": 10,
+	"f-shift": 10,
+	"r-gallop": 10,
+	"t-triplet": 10,
+	"f-box": 11,
+	"v-bend-vib": 11,
+	"p-sext": 14,
+	"v-pinch": 14
+};
+const PART_STAGE = {
+	"bb-c2": 6,
+	"bb-c1": 10,
+	"lv-acoustic": 9,
+	"la": 10,
+	"bw-c1": 11,
+	"bw-c2": 11,
+	"lv-effects": 11,
+	"bb-l1": 12,
+	"lv-lead": 12,
+	"lv-rhythm": 12,
+	"bb-r": 12,
+	"bw-r": 12,
+	"bb-l2": 13,
+	"bw-l2": 14,
+	"bw-l1": 15,
+	"mk-l": 16,
+	"mk-r": 16
+};
+const OLD_COLLECTION = {
+	bb: "bone-bottom",
+	bw: "bilewater",
+	la: "laura-solo",
+	lv: "laura-band",
+	mk: "mantis-lords"
+};
+const restaged = (it) => {
+	const stage = it.kind === "phrase" ? PART_STAGE[it.part] : DRILL_STAGE[it.id] ?? PART_STAGE[it.id];
+	const collection = it.lane === "songs" ? OLD_COLLECTION[it.id.split("-")[0]] : void 0;
+	return {
+		...it,
+		fret: stage ?? it.fret,
+		...collection ? { collection } : {}
+	};
+};
+[...STAGE_COLLECTIONS];
+const assembled = [
+	...STAGE_ITEMS,
+	...DRILLS.map(restaged),
+	...SONGS.map(restaged)
+].sort((a, b) => a.fret - b.fret);
+const known = new Set(assembled.map((it) => it.id));
+/**
+* Course order: by stage, new items before the old ones of the same stage. Anything with no prerequisite waits for the
+* previous stage's gate piece to be Solid, so the road opens one stage at a time.
+*/
+const stageOfId = new Map(assembled.map((it) => [it.id, it.fret]));
+const ITEMS = assembled.map((it) => {
+	const gate = STAGES[it.fret - 2]?.gate;
+	return !it.req.some((r) => stageOfId.get(r) === it.fret) && gate && it.id !== gate && known.has(gate) && !it.req.includes(gate) ? {
+		...it,
+		req: [...it.req, gate]
+	} : it;
+});
 const ITEM_BY_ID = new Map(ITEMS.map((it) => [it.id, it]));
 ITEMS.filter((it) => it.kind === "song");
 //#endregion

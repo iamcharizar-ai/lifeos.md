@@ -9,6 +9,8 @@
 //   how MANY habits you ticked → the wild Pokemon's HP (catching), and the ball it is thrown with
 //   what KIND of work     → the gym leader's HP (the league)
 // and a day with nothing ticked at all costs something small (see SLIP).
+import { maxChoices, prizes, summonForm, type MaxChoice } from './special.ts'
+import { chosen, chargeOf, weeklyMoves, MOVES, type Technique } from './techniques.ts'
 import type { DayFacts, HabitFact } from './facts.ts'
 import { STAR_ENDURE_MIN, STAR_FOCUS, STAR_FRIENDS, STAR_MAX, STAR_PICKUP, STAR_SHARE, nextStarAt, starOptions, starsFor, SIG_CAP, SIG_CHARM, SIG_FLOW, SIG_FORAGE, SIG_INSIGHT, SIG_POWER, TRAINER_LEVELS, didWork, dreamHearts, sigStrength, signatureOf, trainerLevel, PERKS_V21, hasPerkV21, type PerkV21 } from './bond.ts'
 import { addDays } from './facts.ts'
@@ -27,7 +29,7 @@ import { LAB_MEGA_X, MOMENTUM_LADDER, STONE_STREAK, hatchFirstOn, lastGiftOn, mo
 import { FREE_PLACE, biomeOfForm, placeOfScene, sceneItem } from './places.ts'
 import { fillOwed as fillOwedStones, forgeRecipe, goodRun, nextStone, recipeOf, type RowStone } from './v23.ts'
 export type { RowStone } from './v23.ts'
-import { featLive, featReward, championKey, BERRY_OF, trackPrize, milestoneOptionsV22, labReward, labCost, trainerOptions, convertV22, keptV22, pickupFindV22, PICKUP_COINS, FORGE_COINS, NURSERY_PLACE, NURSERY_IDS, inNursery, HELD_V22, MART_V22, GEAR_FOR, COUNTER_V21, EGG_WAIT_MAX, researchRewardV21, ribbonOptions, workEgg, BOOST, COMET_SHARD, DIRE_HIT, EVO_ITEMS, FOSSILS, LEGEND_KEYS, PICKUP_TIERS, PLATES, PLATE_BONUS, REMATCH_KEYS, plateFor, REVIVE_COST, TREASURE, VITAMINS, VITAMIN_MAX, VITAMIN_STEP, forgeFair, legendFor, milestoneOptions, pickupFind, researchReward, type Option } from './economy.ts'
+import { featLive, featReward, championKey, BERRY_OF, trackPrize, milestoneOptionsV22, labReward, labCost, trainerOptions, convertV22, keptV22, pickupFindV22, PICKUP_COINS, FORGE_COINS, NURSERY_PLACE, NURSERY_IDS, inNursery, HELD_V22, MART_V22, GEAR_FOR, COUNTER_V21, EGG_WAIT_MAX, researchRewardV21, ribbonOptions, workEgg, BOOST, COMET_SHARD, DIRE_HIT, EVO_ITEMS, FOSSILS, LEGEND_KEYS, PICKUP_TIERS, PLATES, PLATE_BONUS, REMATCH_KEYS, plateFor, REVIVE_COST, TREASURE, VITAMINS, VITAMIN_MAX, VITAMIN_STEP, forgeFair, milestoneOptions, pickupFind, researchReward, type Option } from './economy.ts'
 import { FACILITIES, GOLD_BP, GOLD_GEMS, REMATCH_BP, SILVER_BP, SILVER_GEMS, bpFor } from './frontier.ts'
 import {
   BOSS_EDGE_V21, EFFORT_TASKS, MAX_DAY_BOSS, BOSS_MILESTONES_V21, BOSS_WIN_GEMS_V21, BOSS_CATCH_GEMS, BOSS_HEAL, BOSS_HP_PER_LEVEL, BOSS_KILL_GEMS, BOSS_MILESTONES, BOSS_SHINY, BOSS_TAG, BOSS_TASK_COINS, BOSS_TASK_MARKS, KILL_CAP, THROWS, THROW_AT, TYPE_EDGE,
@@ -74,6 +76,8 @@ export interface Mon {
   pick?: string
   /** Mega forms it has registered for good (forged) */
   megas?: string[]
+  /** Form to use when this Pokémon next earns a slot. Active days stay fixed. */
+  preferredMega?: string
   /** which form to draw once it has one registered: 'base', or one of `megas`. Absent = the first Mega */
   show?: string
   /** the ball it was caught in: the chores of that day */
@@ -151,6 +155,9 @@ export type Moment =
   | { kind: 'track'; day: string; tag: MarkTag; n: number }
 
 export interface DayResult {
+  technique?: Technique
+  maxPrize?: MaxChoice
+  frontierKey?: string
   day: string
   /** XP before the multiplier */
   base: number
@@ -356,6 +363,7 @@ export interface Game {
   dex: Record<string, DexEntry>
   days: DayResult[]
   today: DayResult
+  moveCharge?: number
   /** the multiplier in force today, and how many of the last seven days counted */
   momentum: { days: number; mult: number; /** the seven-day rule's steps in force ([days, multiplier], lowest first), for the screens to draw; null while version 21's ladder was the rule (5 to 9 Nov 2026) */ steps: [number, number][] | null; /** version 23: the multiplier for 0 to 7 good days, one step for each */ ladder?: readonly number[] }
   perfectDays: number
@@ -756,8 +764,11 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
   /** the stones you own: one for each Mega a Pokemon has registered, in a fixed order */
   const stonesOwned = (): RowStone[] => [partner, ...queue, ...graduates]
     .filter((m, k, all) => all.findIndex((x) => x.uid === m.uid) === k)
-    .flatMap((m) => (m.megas ?? []).map((form) => ({ uid: m.uid, form })))
+    .flatMap((m) => (m.megas ?? []).map((form) => ({ uid: m.uid, form, preference:m.preferredMega })))
     .sort((a, b) => (a.uid + a.form < b.uid + b.form ? -1 : 1))
+    // Resolve after sorting so the same Pokémon wins the weekly shuffle.
+    // nextStone always excludes every other stone of an already active holder.
+    .map(({uid,form,preference})=>({uid,form:preference??form}))
   const goodAt = (k: number): boolean => Boolean(days[k]?.counts)
   /** the good days among the seven that end with day index `i` */
   const runAt = (i: number): number => goodRun(goodAt, i)
@@ -1157,6 +1168,14 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
         else delete partner.moves
         return
       }
+      case 'attune': {
+        if (!v23On(day)) return
+        const m=[partner,...queue,...graduates].find(x=>x.uid===u.uid)
+        if (!m?.megas || m.megas.length<2) return
+        if (u.to==='auto') delete m.preferredMega
+        else if (u.to && m.megas.includes(u.to)) m.preferredMega=u.to
+        return
+      }
       case 'forge': {
         const m = [partner, ...queue, ...graduates].find((x) => x.uid === u.uid)
         if (!keyStone || !m || !u.to) return
@@ -1279,7 +1298,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
       }
       case 'summon': {
         if (!v13On(day) || !LEGEND_KEYS[item] || !inv[item] || wishFor) return
-        const form = legendFor(item, cn.summons ?? 0)
+        const form = summonForm(item, cn.summons ?? 0, v23On(day) ? u.to : undefined)
         if (!form || !SPECIES[form]) return
         inv[item]--
         bump('summons')
@@ -1585,7 +1604,14 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     const full = f.habits.reduce((s, h) => s + h.worth, 0)
     // version 13: best friends (bond level 4) earn a tenth more. From version 16 the five perks are the trainer's
     const bondNow = perkLevel(f.day)
-    const xp = Math.round(base * mult * (v21 && !v22 ? DAY_XP_MULT[tier] : 1) * (v13 && perkOn(f.day, 'friends') ? FRIENDS_XP + STAR_FRIENDS * perkRank.friends : 1))
+    const technique = chosen(f,days.at(-1))
+    if (technique?.charge) {
+      const {monday,shard,moves} = weeklyMoves(days,f.day)
+      if (!moves.has(technique.move) && moves.size===MOVES.length-1) {
+        hold('moves:'+monday, f.day, 'All three moves', 0, 0, [[shard,1]])
+      }
+    }
+    const xp = (technique?.move === 'focus' ? technique.amount : 0) + Math.round(base * mult * (v21 && !v22 ? DAY_XP_MULT[tier] : 1) * (v13 && perkOn(f.day, 'friends') ? FRIENDS_XP + STAR_FRIENDS * perkRank.friends : 1))
     let mine = raised.get(partner.uid)
     if (!mine) raised.set(partner.uid, (mine = emptyShare()))
     for (const h of f.habits) {
@@ -1675,6 +1701,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     hold(`pay:${f.day}`, f.day, streak ? 'Showing up, again' : 'Showing up', Math.round((pay + streak) * amulet), 0)
     if (v21 && !v22 && E > 0) earn(0, DAY_GEMS[tier] + FIRST_PILLAR.gems)
     const result: DayResult = { day: f.day, base: Math.round(base), mult, xp, pillars, pillarTotal, done, total, counts, perfect, share, ticked, ball, hit: 0, strike: 0, pay }
+    if (technique) result.technique = technique
     days.push(result)
     // version 22: every pillar done drops a berry of its own kind (the Pokemon that like it best take it for 5 hearts); chores at three-quarters drop Tamato
     if (v22 && p22) {
@@ -1759,6 +1786,11 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     // version 22: every habit ticked takes one HP off, and a perfect day catches it
     result.hit = v22 ? (perfect ? w.hp : Math.min(w.hp, done)) : perfect ? w.hp : Math.min(w.hp, Math.round(wildHit(ticked, BALL_MULT[ball]) * (v13 && partner.held === 'quick-claw' ? 1.25 : 1)) + charm)
     if (!perfect && charm > 0) sigToday.charm = Math.min(charm, result.hit)
+    if (technique?.move === 'pursuit') {
+      const extra = Math.min(w.hp - result.hit, technique.amount)
+      technique.amount = extra
+      result.hit += extra
+    }
     w.hp -= result.hit
     if (w.hp <= 0) {
       const shiny = perfect ? rng(`shiny:${f.day}`)() < 1 / SHINY_ODDS : rng(`shiny-worn:${f.day}`)() < 1 / ((v22 ? partner.held === 'lucky-egg' : inv['lucky-egg']) ? SHINY_ODDS_WORN / 2 : SHINY_ODDS_WORN)
@@ -1788,6 +1820,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     if (Object.keys(boost).length) result.boost = boost
     const megaDay = !v21 && !partner.megas?.length && mDays >= MOMENTUM_WINDOW && pillarTotal > 0 && pillars === pillarTotal
     const leader = leaderOf(lg.index, lg.slot)
+    if (technique?.move === 'rush' && (!leader || !leagueOpen())) technique.amount = 0
     if (leader && leagueOpen()) {
       const weak = weakDomains(leader.type)
       const edge = beats(typesOf(partner), leader.type)
@@ -1819,6 +1852,10 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
           result.max = g ? 'gigantamax' : 'dynamax'
           bump('dynamax')
         }
+      }
+      if (technique?.move === 'rush') {
+        technique.amount = Math.min(Math.max(0, lg.hp - Math.round(strike)), technique.amount)
+        strike += technique.amount
       }
       result.strike = Math.min(lg.hp, Math.round(strike))
       lg.hp -= result.strike
@@ -2077,6 +2114,24 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     payQuests()
     evalFeats(f.day)
     for (const u of f.uses ?? []) {
+      if (u.what === 'technique') continue
+      if (u.what === 'maxcast') {
+        if (!v23On(f.day) || tier!==4 || result.maxPrize || u.uid!==partner.uid) continue
+        const prize = maxChoices(partner.form).find(p=>p.name===u.to)
+        if (!prize) continue
+        result.maxPrize = prize
+        hold('maxcast:'+f.day, f.day, prize.name, prize.coins, 0, [[prize.item,prize.count]])
+        continue
+      }
+      if (u.what === 'exhibition') {
+        if (!v23On(f.day) || !u.to) continue
+        const {monday,moves} = weeklyMoves(days,f.day)
+        if (moves.size!==MOVES.length || days.slice(-7).some(d=>d.day>=monday && d.frontierKey)) continue
+        if (!FACILITIES.some(fac=>prizes({id:fac.id,...fr[fac.id]}).includes(u.to!))) continue
+        result.frontierKey=u.to
+        hold('exhibition:'+monday, f.day, 'Frontier exhibition', 0, 0, [[u.to,1]])
+        continue
+      }
       spend(u, f.day)
       payQuests()
       evalFeats(f.day)
@@ -2343,6 +2398,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     shelved: lastFacts?.live ? MARK_TAGS.filter((t) => !lastFacts.live!.includes(t)) : [],
     tier: dayTier,
     v22: Boolean(last && v22On(last.day)),
+    ...(last && v22On(last.day) ? {moveCharge:chargeOf(facts[facts.length-1])} : {}),
     v23: Boolean(last && v23On(last.day)),
     scenes: Boolean(last && scenesOn(last.day)),
     row,

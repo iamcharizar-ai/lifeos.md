@@ -472,6 +472,7 @@ body {
 /* lean: sprite on the left, XP bar and the week's pace on the right */
 .dex-card.is-lean { grid-template-columns: auto 1fr; align-items: center; gap: 4px 14px; padding: 10px 16px 10px 10px; }
 .dex-card.is-lean .dex-hero { width: 76px; height: 76px; }
+.dex-move { justify-self: start; font-size: 13px; font-weight: 700; color: inherit; text-underline-offset: 3px; }
 .dex-lean-body { display: grid; gap: 10px; min-width: 0; }
 .dex-lean-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .dex-lean-row .dex-xp { flex: 1; }

@@ -6,7 +6,10 @@
 //
 // Tempos are the metronome click (a quarter note). Tab notation is described
 // in tools/gp2json.py; strings count from 0 = lowest.
-import type { Item } from './model.ts'
+import type { AmpHint, Item } from './model.ts'
+import type { Collection } from './collections.ts'
+import { STAGES } from './stages.ts'
+import { STAGE_ITEMS, STAGE_COLLECTIONS } from './stages/index.ts'
 
 const rep = (tok: string, n: number) => Array(n).fill(tok).join(' ')
 /** one beat: the same duration and mark on several notes at once */
@@ -292,21 +295,43 @@ const BW = 'bilewater'
 const LV = 'theme-of-laura-v2'
 const MK = 'mantis-lords'
 const LOW_GEAR =
-  'Written for a guitar tuned far below a normal six-string. In D standard, drop your low string one more step to C and play the same frets: the shapes and the picking are identical, it just sounds higher than the record.'
+  'The recording uses a much lower tuning than your stock .009-.042 strings are suited to. Practise the same frets in Drop D. Choose recording pitch to hear the original register; matching it on a real guitar requires suitable strings and a setup.'
+const DROP_D = [38, 45, 50, 55, 59, 64]
+
+// Track order in the supplied RYS scores: rhythm, lead 1, lead 2, clean 1, clean 2.
+// Blackstar ID:Core V4 starting points inferred from the arrangement, not the artist's actual presets.
+const RYS_AMPS: Record<string, AmpHint[]> = {
+  [BB]: [
+    { voice: 'o2', gain: 5, isf: 3, pickup: 1, note: 'Tight, dry distortion for power chords. Keep the gain moderate so the individual notes stay clear.' },
+    { voice: 'o1', gain: 5, isf: 5, pickup: 1, fx: 'Reverb: Plate', fxLevel: 2, note: 'A singing lead with room for sustained notes and bends.' },
+    { voice: 'o1', gain: 5, isf: 6, pickup: 1, fx: 'Reverb: Plate', fxLevel: 2, note: 'A slightly warmer second lead; keep it clear enough to hear the harmony.' },
+    { voice: 'cw', gain: 2, isf: 6, pickup: 5, fx: 'Reverb: Hall', fxLevel: 3, note: 'A round, spacious clean for the ringing arpeggios; no distortion.' },
+    { voice: 'cb', gain: 3, isf: 5, pickup: 4, fx: 'Reverb: Plate', fxLevel: 2, note: 'A glassier clean to distinguish the second layer of guitar.' },
+  ],
+  [BW]: [
+    { voice: 'o2', gain: 6, isf: 3, pickup: 1, note: 'Dry, tight distortion for octave riffs and palm-muted chugs. Let the muting hand create the gaps.' },
+    { voice: 'o1', gain: 6, isf: 4, pickup: 1, fx: 'Reverb: Plate', fxLevel: 2, note: 'Sustain for the long bends and enough attack for the fast solo runs.' },
+    { voice: 'o1', gain: 5, isf: 5, pickup: 1, fx: 'Reverb: Plate', fxLevel: 2, note: 'A slightly softer lead sound for the counter-melody and harmony.' },
+    { voice: 'cw', gain: 2, isf: 6, pickup: 5, fx: 'Reverb: Hall', fxLevel: 3, note: 'A spacious clean so the rolling intro and verse arpeggios ring into each other.' },
+    { voice: 'cb', gain: 3, isf: 5, pickup: 4, fx: 'Reverb: Plate', fxLevel: 2, note: 'A brighter clean melody to sit over the warm first guitar.' },
+  ],
+}
 
 interface Part { id: string; name: string; fret: number; song?: string; track?: number; bars?: [number, number]; why: string; gear?: string; start?: number; target?: number; extraReq?: string[]; how?: string[] }
 type Ph = [id: string, name: string, from: number, to: number, req: string[], how: string[], extra?: Partial<Item>]
 
 /** A guitar part = its phrases in order, then the part played whole. */
 function part(p: Part, phrases: Ph[]): Item[] {
+  const amp = RYS_AMPS[p.song ?? '']?.[p.track ?? -1]
+  const practiceTuning = amp && p.track === 0 ? DROP_D : undefined
   const out: Item[] = phrases.map(([id, name, from, to, req, how, extra]) => ({
     id, name, lane: 'songs', fret: p.fret, kind: 'phrase', req, mins: 5, start: p.start, target: p.target,
     why: `${p.name}, ${from === to ? `bar ${from}` : `bars ${from}-${to}`}.`,
-    how, src: { song: p.song as string, track: p.track as number, from, to }, part: p.id, gear: p.gear, ...extra,
+    how, src: { song: p.song as string, track: p.track as number, from, to }, part: p.id, gear: p.gear, amp, practiceTuning, ...extra,
   }))
   out.push({
     id: p.id, name: p.name, lane: 'songs', fret: p.fret, kind: 'song', req: [...phrases.map((x) => x[0]), ...(p.extraReq ?? [])], mins: 8,
-    start: p.start, target: p.target, why: p.why, gear: p.gear,
+    start: p.start, target: p.target, why: p.why, gear: p.gear, amp, practiceTuning,
     how: p.how ?? [
       'Play the part from its first bar to its last without stopping, with the recording or the metronome.',
       'A mistake is not a reason to stop: keep your place and come back in. That is the skill being trained here.',
@@ -779,10 +804,53 @@ const SONGS: Item[] = [
   ),
 ]
 
-/** Course order: technique by fret, then the songs in the order they open up. */
-export const ITEMS: Item[] = [...DRILLS].sort((a, b) => a.fret - b.fret).concat(SONGS)
+// ── the road ────────────────────────────────────────────────────────────────
+// The items above are the original course, built backwards from five tabs. The stage files (core/stages/) add the
+// road from the first sound to mastery. Original items keep their ids; only where they sit on the road (`fret` =
+// stage) changed, so every log stays valid.
+const DRILL_STAGE: Record<string, number> = {
+  't-click': 2, 'f-1234': 2, 'p-alt': 3, 'r-strum': 5, 'p-palm': 5, 'r-power': 5, 'p-cross': 6, 't-dotted': 6,
+  'v-slide': 7, 'v-hammer': 7, 'v-bend-half': 8, 'v-vibrato': 8, 'p-ring': 8, 't-sixteenth': 8,
+  'f-stretch': 9, 'v-grace': 9, 'v-bend-full': 9, 'r-chug': 9,
+  'f-high': 10, 'f-shift': 10, 'r-gallop': 10, 't-triplet': 10, 'f-box': 11, 'v-bend-vib': 11, 'p-sext': 14, 'v-pinch': 14,
+}
+const PART_STAGE: Record<string, number> = {
+  'bb-c2': 6, 'bb-c1': 10, 'lv-acoustic': 9, 'la': 10, 'bw-c1': 11, 'bw-c2': 11, 'lv-effects': 11,
+  'bb-l1': 12, 'lv-lead': 12, 'lv-rhythm': 12, 'bb-r': 12, 'bw-r': 12, 'bb-l2': 13, 'bw-l2': 14, 'bw-l1': 15, 'mk-l': 16, 'mk-r': 16,
+}
+const OLD_COLLECTION: Record<string, string> = { bb: 'bone-bottom', bw: 'bilewater', la: 'laura-solo', lv: 'laura-band', mk: 'mantis-lords' }
+const restaged = (it: Item): Item => {
+  const stage = it.kind === 'phrase' ? PART_STAGE[it.part as string] : DRILL_STAGE[it.id] ?? PART_STAGE[it.id]
+  const collection = it.lane === 'songs' ? OLD_COLLECTION[it.id.split('-')[0]] : undefined
+  return { ...it, fret: stage ?? it.fret, ...(collection ? { collection } : {}) }
+}
+
+export const COLLECTIONS: Collection[] = [
+  { key: 'bone-bottom', title: 'Bone Bottom', by: 'RYS, The Haunting', stage: 6, song: 'bone-bottom', spotifyId: '2YYvNWQ8b5UAs5uzJ9bXJ5', tag: 'Multiple tunings', note: 'Slow and exposed. Five guitar parts, four of them within reach of a patient beginner.' },
+  { key: 'laura-solo', title: 'Theme of Laura: solo version', by: 'Akira Yamaoka, Silent Hill 2', stage: 10, tag: 'E standard', note: 'One guitar playing the melody on its own, up the middle of the neck, with slides, hammer-ons and open chords. The tab has no rhythm, so the playback is a guess.' },
+  { key: 'laura-band', title: 'Theme of Laura: band version', by: 'Akira Yamaoka, Silent Hill 2', stage: 11, song: 'theme-of-laura-v2', tag: 'E standard', note: 'The same tune split across four guitars, mostly in open position. Real rhythm from a Guitar Pro file, so the playback is exact.' },
+  { key: 'bilewater', title: 'Bilewater', by: 'RYS, The Haunting', stage: 11, song: 'bilewater', spotifyId: '6bAFJfNIpdWPO7n4wW4g9d', tag: 'Multiple tunings', note: 'Faster, and Lead Guitar 1 is the hardest thing in the old course. The two clean guitars are not.' },
+  { key: 'mantis-lords', title: 'Mantis Lords', by: 'Christopher Larkin, Hollow Knight', stage: 16, song: 'mantis-lords', tag: 'E standard lead', note: 'The hardest piece: six notes to a beat at 95 bpm. The lead guitar is on six strings. The rhythm guitar needs a 7-string.' },
+  ...STAGE_COLLECTIONS,
+]
+
+const assembled: Item[] = [...STAGE_ITEMS, ...DRILLS.map(restaged), ...SONGS.map(restaged)].sort((a, b) => a.fret - b.fret)
+const known = new Set(assembled.map((it) => it.id))
+/**
+ * Course order: by stage, new items before the old ones of the same stage. Anything with no prerequisite waits for the
+ * previous stage's gate piece to be Solid, so the road opens one stage at a time.
+ */
+const stageOfId = new Map(assembled.map((it) => [it.id, it.fret]))
+export const ITEMS: Item[] = assembled.map((it) => {
+  const gate = STAGES[it.fret - 2]?.gate
+  // a "root" of its stage (nothing it needs is in the same stage) waits for the previous stage's gate piece
+  const isRoot = !it.req.some((r) => stageOfId.get(r) === it.fret)
+  return isRoot && gate && it.id !== gate && known.has(gate) && !it.req.includes(gate) ? { ...it, req: [...it.req, gate] } : it
+})
 export const ITEM_BY_ID: Map<string, Item> = new Map(ITEMS.map((it) => [it.id, it]))
 
 /** The phrases (and nothing else) that belong to a song part, in order. */
 export const phrasesOf = (partId: string): Item[] => ITEMS.filter((it) => it.part === partId)
 export const PARTS: Item[] = ITEMS.filter((it) => it.kind === 'song')
+export const partsOf = (collection: string): Item[] => PARTS.filter((it) => it.collection === collection)
+export { STAGES } from './stages.ts'

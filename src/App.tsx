@@ -120,7 +120,7 @@ export default function App() {
 
   // ── linked habits (Arbor block, Strong-fed Gym) ──
   const arbor = useArbor()
-  const { plan, frozen } = useMemo(() => planToday(arbor, today), [arbor, today])
+  const { plan, frozen } = useMemo(() => planToday(arbor, today, workouts), [arbor, today, workouts])
   // True once the ledger has replayed successfully (or there is no ledger). It
   // stays true if realtime later drops: everything gated on it only needs the
   // history to have been folded once, and must never act on a half-loaded state.

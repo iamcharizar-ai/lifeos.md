@@ -14,11 +14,28 @@ export const LANE_NAME: Record<Lane, string> = {
   rhythm: 'Rhythm guitar',
 }
 
+/** What to set on the guitar and the amp for an item. Voice: cw Clean Warm, cb Clean Bright, cr Crunch, sc Super Crunch, o1 OD 1, o2 OD 2. */
+export interface AmpHint {
+  voice: 'cw' | 'cb' | 'cr' | 'sc' | 'o1' | 'o2'
+  /** Gain knob, 0-10 */
+  gain: number
+  /** ISF knob, 0 (USA, tight) to 10 (UK, woody) */
+  isf: number
+  /** guitar 5-way switch: 1 bridge, 2 bridge+middle, 3 middle, 4 middle+neck, 5 neck */
+  pickup: 1 | 2 | 3 | 4 | 5
+  /** effects to switch on, e.g. 'Reverb: Plate', 'Delay: Tape' */
+  fx?: string
+  /** Approximate FX level knob, 0-10; other effect families should be off. */
+  fxLevel?: number
+  /** A short explanation of a suggested (not artist-verified) tone. */
+  note?: string
+}
+
 export interface Item {
   id: string
   name: string
   lane: Lane
-  /** position along the neck, 1-12: roughly when it comes up in the course */
+  /** position along the neck = the course stage (1-18): where the item comes up on the road from first note to mastery */
   fret: number
   /** drill = technique exercise · phrase = a few bars of a song · song = one whole guitar part */
   kind: 'drill' | 'phrase' | 'song'
@@ -38,12 +55,24 @@ export interface Item {
   src?: { song: string; track: number; from: number; to: number }
   /** the tab came without rhythm: note lengths were read off its spacing, so they are a best guess */
   inferred?: boolean
+  /** Optional start in the collection's video tutorial, for a video-guided lesson. */
+  videoStart?: number
+  /** Optional end in seconds for a single segment of a video tutorial. */
+  videoEnd?: number
   /** open-string pitches (MIDI, low to high) when it matters; default is D standard */
   tuning?: number[]
+  /** Optional guitar-friendly transposition; the recorded score remains unchanged. */
+  practiceTuning?: number[]
   /** phrases: the song item they belong to */
   part?: string
   /** anything the guitar itself has to be able to do */
   gear?: string
+  /** guitar and amp settings for this item (see src/content/rig.js for the guide) */
+  amp?: AmpHint
+  /** which collection (a song, or a themed set of pieces) the item belongs to: see core/collections.ts */
+  collection?: string
+  /** time signature of the written bars when it is not 4/4 (checked by tools/validate-course.mjs) */
+  time?: string
 }
 
 /** 0 rough · 1 getting there · 2 clean */

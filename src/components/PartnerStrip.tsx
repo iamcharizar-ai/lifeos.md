@@ -1,3 +1,4 @@
+import { moveNames } from '../game-core/techniques.ts'
 // The game, in one card: the partner, its XP bar and the week's pace.
 // Everything else lives on the Pokedex site.
 import { useEffect, useRef, useState } from 'react'
@@ -80,6 +81,13 @@ export function PartnerStrip({ game }: { game: Game }) {
           </span>
           <b className={`dex-mult ${momentum.mult > 1 ? 'is-hot' : ''}`}>×{momentum.mult}</b>
         </div>
+        {POKEDEX_URL && !!game.moveCharge && (
+          <a href={POKEDEX_URL} className="dex-move" target="_blank" rel="noreferrer">
+            {today.technique
+              ? moveNames[today.technique.move]+' · '+(today.technique.move==='focus'?'+'+today.technique.amount+' XP':'−'+today.technique.amount+' HP')
+              : game.moveCharge+'/4 charged · Choose a move'} ↗
+          </a>
+        )}
       </div>
     </section>
   )

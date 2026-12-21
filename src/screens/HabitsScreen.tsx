@@ -321,7 +321,7 @@ function ChecklistRow({
           <span className="w-2 shrink-0" aria-hidden />
         )}
         {link === 'strong' ? (
-          <StrongTile
+          <StrongTile today={today}
             name={habit.name}
             xp={xp}
             ticked={ticked}
@@ -331,7 +331,7 @@ function ChecklistRow({
             onToggle={() => actions.onToggle(habit.id)}
           />
         ) : link === 'arbor' ? (
-          <ArborHead
+          <ArborHead today={today}
             name={habit.name}
             xp={xp}
             ticked={ticked}
@@ -705,11 +705,12 @@ export function HabitsScreen({
     <div className="space-y-4">
       <PartnerStrip game={game} />
 
-      <MonthReviews
-        reviews={weekly.reviews}
-        onToggle={weekly.onToggleReview}
-        onOpen={weekly.onOpenMonth}
-      />
+      {weekly.reviews.length>0 && <details className="neo-card px-3">
+        <summary className="cursor-pointer py-3 text-sm font-bold">
+          Monthly reviews · {weekly.reviews.filter(r=>!r.done).length} open
+        </summary>
+        <MonthReviews reviews={weekly.reviews} onToggle={weekly.onToggleReview} onOpen={weekly.onOpenMonth}/>
+      </details>}
 
       <div className="today-head">
         <div className="flex items-center justify-between gap-3">

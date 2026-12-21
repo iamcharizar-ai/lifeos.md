@@ -10,6 +10,7 @@
 // from `skill` / `plan` events by the shared core and cached locally so the
 // block works offline.
 import { useSyncExternalStore } from 'react'
+import { nextGymDay } from '../arbor-core/schedule.ts'
 import { planFor } from '../arbor-core/coach.ts'
 import { emptyArbor, foldArbor, type ArborState, type LedgerEvent } from '../arbor-core/model.ts'
 import { SKILLS } from '../arbor-core/skills.ts'
@@ -76,4 +77,4 @@ export function applyArborEvents(events: LedgerEvent[]): void {
 }
 
 /** Today's skills: the plan a device already published, else the coach's pick right now. */
-export const planToday = (s: ArborState, day: string) => planFor(SKILLS, s, day)
+export const planToday = (s: ArborState, day: string, workouts: Parameters<typeof nextGymDay>[0]) => planFor(SKILLS, s, day, nextGymDay(workouts, day))
