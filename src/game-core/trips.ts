@@ -7,6 +7,7 @@ import { FREE_PLACE, PLACE_INFO, placeFolk, sceneItem, type Biome } from './plac
 import { EDGE_IDS, STAYS, type Edge, type Entrant, type Setup } from './battle.ts'
 import { ranOn } from './fitness.ts'
 import { SPECIES } from './species.ts'
+import { isGear } from './gear.ts'
 import { arenaFoes, brainOf, isArenaTrip, readArenaNumber, ROUNDS, type ArenaId, type ArenaState } from './arena.ts'
 import { gymFoes, gymLeader, isGymTrip, lessonOf, readGymNumber } from './gymfight.ts'
 import { BERRY_OF, rng } from './economy.ts'
@@ -188,7 +189,7 @@ export interface TripRecord {
 }
 const isEntrant = (e: unknown): e is Entrant => {
   const x = e as Entrant
-  return Boolean(x) && typeof x.uid === 'string' && typeof x.form === 'string' && Boolean(SPECIES[x.form]) && Number.isInteger(x.lv) && x.lv >= 1 && x.lv <= 100 && (x.kit === undefined || (Array.isArray(x.kit) && x.kit.length <= 4 && x.kit.every((k) => typeof k === 'string')))
+  return Boolean(x) && (x.gear === undefined || isGear(x.gear)) && typeof x.uid === 'string' && typeof x.form === 'string' && Boolean(SPECIES[x.form]) && Number.isInteger(x.lv) && x.lv >= 1 && x.lv <= 100 && (x.kit === undefined || (Array.isArray(x.kit) && x.kit.length <= 4 && x.kit.every((k) => typeof k === 'string')))
 }
 /** A record read from the ledger, or null when it is not one. */
 export function readTrip(raw: string | undefined): TripRecord | null {

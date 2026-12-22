@@ -16,6 +16,7 @@ import { edgesOf, joinLevel, leadsOf, PLACE_IDS, placeOpen, readTrip, setupOf, s
 import { replay, TRIP_BALLS, type Battle } from './battle.ts'
 import { knows } from './moves.ts'
 import { ARENA_COINS, ARENA_PRIZES, ARENAS, arenaFoes, arenaSquadOk, freshArena, isArenaTrip, readArenaNumber, ROUNDS, tradeIn } from './arena.ts'
+import { BELL_HEARTS, COIN_MULT, EGG_XP, readPreset, type Preset } from './gear.ts'
 import { CARRY, GYM_GAP, gymNumber, isGymTrip, leaderTeam, LOSS_WEARS, readGymNumber } from './gymfight.ts'
 import { emptyFacets, facetsFull, facetTakes, readFacet, type Facets, type Forging } from './facets.ts'
 import { STAR_ENDURE_MIN, STAR_FOCUS, STAR_FRIENDS, STAR_MAX, STAR_PICKUP, STAR_SHARE, nextStarAt, starOptions, starsFor, SIG_CAP, SIG_CHARM, SIG_FLOW, SIG_FORAGE, SIG_INSIGHT, SIG_POWER, TRAINER_LEVELS, didWork, dreamHearts, sigStrength, signatureOf, trainerLevel, PERKS_V21, hasPerkV21, type PerkV21 } from './bond.ts'
@@ -481,6 +482,8 @@ export interface Game {
   trips: Trips
   /** version 23: who is a Mega today (before version 23, every Pokemon with a registered Mega) */
   megas: RowStone[]
+  /** the journey: teams with a name (gear.ts) */
+  presets: Preset[]
   /** version 22: each pillar's track: pips toward its prize, whether a prize waits in Collect, tracks filled for life, and for the Gym the routines of Strong's split done so far */
   tracks: Record<MarkTag, { pips: number; of: number; ready: boolean; n: number; kit: string[] }>
   /** version 22: the Lab: everyone not in the party researches (strength), the rank, points toward the next, what today added, and what the next three ranks pay */
@@ -836,6 +839,8 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
   let caughtToday: Wild | null = null
 
   // the league: who is up, and their HP
+  /** version 24: teams with a name */
+  let presets: Preset[] = []
   /** version 24: the Battle Tower and the Battle Factory */
   const arena = { tower: freshArena(), factory: freshArena() }
   const lg = { index: 0, slot: 0, hp: LEADER_HP, max: LEADER_HP, beaten: 0, slipped: 0, lap: 0, /** version 24: challenges made to this leader, and work done past the last one */ tries: 0, carry: 0 }
@@ -1105,12 +1110,14 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
   }
   /** What a fight teaches those who went, once. */
   const learn = (line: TripLog, squad: Mon[], end: Battle, day: string) => {
+    /** what each held as it went in */
+    const held = (uid: string) => end.team.find((f) => f.uid === uid)?.gear
     // training: whoever stood in the fight learns the most, the rest of the squad half; a fight not won teaches half, and one never begun nothing
     const won = end.over === 'won' || end.over === 'caught'
     line.xp = Math.round(xpWon(end.foes) * (won ? 1 : end.over === 'left' && end.turn < 2 ? 0 : 0.5))
     for (const m of squad) {
-      const fought = line.fought.includes(m.uid), xp = fought ? line.xp : Math.round(line.xp / 2)
-      if (won && fought) m.fed = (m.fed ?? 0) + Math.max(0, Math.min(1, HEART_CAP - heartsOf(m)))
+      const fought = line.fought.includes(m.uid), xp = Math.round((fought ? line.xp : Math.round(line.xp / 2)) * (held(m.uid) === 'lucky-egg' ? EGG_XP : 1))
+      if (won && fought) m.fed = (m.fed ?? 0) + Math.max(0, Math.min(held(m.uid) === 'soothe-bell' ? BELL_HEARTS : 1, HEART_CAP - heartsOf(m)))
       if (m.uid === partner.uid) gain(xp, day)
       // the last level is the partner's to reach: anyone else stops just short of it
       else if (!m.graduated) m.xp = Math.max(m.xp, Math.min(xpForLevel(graduateAt(stagesOf(m))) - 1, m.xp + xp))
@@ -1212,7 +1219,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     for (const f of end.foes) see(f.form, day, false, false)
     // three plain balls come with the trip; anything better, and every berry, comes out of the Bag
     for (const id of end.spent) if (id !== 'poke-ball') inv[id] = Math.max(0, (inv[id] ?? 0) - 1)
-    if (kind === 'trainer') { if (won) { line.coins = 60 + Math.max(...end.foes.map((f) => f.lv)) * 4; earn(line.coins, 0); bump('trainers') } }
+    if (kind === 'trainer') { if (won) { line.coins = Math.round((60 + Math.max(...end.foes.map((f) => f.lv)) * 4) * (end.team.some((f) => f.gear === 'amulet-coin') ? COIN_MULT : 1)); earn(line.coins, 0); bump('trainers') } }
     else if (kind === 'here') {
       const w: Wild | null = wild
       // the one it fought must be the one that stands there now. When it has gone (caught by a day's habits, or a fight kept overnight), nothing is
@@ -1269,7 +1276,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
         if (!hit) return
         const { shop, offer } = hit
         if (shop === 'mart' && !v22On(day) && sold.has(`${day}:${item}`)) return
-        if (ONCE.has(item) && (inv[item] || partner.held === item)) return
+        if (ONCE.has(item) && (inv[item] || partner.held === item || (v24On(day) && [...queue, ...graduates].some((m) => m.held === item)))) return
         const marks = isMarkTag(shop) ? wallet.marks[shop] : shop === 'bp' ? wallet.bp : 0
         if ((offer.coins ?? 0) > wallet.coins || (offer.gems ?? 0) > wallet.gems || (offer.marks ?? 0) > marks) return
         // version 21: an egg only while fewer than EGG_WAIT_MAX wait, so eggs never pile up unhatched
@@ -1293,6 +1300,27 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
         return
       }
       // ── version 24 ──
+      case 'equip': {
+        // anyone may hold an item; there is one of each, so it comes off whoever had it, or out of the Bag
+        const all = [partner, ...queue, ...graduates], m = all.find((x) => x.uid === u.uid), to = u.to ?? ''
+        if (!v24On(day) || !m || (m.held ?? '') === to) return
+        const holder = to ? all.find((x) => x.held === to) : undefined
+        if (to && (!(to in HELD_V22) || !(holder || inv[to]))) return
+        if (m.held) inv[m.held] = (inv[m.held] ?? 0) + 1
+        delete m.held
+        if (holder) delete holder.held
+        else if (to) inv[to]--
+        if (to) m.held = to
+        return
+      }
+      case 'preset': {
+        const p = readPreset(u.to)
+        if (!v24On(day) || !p) return
+        presets = presets.filter((x) => x.i !== p.i)
+        if (p.uids.length) presets.push(p)
+        presets.sort((a, b) => a.i - b.i)
+        return
+      }
       case 'grow': {
         // a Pokemon trained on trips has the level to evolve: it does when you say so (the partner still does it by itself)
         const m = [...queue, ...graduates].find((x) => x.uid === u.uid)
@@ -2698,6 +2726,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
       edges: edgesOf(facts[facts.length - 1]), log: trips.log,
     },
     megas: megasToday,
+    presets: presets.map((p) => ({ ...p, uids: p.uids.filter((id) => uids.has(id)) })),
     partyPower: powerV22(leaderNow?.type ?? ''),
     lab: { strength: labStrength(), members: labMembers().length, rank: research.rank, points: research.points, need: labCost(research.rank), today: research.today, next: [1, 2, 3].map((k) => labReward(research.rank + k).title) },
     egg2: egg2 ? (() => {

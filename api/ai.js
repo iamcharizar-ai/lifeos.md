@@ -1388,7 +1388,7 @@ for (const t of TYPES) ITEMS$1[tmId(t)] = {
 };
 const itemName$1 = (id) => ITEMS$1[id]?.name ?? id;
 /** Each routine in Strong's split drops its own piece of gear (the names and pictures are Strong's). A full set pays gems and Iron, and every third set a Red Shard. */
-const GEAR = {
+const GEAR$1 = {
 	"d1-chest-delts": "protector",
 	"d2-lats-biceps": "silver-wing",
 	"d3-legs": "power-anklet",
@@ -1397,8 +1397,8 @@ const GEAR = {
 	"d6-chest-flys": "power-band",
 	"d7-arms-delts": "power-weight"
 };
-const GEAR_ITEMS = Object.values(GEAR);
-const GEAR_FOR = Object.fromEntries(Object.entries(GEAR).map(([r, i]) => [i, r]));
+const GEAR_ITEMS = Object.values(GEAR$1);
+const GEAR_FOR = Object.fromEntries(Object.entries(GEAR$1).map(([r, i]) => [i, r]));
 for (const [id, [name, what]] of Object.entries({
 	protector: ["Protector", "Upper chest and side delts"],
 	"silver-wing": ["Silver Wing", "Lats, rear delts and biceps"],
@@ -16242,6 +16242,40 @@ const baseOf = (form) => TABLE.get(form) ?? [
 	60
 ];
 //#endregion
+//#region src/game-core/gear.ts
+const GEAR = {
+	"expert-belt": { battle: "Super effective hits land a fifth harder." },
+	"lucky-punch": { battle: "One hit in five is critical, not one in sixteen." },
+	"rocky-helmet": { battle: "Whoever hits it loses a tenth of their HP." },
+	"old-charm": { battle: "Shakes off the first burn, poison, paralysis or sleep." },
+	everstone: { battle: "A third tougher while it can still evolve." },
+	"lucky-egg": { battle: "Learns half as much again from every fight." },
+	"soothe-bell": { battle: "Three hearts for a win it fought in, not one." },
+	"amulet-coin": { battle: "Trainers pay half as much again." }
+};
+Object.keys(GEAR);
+const isGear = (id) => Boolean(id) && typeof id === "string" && id in GEAR;
+const BELT = 1.2;
+const PUNCH = 1 / 5;
+const HELMET = 1 / 10;
+const STONE_DEF = 4 / 3;
+const EGG_XP = 1.5;
+const COIN_MULT = 1.5;
+/** A saved team, from the ledger, or null when it is not one. `uids`: the one that leads first, three for a trip, up to six. None at all clears its place. */
+function readPreset(raw) {
+	try {
+		const p = JSON.parse(raw ?? "");
+		if (!Number.isInteger(p.i) || p.i < 0 || p.i >= 5 || typeof p.name !== "string" || !Array.isArray(p.uids) || p.uids.length > 6 || !p.uids.every((u) => typeof u === "string")) return null;
+		return {
+			i: p.i,
+			name: p.name.trim().slice(0, 14) || `Team ${p.i + 1}`,
+			uids: [...new Set(p.uids)]
+		};
+	} catch {
+		return null;
+	}
+}
+//#endregion
 //#region src/game-core/moves.ts
 const light = (n, t, text, o = {}) => ({
 	n,
@@ -16819,6 +16853,7 @@ const statsAt = (form, lv) => {
 };
 const fighter = (e) => {
 	const r = SPECIES[e.form], st = statsAt(e.form, e.lv);
+	if (e.gear === "everstone" && r?.e?.length) st.def = Math.round(st.def * STONE_DEF);
 	return {
 		uid: e.uid,
 		form: e.form,
@@ -16836,7 +16871,8 @@ const fighter = (e) => {
 			0,
 			0
 		],
-		fought: false
+		fought: false,
+		...e.gear ? { gear: e.gear } : {}
 	};
 };
 const stepped = (n, s) => s >= 0 ? n * (2 + s) / 2 : n * 2 / (2 - s);
@@ -16858,7 +16894,7 @@ function expected(b, who, id) {
 	const raw = (2 * a.lv / 5 + 2) * m.p * (stepped(a.atk, a.steps[0]) / stepped(d.def, d.steps[1])) / 50 + 2;
 	return {
 		eff,
-		dmg: Math.max(eff > 0 ? 1 : 0, Math.round(raw * (a.types.includes(m.t) ? 1.5 : 1) * eff * (a.status === "burn" ? .75 : 1) * (b.open[who === 0 ? 1 : 0] ? 1.5 : 1) * (who === 1 && b.setup.rule?.id === "ground" && m.t === b.setup.rule.type ? GROUND_MULT : 1)))
+		dmg: Math.max(eff > 0 ? 1 : 0, Math.round(raw * (a.types.includes(m.t) ? 1.5 : 1) * eff * (a.status === "burn" ? .75 : 1) * (b.open[who === 0 ? 1 : 0] ? 1.5 : 1) * (who === 1 && b.setup.rule?.id === "ground" && m.t === b.setup.rule.type ? GROUND_MULT : 1) * (eff > 1 && a.gear === "expert-belt" ? BELT : 1)))
 	};
 }
 /** What the foe does next. It is decided before you choose, so you can see it coming. */
@@ -17131,7 +17167,7 @@ function step(prev, act) {
 			return;
 		}
 		if (m.p) {
-			const e = expected(b, who, id), crit = r3(b, `crit${who}`) < 1 / 16;
+			const e = expected(b, who, id), crit = r3(b, `crit${who}`) < (f.gear === "lucky-punch" ? PUNCH : 1 / 16);
 			let dmg = Math.round(e.dmg * (.9 + r3(b, `roll${who}`) * .2) * (crit ? 1.5 : 1));
 			if (e.eff > 0) dmg = Math.max(1, dmg);
 			if (other === 0 && b.shield && dmg > 0) {
@@ -17170,6 +17206,23 @@ function step(prev, act) {
 					by: m.me
 				});
 			}
+			if (d.gear === "rocky-helmet" && before > hp && f.hp > 0) {
+				const was = f.hp, left = hurt(who, Math.max(1, Math.round(f.max * HELMET)));
+				beats.push({
+					b: "hit",
+					who,
+					dmg: was - left,
+					hp: left,
+					eff: 1,
+					crit: false,
+					open: false
+				});
+				if (who === 1 && b.setup.kind === "wild" && left <= 1) {
+					b.worn = true;
+					beats.push({ b: "worn" });
+					return;
+				}
+			}
 			if (e.eff === 0) return;
 			if (other === 1 && b.setup.kind === "wild" && hp <= 1) {
 				b.worn = true;
@@ -17188,6 +17241,14 @@ function step(prev, act) {
 			});
 		}
 		if (m.st && !d.status && r3(b, `st${who}`) * 100 < (m.ch ?? 100)) {
+			if (d.gear === "old-charm" && !d.charmed) {
+				d.charmed = true;
+				beats.push({
+					b: "say",
+					text: `The Old Charm shook it off.`
+				});
+				return;
+			}
 			d.status = m.st;
 			if (m.st === "slp") d.sleep = 1 + Math.floor(r3(b, `slp${who}`) * 2);
 			beats.push({
@@ -18018,7 +18079,7 @@ function leadsOf(place, n, w, far = false) {
 }
 const isEntrant = (e) => {
 	const x = e;
-	return Boolean(x) && typeof x.uid === "string" && typeof x.form === "string" && Boolean(SPECIES[x.form]) && Number.isInteger(x.lv) && x.lv >= 1 && x.lv <= 100 && (x.kit === void 0 || Array.isArray(x.kit) && x.kit.length <= 4 && x.kit.every((k) => typeof k === "string"));
+	return Boolean(x) && (x.gear === void 0 || isGear(x.gear)) && typeof x.uid === "string" && typeof x.form === "string" && Boolean(SPECIES[x.form]) && Number.isInteger(x.lv) && x.lv >= 1 && x.lv <= 100 && (x.kit === void 0 || Array.isArray(x.kit) && x.kit.length <= 4 && x.kit.every((k) => typeof k === "string"));
 };
 /** A record read from the ledger, or null when it is not one. */
 function readTrip(raw) {
@@ -18871,6 +18932,8 @@ function foldGame(facts, opts = {}) {
 	/** the wild Pokemon in front of you, and the one caught today if there was one */
 	let wild = null;
 	let caughtToday = null;
+	/** version 24: teams with a name */
+	let presets = [];
 	/** version 24: the Battle Tower and the Battle Factory */
 	const arena = {
 		tower: freshArena(),
@@ -19263,11 +19326,13 @@ function foldGame(facts, opts = {}) {
 	};
 	/** What a fight teaches those who went, once. */
 	const learn = (line, squad, end, day) => {
+		/** what each held as it went in */
+		const held = (uid) => end.team.find((f) => f.uid === uid)?.gear;
 		const won = end.over === "won" || end.over === "caught";
 		line.xp = Math.round(xpWon(end.foes) * (won ? 1 : end.over === "left" && end.turn < 2 ? 0 : .5));
 		for (const m of squad) {
-			const fought = line.fought.includes(m.uid), xp = fought ? line.xp : Math.round(line.xp / 2);
-			if (won && fought) m.fed = (m.fed ?? 0) + Math.max(0, Math.min(1, HEART_CAP - heartsOf(m)));
+			const fought = line.fought.includes(m.uid), xp = Math.round((fought ? line.xp : Math.round(line.xp / 2)) * (held(m.uid) === "lucky-egg" ? EGG_XP : 1));
+			if (won && fought) m.fed = (m.fed ?? 0) + Math.max(0, Math.min(held(m.uid) === "soothe-bell" ? 3 : 1, HEART_CAP - heartsOf(m)));
 			if (m.uid === partner.uid) gain(xp, day);
 			else if (!m.graduated) m.xp = Math.max(m.xp, Math.min(xpForLevel(graduateAt(stagesOf(m))) - 1, m.xp + xp));
 		}
@@ -19453,7 +19518,7 @@ function foldGame(facts, opts = {}) {
 		for (const id of end.spent) if (id !== "poke-ball") inv[id] = Math.max(0, (inv[id] ?? 0) - 1);
 		if (kind === "trainer") {
 			if (won) {
-				line.coins = 60 + Math.max(...end.foes.map((f) => f.lv)) * 4;
+				line.coins = Math.round((60 + Math.max(...end.foes.map((f) => f.lv)) * 4) * (end.team.some((f) => f.gear === "amulet-coin") ? COIN_MULT : 1));
 				earn(line.coins, 0);
 				bump("trainers");
 			}
@@ -19531,7 +19596,7 @@ function foldGame(facts, opts = {}) {
 				if (!hit) return;
 				const { shop, offer } = hit;
 				if (shop === "mart" && !v22On(day) && sold.has(`${day}:${item}`)) return;
-				if (ONCE.has(item) && (inv[item] || partner.held === item)) return;
+				if (ONCE.has(item) && (inv[item] || partner.held === item || v24On(day) && [...queue, ...graduates].some((m) => m.held === item))) return;
 				const marks = isMarkTag(shop) ? wallet.marks[shop] : shop === "bp" ? wallet.bp : 0;
 				if ((offer.coins ?? 0) > wallet.coins || (offer.gems ?? 0) > wallet.gems || (offer.marks ?? 0) > marks) return;
 				if (v21On(day) && isEgg(item) && EGG_IDS.reduce((n, k) => n + (inv[k] ?? 0), 0) >= 3) return;
@@ -19558,6 +19623,30 @@ function foldGame(facts, opts = {}) {
 					return;
 				}
 				inv[item] = (inv[item] ?? 0) + 1;
+				return;
+			}
+			case "equip": {
+				const all = [
+					partner,
+					...queue,
+					...graduates
+				], m = all.find((x) => x.uid === u.uid), to = u.to ?? "";
+				if (!v24On(day) || !m || (m.held ?? "") === to) return;
+				const holder = to ? all.find((x) => x.held === to) : void 0;
+				if (to && (!(to in HELD_V22) || !(holder || inv[to]))) return;
+				if (m.held) inv[m.held] = (inv[m.held] ?? 0) + 1;
+				delete m.held;
+				if (holder) delete holder.held;
+				else if (to) inv[to]--;
+				if (to) m.held = to;
+				return;
+			}
+			case "preset": {
+				const p = readPreset(u.to);
+				if (!v24On(day) || !p) return;
+				presets = presets.filter((x) => x.i !== p.i);
+				if (p.uids.length) presets.push(p);
+				presets.sort((a, b) => a.i - b.i);
 				return;
 			}
 			case "grow": {
@@ -20360,7 +20449,7 @@ function foldGame(facts, opts = {}) {
 		notes.clean += f.marks?.clean ?? 0;
 		notes.owned += f.marks?.owned ?? 0;
 		for (const routine of f.marks?.gear ?? []) {
-			const piece = GEAR[routine];
+			const piece = GEAR$1[routine];
 			if (!piece) continue;
 			if (v22) {
 				if (tracks.fitness.kit.has(routine)) continue;
@@ -21539,6 +21628,10 @@ function foldGame(facts, opts = {}) {
 			log: trips.log
 		},
 		megas: megasToday,
+		presets: presets.map((p) => ({
+			...p,
+			uids: p.uids.filter((id) => uids.has(id))
+		})),
 		partyPower: powerV22(leaderNow?.type ?? ""),
 		lab: {
 			strength: labStrength(),

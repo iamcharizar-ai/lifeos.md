@@ -9,6 +9,7 @@ import { rng } from './economy.ts'
 import { baseOf } from './basestats.ts'
 import { SPECIES } from './species.ts'
 import { effect } from './types.ts'
+import { BELT, HELMET, PUNCH, STONE_DEF } from './gear.ts'
 import { MOVE_LIST, kitOf, type MoveRec, type Status } from './moves.ts'
 
 export type Edge = 'gym' | 'steps' | 'code' | 'arbor' | 'guitar' | 'sleep'
@@ -23,7 +24,7 @@ export const EDGES: Record<Edge, { name: string; icon: string; text: string }> =
 }
 export const EDGE_IDS = Object.keys(EDGES) as Edge[]
 
-export interface Entrant { uid: string; form: string; lv: number; shiny?: boolean; kit?: string[] }
+export interface Entrant { uid: string; form: string; lv: number; shiny?: boolean; kit?: string[]; /** what it holds (gear.ts) */ gear?: string }
 export interface Setup {
   kind: 'wild' | 'trainer'
   seed: string
@@ -53,6 +54,9 @@ export interface Fighter {
   steps: [atk: number, def: number, spe: number]
   /** it stood in the fight */
   fought: boolean
+  gear?: string
+  /** its Old Charm has been used up */
+  charmed?: boolean
 }
 export type Outcome = 'caught' | 'won' | 'lost' | 'fled' | 'left'
 export interface Battle {
@@ -119,7 +123,8 @@ const statsAt = (form: string, lv: number) => {
 }
 const fighter = (e: Entrant): Fighter => {
   const r = SPECIES[e.form], st = statsAt(e.form, e.lv)
-  return { uid: e.uid, form: e.form, lv: e.lv, shiny: Boolean(e.shiny), hp: st.max, ...st, types: [r?.t ?? 'Normal', ...(r?.t2 ? [r.t2] : [])], kit: kitOf(e.form, e.lv, e.kit), used: {}, status: null, sleep: 0, steps: [0, 0, 0], fought: false }
+  if (e.gear === 'everstone' && r?.e?.length) st.def = Math.round(st.def * STONE_DEF)
+  return { uid: e.uid, form: e.form, lv: e.lv, shiny: Boolean(e.shiny), hp: st.max, ...st, types: [r?.t ?? 'Normal', ...(r?.t2 ? [r.t2] : [])], kit: kitOf(e.form, e.lv, e.kit), used: {}, status: null, sleep: 0, steps: [0, 0, 0], fought: false, ...(e.gear ? { gear: e.gear } : {}) }
 }
 const stepped = (n: number, s: number): number => (s >= 0 ? (n * (2 + s)) / 2 : (n * 2) / (2 - s))
 const speedOf = (f: Fighter): number => stepped(f.spe, f.steps[2]) * (f.status === 'par' ? 0.5 : 1)
@@ -137,7 +142,7 @@ export function expected(b: Battle, who: 0 | 1, id: string): { dmg: number; eff:
   if (!m?.p) return { dmg: 0, eff: 1 }
   const eff = effect(m.t, d.types)
   const raw = (((2 * a.lv) / 5 + 2) * m.p * (stepped(a.atk, a.steps[0]) / stepped(d.def, d.steps[1]))) / 50 + 2
-  return { eff, dmg: Math.max(eff > 0 ? 1 : 0, Math.round(raw * (a.types.includes(m.t) ? 1.5 : 1) * eff * (a.status === 'burn' ? 0.75 : 1) * (b.open[who === 0 ? 1 : 0] ? 1.5 : 1) * (who === 1 && b.setup.rule?.id === 'ground' && m.t === b.setup.rule.type ? GROUND_MULT : 1))) }
+  return { eff, dmg: Math.max(eff > 0 ? 1 : 0, Math.round(raw * (a.types.includes(m.t) ? 1.5 : 1) * eff * (a.status === 'burn' ? 0.75 : 1) * (b.open[who === 0 ? 1 : 0] ? 1.5 : 1) * (who === 1 && b.setup.rule?.id === 'ground' && m.t === b.setup.rule.type ? GROUND_MULT : 1) * (eff > 1 && a.gear === 'expert-belt' ? BELT : 1))) }
 }
 
 /** What the foe does next. It is decided before you choose, so you can see it coming. */
@@ -272,7 +277,7 @@ export function step(prev: Battle, act: string): { next: Battle; beats: Beat[]; 
     const sure = who === 0 && m.kind === 'status' && b.setup.edges.includes('guitar')
     if (!sure && m.acc !== undefined && r3(b, `acc${who}`) * 100 >= m.acc) { beats.push({ b: 'miss', who }); return }
     if (m.p) {
-      const e = expected(b, who, id), crit = r3(b, `crit${who}`) < 1 / 16
+      const e = expected(b, who, id), crit = r3(b, `crit${who}`) < (f.gear === 'lucky-punch' ? PUNCH : 1 / 16)
       let dmg = Math.round(e.dmg * (0.9 + r3(b, `roll${who}`) * 0.2) * (crit ? 1.5 : 1))
       if (e.eff > 0) dmg = Math.max(1, dmg)
       if (other === 0 && b.shield && dmg > 0) { dmg = Math.ceil(dmg / 2); b.shield = false }
@@ -282,6 +287,8 @@ export function step(prev: Battle, act: string): { next: Battle; beats: Beat[]; 
       beats.push({ b: 'hit', who: other, dmg: before - hp, hp, eff: e.eff, crit, open })
       if (m.drain && before > hp) { const n = Math.min(f.max - f.hp, Math.round((before - hp) * m.drain)); if (n > 0) { f.hp += n; beats.push({ b: 'heal', who, hp: f.hp, n }) } }
       if (m.me) { f.steps = f.steps.map((s, i) => clampStep(s + m.me![i])) as Fighter['steps']; beats.push({ b: 'steps', who, by: m.me }) }
+      // the helmet answers whatever struck it
+      if (d.gear === 'rocky-helmet' && before > hp && f.hp > 0) { const was = f.hp, left = hurt(who, Math.max(1, Math.round(f.max * HELMET))); beats.push({ b: 'hit', who, dmg: was - left, hp: left, eff: 1, crit: false, open: false }); if (who === 1 && b.setup.kind === 'wild' && left <= 1) { b.worn = true; beats.push({ b: 'worn' }); return } }
       if (e.eff === 0) return
       if (other === 1 && b.setup.kind === 'wild' && hp <= 1) { b.worn = true; beats.push({ b: 'worn' }); return }
       if (hp <= 0) return
@@ -289,6 +296,7 @@ export function step(prev: Battle, act: string): { next: Battle; beats: Beat[]; 
     }
     if (m.foe && (m.kind === 'status' || r3(b, `drop${who}`) < 0.5)) { d.steps = d.steps.map((s, i) => clampStep(s + m.foe![i])) as Fighter['steps']; beats.push({ b: 'steps', who: other, by: m.foe }) }
     if (m.st && !d.status && r3(b, `st${who}`) * 100 < (m.ch ?? 100)) {
+      if (d.gear === 'old-charm' && !d.charmed) { d.charmed = true; beats.push({ b: 'say', text: `The Old Charm shook it off.` }); return }
       d.status = m.st
       if (m.st === 'slp') d.sleep = 1 + Math.floor(r3(b, `slp${who}`) * 2)
       beats.push({ b: 'status', who: other, st: m.st })
