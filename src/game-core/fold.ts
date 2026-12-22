@@ -18,6 +18,7 @@ import { knows } from './moves.ts'
 import { ARENA_COINS, ARENA_IDS, ARENA_PRIZES, ARENAS, arenaFoes, arenaSquadOk, freshArena, HALL_GOLD, isArenaTrip, potOf, prepared, prizeOf, quietRoom, readArenaNumber, roams, roomOf, ROUNDS, hallTier, tradeIn, wornBy, wornSame, type ArenaId, type ArenaKey, type ArenaState } from './arena.ts'
 import { PACK_MAX, POT_KEPT, type RoomKind } from './halls.ts'
 import { SHARD_KINDS } from './legacy/economy.ts'
+import { isTrialTrip, noTrials, readTrialNumber, TRIAL_BADGES, TRIAL_LV, TRIALS, trialFoes, trialPrize, winnersOf, type TrialMon } from './trials.ts'
 import { doorsOf, earnedDoor, FIRST_EGG, nextDoor, townShut, type DoorId, type Earned } from './doors.ts'
 import { askFor, favourId, favourStep, FRIEND_AT, nightFind, TOWN_IDS, TOWNS, type Favour, type Night, type TownId, type TownState } from './towns.ts'
 import { isLairTrip, keyForms, LAIR_LEAST, noQuests, PLACE_GEMS, placeDone, placeState, readLairNumber, REGION_GEMS, startQuest } from './quests.ts'
@@ -618,6 +619,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
   let dayHabits: HabitFact[] = []
   let sigToday: Game['sigToday'] = { insight: 0, charm: 0, forage: null, dream: 0 }
   const heartsOf = (m: Mon): number => (m.together ?? 0) + (m.fed ?? 0)
+  const trialMon = (m: Mon): TrialMon => ({ uid: m.uid, form: m.form, base: m.base, origin: m.origin, hearts: heartsOf(m) })
   // ── version 24: expeditions ──
   const trips = { begun: false, bank: 0, n: 0, from: {} as Trips['from'], at: {} as Trips['at'], reach: {} as Trips['at'], log: [] as TripLog[] }
   /** the journey: what the three towns ask for, and what the last night left */
@@ -1266,6 +1268,24 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     learn(line, squad, end, day)
   }
   /** The Max Den (raid.ts): this week's giant at the next star, once for each try. A win pays its star and teaches you that kind's giant form. */
+  const trials = noTrials()
+  /** A leader's challenge. The next one made, by three of yours at the level everyone has there, made the way it asks; won once. */
+  const goTrial = (t: TripRecord, squad: Mon[], day: string) => {
+    const k = readTrialNumber(t.n), foes = k && trialFoes(k.id)
+    if (!k || !foes || k.tries !== trials.tries % 10_000 || trials.won[k.id] || badgesNow() < TRIAL_BADGES || t.way !== 0 || t.pace || t.use || squad.length !== 3) return
+    if (t.squad.some((e) => e.lv !== TRIAL_LV || e.hp !== undefined || e.st || e.mood || !isMine(e)) || t.foes.length !== foes.length || t.foes.some((f, i) => f.form !== foes[i].form || f.lv !== foes[i].lv)) return
+    if (!TRIALS[k.id].ok(squad.map(trialMon), { winners: winnersOf(trials) })) return
+    trips.bank--
+    trials.tries++
+    const end = replay(setupOf(t, true), t.acts, () => 0), foe = end.foes[end.fi], won = end.over === 'won'
+    const line: TripLog = { day, n: t.n, place: t.place, kind: 'trainer', how: end.over ?? 'left', squad: t.squad.map((e) => e.uid), form: foe.form, lv: foe.lv, fought: end.team.filter((f) => f.fought).map((f) => f.uid), xp: 0, trial: k.id }
+    trips.log.push(line)
+    for (const f of end.foes.slice(0, end.fi + 1)) see(f.form, day, false, false)
+    if (!won) return
+    trials.won = { ...trials.won, [k.id]: { day, by: line.squad } }
+    const nth = Object.keys(trials.won).length, p = trialPrize(nth)
+    hold(`trial:${k.id}`, day, `${TRIALS[k.id].who.name}: ${TRIALS[k.id].name}`, p.coins, p.gems, p.items)
+  }
   const goRaid = (t: TripRecord, squad: Mon[], day: string) => {
     const k = readRaidNumber(t.n), week = weekOfRaid(day)
     if (shut('boss')) return
@@ -1315,7 +1335,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     // a number already used is the same trip again, or two devices at once: the first stands. A number skipped is a trip that a correction to an
     // earlier day has made void: the ones after it still happened, so they are never held up by it
     if (t && isArenaTrip(t.n)) { goArena(t, day); return }
-    if (!t || (!isGymTrip(t.n) && !isLairTrip(t.n) && !isRaidTrip(t.n) && (t.n < trips.n || t.n > trips.n + TRIP_GAP))) return
+    if (!t || (!isGymTrip(t.n) && !isLairTrip(t.n) && !isRaidTrip(t.n) && !isTrialTrip(t.n) && (t.n < trips.n || t.n > trips.n + TRIP_GAP))) return
     const all = [partner, ...queue, ...graduates]
     if (new Set(t.squad.map((e) => e.uid)).size !== t.squad.length) return
     const squad = t.squad.flatMap((e) => all.find((m) => m.uid === e.uid) ?? [])
@@ -1323,6 +1343,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     if (isGymTrip(t.n)) { goGym(t, squad, day); return }
     if (isLairTrip(t.n)) { goLair(t, squad, day); return }
     if (isRaidTrip(t.n)) { goRaid(t, squad, day); return }
+    if (isTrialTrip(t.n)) { goTrial(t, squad, day); return }
     // which kind of way it was depends only on its number and its place, so any world gives the same answer
     const lead = t.way === 'here' ? null : leadsOf(t.place, t.n, { regions, badges: 0, own: () => false, best: 1 }, t.pace === 'far')[t.way]
     const kind = lead?.kind ?? 'here'
@@ -2924,7 +2945,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     row,
     ring,
     trips: {
-      arena, doors: doors && doorsOf(doors, earnedNow()),
+      arena, trials, doors: doors && doorsOf(doors, earnedNow()),
       on: Boolean(last && v24On(last.day)), bank: Math.max(0, trips.bank), n: trips.n, from: trips.from, at: trips.at, reach: trips.reach, wind: { bank: Math.max(0, wind.bank), today: wind.today, week: wind.days.length }, open: PLACE_IDS.filter((b) => placeOpen(b, inv, trips.reach)),
       best: Math.max(...[partner, ...queue, ...graduates].map((m) => levelOf(m.xp))), badges: badgesNow(),
       edges: edgesOf(facts[facts.length - 1]), log: trips.log, quests, towns, night, done: placesDone, raid: last && weekOfRaid(last.day) !== raid.week ? { ...raid, week: weekOfRaid(last.day), stars: 0, tries: 0 } : raid,
