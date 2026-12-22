@@ -85,6 +85,8 @@ export const ROUTES: Record<Biome, Route> = {
   pass: { name: 'Wyrm Pass', line: 'The last road up. The oldest ones nest here.', lv: 18, to: ['cliff', 'snow'] },
 }
 export const PLACE_IDS = Object.keys(ROUTES) as Biome[]
+/** Places in a sentence: A, B and C. */
+export const placesSaid = (all: readonly Biome[]): string => all.map((b) => ROUTES[b].name).join(', ').replace(/, ([^,]*)$/, ' and $1')
 /** Trips to the places beside a closed one that find the way in. (A place bought in the Rare shop is open at once, as before.) */
 export const SCOUT = 3
 export const scouted = (b: Biome, at: Partial<Record<Biome, number>>): number => ROUTES[b].to.reduce((n, x) => n + (at[x] ?? 0), 0)

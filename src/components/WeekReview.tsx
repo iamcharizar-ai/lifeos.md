@@ -1,5 +1,5 @@
 // Last week, in one card: what happened, what got better, and one thing to aim at. It waits folded until it is closed; nothing is owed for skipping it.
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AREA_NAME, type Aim, type Week } from '../lib/weekReview'
 
 export interface WeekCtx { week: Week; closed: boolean; /** the aim standing for the week after the one looked back on */ aim: Aim | null; onClose: (aim: Aim | null) => void; onReopen: () => void }
@@ -7,6 +7,9 @@ const range = (m: string): string => { const a = new Date(m + 'T12:00:00'), b = 
 
 export function WeekReview({ week, closed, aim, onClose, onReopen }: WeekCtx) {
   const [pick, setPick] = useState<Aim | null>(aim ?? (week.suggest ? { area: week.suggest.area, days: week.suggest.days } : null))
+  // two taps before the screen has caught up are one
+  const sent = useRef(false)
+  useEffect(() => { sent.current = false }, [closed])
   if (closed) return <p className="week-closed">Last week is closed. <button type="button" onClick={onReopen}>Open it again</button></p>
   const areas = week.areas
   return (
@@ -25,7 +28,7 @@ export function WeekReview({ week, closed, aim, onClose, onReopen }: WeekCtx) {
         {week.suggest && <p className="week-line">{AREA_NAME[week.suggest.area]} slipped: {week.suggest.why}.</p>}
         <div className="week-pick" role="group" aria-label="What to aim at">{areas.map((a) => <button key={a.area} type="button" aria-pressed={pick?.area === a.area} onClick={() => setPick(pick?.area === a.area ? null : { area: a.area, days: Math.max(1, Math.min(6, a.days + (a.days < 6 ? 1 : 0))) })}>{AREA_NAME[a.area]}</button>)}</div>
         {pick && <div className="week-days"><button type="button" aria-label="Fewer days" disabled={pick.days <= 1} onClick={() => setPick({ ...pick, days: pick.days - 1 })}>−</button><b>{AREA_NAME[pick.area]} on {pick.days} {pick.days === 1 ? 'day' : 'days'}</b><button type="button" aria-label="More days" disabled={pick.days >= 7} onClick={() => setPick({ ...pick, days: pick.days + 1 })}>+</button></div>}
-        <button type="button" className="neo-button neo-card-yellow week-close" onClick={() => onClose(pick)}>{pick ? 'Close the week with this aim' : 'Close the week'}</button>
+        <button type="button" className="neo-button neo-card-yellow week-close" onClick={() => { if (!sent.current) { sent.current = true; onClose(pick) } }}>{pick ? 'Close the week with this aim' : 'Close the week'}</button>
       </div>
     </details>
   )

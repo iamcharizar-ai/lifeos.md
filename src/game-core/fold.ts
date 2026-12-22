@@ -153,6 +153,8 @@ export type Moment =
   | { kind: 'review'; day: string; n: number }
   /** a new adventure: something opened (doors.ts) */
   | { kind: 'door'; day: string; id: DoorId }
+  /** version 24: a trip found the way to somewhere new: `id` the first of them, `all` every one, and where it set out from */
+  | { kind: 'road'; day: string; id: Biome; all: Biome[]; from: Biome }
   /** a Strong workout dropped a piece of training gear, and a full set of seven turned into a Red Shard (`n` counts sets for life) */
   | { kind: 'gear'; day: string; item: string }
   | { kind: 'kit'; day: string; n: number; shard: boolean }
@@ -1388,6 +1390,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     bump('trips')
     const line: TripLog = { day, n: t.n, place: t.place, kind, how: 'found', squad: t.squad.map((e) => e.uid), fought: [], xp: 0, ...(t.pace ? { pace: t.pace } : {}), ...(opened.length ? { found: opened } : {}) }
     trips.log.push(line)
+    if (opened.length) moments.push({ kind: 'road', day, id: opened[0], all: opened, from: t.place })
     // a trip to where the legend lives finds the next sign of it, whatever else it was for
     if (quests.now && kind !== 'here' && t.place === quests.now.place && quests.now.signs < quests.now.need) line.sign = ++quests.now.signs
     for (const m of squad) m.trips = (m.trips ?? 0) + 1

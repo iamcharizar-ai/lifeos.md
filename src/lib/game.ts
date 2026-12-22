@@ -15,6 +15,7 @@ import type { ShedState } from '../woodshed-core/model.ts'
 import { isGym, leaderOf } from '../game-core/fold.ts'
 import { newsKey } from '../game-core/events.ts'
 import { DOORS } from '../game-core/doors.ts'
+import { placesSaid } from '../game-core/trips.ts'
 import { LEAGUES, lineup } from '../game-core/gyms.ts'
 import { itemName as shopName } from '../game-core/economy.ts'
 import { REGIONS, v22On } from '../game-core/rules.ts'
@@ -140,6 +141,8 @@ export function momentText(m: Moment): { title: string; line: string; form?: str
         : m.what === 'catch' ? { title: 'Boss caught!', line: `${m.shiny ? 'A shiny ' : ''}${nameOf(m.form)} is in your Box.`, form: m.form, shiny: m.shiny }
         : m.what === 'miss' ? { title: 'It broke free', line: `${nameOf(m.form)} shook off throw ${m.n}.`, form: m.form }
         : { title: 'The boss left', line: `${nameOf(m.form)} is gone. Another comes on Monday.`, form: m.form }
+    case 'road':
+      return { title: 'A new road', line: `You found the way to ${placesSaid(m.all)}.` }
     case 'door':
       return { title: `${DOORS[m.id].name} is open`, line: `${DOORS[m.id].news} In the Pokedex.` }
     case 'review':
