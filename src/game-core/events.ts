@@ -1,6 +1,7 @@
 // The two kinds of ledger event the game reads directly, turned into what
 // facts.ts takes. Pokedex and Life OS both call these, so the two apps cannot
 // read the same event differently.
+import { readCare, type CareDay } from './contest.ts'
 import type { BodyFacts, ItemUse } from './facts.ts'
 import type { Moment } from './fold.ts'
 import { V17_START, isTag, type Tag } from './rules.ts'
@@ -16,7 +17,7 @@ export interface GameEvent {
 export const BODY_EVENT = 'vitals'
 /** Written by the Pokedex when something is chosen by hand (who is next, a branch, who leads, which form shows): `{ item, uid, what, to? }`. */
 export const USE_EVENT = 'item_use'
-/** Written by Life OS for today only: `{ habits: JSON [{ id, tier, tag }] }`, the list as it stood that day. See listsOf for which one stands. */
+/** Written by Life OS for today only: `{ habits: JSON [{ id, tier, tag }], care?: JSON { skin: 0-1, ... } }` (contest.ts), the list as it stood that day. See listsOf for which one stands. */
 export const LIST_EVENT = 'day_list'
 
 const BODY_FIELDS = ['sleepScore', 'steps', 'recovery', 'deepMin', 'waterMl', 'foodLogged', 'cardioMin'] as const
@@ -92,6 +93,13 @@ export function usesOf(events: GameEvent[]): ItemUse[] {
   for (const ev of events)
     if (ev.type === USE_EVENT && typeof ev.payload?.uid === 'string' && typeof ev.payload?.what === 'string')
       out.push({ day: ev.day, item: typeof ev.payload.item === 'string' ? ev.payload.item : '', uid: ev.payload.uid, what: ev.payload.what, ...(typeof ev.payload.to === 'string' ? { to: ev.payload.to } : {}) })
+  return out
+}
+
+/** day → how well each part of looking after yourself went. The last row of a day that says anything about it stands. Pass events oldest first. */
+export function careOf(events: GameEvent[]): Record<string, CareDay> {
+  const out: Record<string, CareDay> = {}
+  for (const ev of events) if (ev.type === LIST_EVENT && ev.payload?.care !== undefined) { const c = readCare(ev.payload.care); if (c) out[ev.day] = c; else delete out[ev.day] }
   return out
 }
 

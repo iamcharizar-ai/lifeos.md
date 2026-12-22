@@ -46,6 +46,9 @@ import type { WeekCtx } from './components/WeekReview'
 import { GUITAR_HABIT, applyShedEvents, sessionToday, useShed } from './lib/guitarLink'
 import { useGame } from './lib/game'
 import { applyGameEvents, getGameLink, sealUse, sleepMeasured, sleepState, useGameLink } from './lib/gameLink'
+import { getPlan, savePlan, usePlan, type Started } from './lib/routines/store'
+import { answered, careToday, itemKey, itemsToday, settled as settledPlan, type Plan, type Shown } from './lib/routines/rules'
+import { useSavedWeigh, weighDue } from './lib/weighDay'
 import { useHealthCheck, useVitalsRefresh } from './lib/healthCheck'
 import { listAdds, toldOf, toldPayload } from './game-core/events.ts'
 import { SLEEP_DONE, SLEEP_HABIT, V13_START } from './game-core/rules.ts'
@@ -121,6 +124,23 @@ export default function App() {
     if (!coalesce) return emitConfig(next)
     emitTimer.current = window.setTimeout(() => emitConfig(getConfig()), 500)
   }
+
+  // ── the plan: routines with steps, and what comes round now and then (lib/routines) ──
+  const myPlan = usePlan()
+  const planTimer = useRef<number | undefined>(undefined)
+  const emitPlan = useCallback(() => { const p = getPlan(); if (p) cloud.emit('routines', { plan: JSON.stringify(p) }) }, [cloud])
+  const pushPlan = useCallback((next: Plan, coalesce = false) => {
+    savePlan(next)
+    window.clearTimeout(planTimer.current)
+    if (coalesce) planTimer.current = window.setTimeout(() => { planTimer.current = undefined; emitPlan() }, 700)
+    else { planTimer.current = undefined; emitPlan() }
+  }, [emitPlan])
+  // an edit still waiting to go out goes when the page is left
+  useEffect(() => {
+    const out = () => { if (planTimer.current === undefined) return; window.clearTimeout(planTimer.current); planTimer.current = undefined; emitPlan() }
+    window.addEventListener('pagehide', out)
+    return () => window.removeEventListener('pagehide', out)
+  }, [emitPlan])
 
   // ── linked habits (Arbor block, Strong-fed Gym) ──
   const arbor = useArbor()
@@ -264,6 +284,9 @@ export default function App() {
   }, [settled, session, shed, ticks, today, cloud])
 
   const link = useGameLink()
+  // the weekly weigh-in: the newer of the ledger's weight and one just saved here
+  const savedWeigh = useSavedWeigh()
+  const weighed = savedWeigh && (!link.weigh || savedWeigh.day >= link.weigh.day) ? savedWeigh : link.weigh
   // while Sleep waits for today's reading, ask whether Google has the night (and fetch it if it does)
   const sleepCheck = useHealthCheck(sleepState(link, today) === 'waiting')
   // keep Steps and Water current while one of them is on the checklist and the app is open
@@ -288,16 +311,20 @@ export default function App() {
   // other's list for ever.
   useEffect(() => {
     if (!settled || habits.length === 0) return
-    const list = habits.filter((h) => isActiveOn(h, today)).map((h) => ({ id: h.id, tier: h.tier, tag: domainOf(h) }))
-    if (list.length === 0) return
+    const own = habits.filter((h) => isActiveOn(h, today)).map((h) => ({ id: h.id, tier: h.tier, tag: domainOf(h) }))
+    if (own.length === 0) return
+    // something that came round is on the day's list only once it is done: it pays, and left undone it never costs a perfect day
+    const list = [...own, ...(myPlan ? itemsToday(myPlan, ticks, today).filter((x) => x.done).map((x) => ({ id: x.key, tier: x.tier, tag: 'routine' as const })) : [])]
     const stands = link.lists[today]
-    if (!listAdds(stands, list, today)) return
-    const payload = { habits: JSON.stringify(list) }
+    // how well each part of looking after yourself went, for the game's contests: how much, never what
+    const care = JSON.stringify(myPlan ? careToday(myPlan, ticks, today, new Set(own.map((h) => h.id))) : {}), said = JSON.stringify(link.care[today] ?? {})
+    if (!listAdds(stands, list, today) && care === said) return
+    const payload = { habits: JSON.stringify(list), ...(care !== said || care !== '{}' ? { care } : {}) }
     const sentKey = `lifeos.listsent.${today}`
-    try { if (localStorage.getItem(sentKey) === payload.habits) return; localStorage.setItem(sentKey, payload.habits) } catch { /* private mode: it may be sent once more */ }
+    try { const all = payload.habits + care; if (localStorage.getItem(sentKey) === all) return; localStorage.setItem(sentKey, all) } catch { /* private mode: it may be sent once more */ }
     applyGameEvents([{ type: 'day_list', day: today, at: new Date().toISOString(), payload }])
     cloud.emit('day_list', payload, today)
-  }, [settled, link.lists, habits, today, cloud])
+  }, [settled, link.lists, link.care, habits, myPlan, ticks, today, cloud])
 
   // Once the band reports sleep, the Sleep habit follows last night's score
   // (done at SLEEP_DONE or more) instead of a hand tick.
@@ -386,6 +413,25 @@ export default function App() {
     if (on) cloud.emit('tick', { habitId, at }, day)
     else cloud.emit('untick', { habitId }, day)
   }
+
+  /** Tick or un-tick several things at once, on today. */
+  const setKeys = (on: string[], off: string[] = []) => {
+    const at = new Date().toISOString(), was = ticks[today] ?? {}, add = on.filter((k) => !was[k]), drop = off.filter((k) => was[k])
+    if (!add.length && !drop.length) return
+    setTicks((prev) => { const d = { ...(prev[today] ?? {}) }; for (const k of add) d[k] = at; for (const k of drop) delete d[k]; return { ...prev, [today]: d } })
+    for (const k of add) cloud.emit('tick', { habitId: k, at })
+    for (const k of drop) cloud.emit('untick', { habitId: k })
+  }
+  const finishRoutine = (owner: string, isItem: boolean, shown: Shown[], done: string[]) => {
+    if (!myPlan) return
+    const kept = shown.filter((s) => s.kept), did = kept.filter((s) => done.includes(s.id))
+    const next = did.reduce((p, s) => (s.rule ? settledPlan(p, s.key, s.rule, ticks, today) : p), myPlan)
+    if (next !== myPlan) pushPlan(next)
+    setKeys([isItem ? itemKey(owner) : owner, ...did.map((s) => s.key)], kept.filter((s) => !done.includes(s.id)).map((s) => s.key))
+    try { navigator.vibrate?.([14, 40, 22]) } catch { /* no vibration here */ }
+  }
+  const undoRoutine = (owner: string, isItem: boolean, shown: Shown[]) => setKeys([], [isItem ? itemKey(owner) : owner, ...shown.filter((s) => s.kept).map((s) => s.key)])
+  const startPlan = (s: Started) => { pushConfig({ ...getConfig(), habits: s.habits, at: new Date().toISOString(), source: 'app' }); pushPlan(s.plan) }
 
   // After midnight, before the band has read the night: the new day can be started by hand (one `day_start` for the date)
   const startDay = () => {
@@ -531,6 +577,8 @@ export default function App() {
             linked={{ workout: workouts[today], gymNext: nextGymDay(workouts, today).name, arbor: arborToday, guitar: guitarToday, sleep: { state: sleepState(link, today), night: link.nights[today], check: sleepCheck }, vitals: { steps: link.body[today]?.steps, waterMl: link.water[today] } }}
             weekly={weekly}
             week={week}
+            weigh={settled && weighDue(today, weighed) ? { last: weighed } : null}
+            planCtx={{ plan: myPlan, reserved: getConfig().deleted, onPlan: pushPlan, onFinish: finishRoutine, onUndo: undoRoutine, onAnswer: (q, yes) => myPlan && pushPlan(answered(myPlan, q, yes, today)), onTick: (k, on) => setKeys(on ? [k] : [], on ? [] : [k]), onStart: startPlan }}
             aim={aim ? { ...aim, have: aimNow(aim, facts, link.exercise, today) } : null}
           />
         )}

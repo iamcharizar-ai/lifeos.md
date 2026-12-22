@@ -51,6 +51,10 @@ In the Monthly graph the Steps, Water and Sleep rows show their number in the bo
 
 Google Health also receives nights from other apps through Health Connect (Samsung Health sent every night until the Air arrived on 21 Oct 2026). Those are one stage-less "ASLEEP" block. A night with stages (deep, light, REM: the band's) always beats one without; between two of a kind the longest wins. A night only another app saw still counts, so a night without the band is not lost.
 
+## Logging from Life OS
+
+Two things are typed into Life OS and created in Google Health by the server: a weekly weight (`/api/weigh`; the bar is due from Wednesday until a weight is in, and a tap opens the window) and a drink (`/api/water` with `{ml}`, 500 when it does not say; a tap on the Water tile opens the window). The sign-in must include `health_metrics_and_measurements.writeonly` and `nutrition.writeonly` on top of its read scopes; then put the new `GOOGLE_REFRESH_TOKEN` on Vercel and redeploy. There is no undo here: remove a mistake in Google Health.
+
 ## Run it
 
 ```

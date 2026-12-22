@@ -5,7 +5,7 @@
 // themselves and folded by the shared core, so this app and the Pokedex read
 // them the same way. Cached locally so the partner strip is right offline.
 import { useSyncExternalStore } from 'react'
-import { BODY_EVENT, LIST_EVENT, USE_EVENT, bodyOf, exerciseOf, listsOf, sleepOf, usesOf, type ExerciseDay, type GameEvent, type SleepNight } from '../game-core/events.ts'
+import { BODY_EVENT, LIST_EVENT, USE_EVENT, bodyOf, careOf, exerciseOf, listsOf, sleepOf, usesOf, type ExerciseDay, type GameEvent, type SleepNight } from '../game-core/events.ts'
 import { bandFrom, type BodyFacts, type FactsInput } from '../game-core/facts.ts'
 import { BOSS_DAY_EVENT, CARD_EVENT, bossOf, type BossInput } from '../game-core/boss.ts'
 import { isOptIn } from '../game-core/journey.ts'
@@ -15,6 +15,7 @@ import { SLEEP_HABIT } from '../game-core/rules.ts'
 import { DAY_START_EVENT } from '../game-core/day.ts'
 import { strongMarks } from '../game-core/strong.ts'
 import type { DayMarks } from '../game-core/facts.ts'
+import { lastWeigh, type Weigh } from './weighDay.ts'
 
 type Stored = GameEvent & { device?: string; inserted_at?: string }
 
@@ -22,6 +23,8 @@ export interface GameLink {
   body: Record<string, BodyFacts>
   /** day → the habit list as it stood that day */
   lists: Record<string, { id: string; tier: string }[]>
+  /** day → how well each part of looking after yourself went, for the game's contests */
+  care: ReturnType<typeof careOf>
   /** first day the band reported a sleep score; null = no band yet */
   band: string | null
   /** day → the night that ended on it, as the band reported it (bed and wake times, stages, score) */
@@ -30,6 +33,8 @@ export interface GameLink {
   started: string[]
   /** day → millilitres of water logged in Google Health. Mirrors the game’s hydration reading for the Water tile */
   water: Record<string, number>
+  /** the latest weight the ledger holds. Read only here (the weekly weigh-in) */
+  weigh: Weigh | null
   /** day → exercise recorded in Google Health, for the condition strip (the game reads the cardio minutes from `body`) */
   exercise: Record<string, ExerciseDay>
   /** what the game reads on that day, in the adventure that day belongs to (game-core/adventure.ts): what was done in another is not in it */
@@ -43,7 +48,7 @@ const listeners = new Set<() => void>()
 // the day too: one sync writes a row for each day it read, at one time, and two days can say the very same thing
 const keyOf = (e: Stored): string => `${e.device ?? ''}|${e.at}|${e.day}|${e.type}|${JSON.stringify(e.payload)}`
 /** Everything in a `vitals` row that something here or in the game reads. A row holds only what changed, so any one of them may come alone. */
-const READ = ['sleepScore', 'steps', 'recovery', 'waterMl', 'foodLogged', 'cardioMin', 'cardioN', 'cardioM', 'cardioKinds', 'walkMin', 'mixedMin', 'unsortedMin', 'sleepMin', 'awakeMin', 'deepMin', 'remMin', 'lightMin', 'bed', 'wake']
+const READ = ['weightKg', 'sleepScore', 'steps', 'recovery', 'waterMl', 'foodLogged', 'cardioMin', 'cardioN', 'cardioM', 'cardioKinds', 'walkMin', 'mixedMin', 'unsortedMin', 'sleepMin', 'awakeMin', 'deepMin', 'remMin', 'lightMin', 'bed', 'wake']
 // a vitals row matters here only when it carries something the game reads
 const relevant = (e: Stored): boolean =>
   e.type === USE_EVENT || e.type === LIST_EVENT || e.type === DAY_START_EVENT || e.type === CARD_EVENT || e.type === BOSS_DAY_EVENT ||
@@ -91,7 +96,7 @@ export const sealUse = (today: string, payload: Record<string, string>): { uid: 
 const derive = (): GameLink => {
   const sorted = inOrder(events)
   const body = bodyOf(sorted)
-  return { water: waterOf(sorted), exercise: exerciseOf(sorted), body, game: rowsOn(events), lists: listsOf(sorted), band: bandFrom({ habits: [], ticks: {}, today: '', body }), nights: sleepOf(sorted), started: [...new Set(sorted.filter((e) => e.type === DAY_START_EVENT).map((e) => e.day))] }
+  return { weigh: lastWeigh(sorted), water: waterOf(sorted), exercise: exerciseOf(sorted), body, game: rowsOn(events), lists: listsOf(sorted), care: careOf(sorted), band: bandFrom({ habits: [], ticks: {}, today: '', body }), nights: sleepOf(sorted), started: [...new Set(sorted.filter((e) => e.type === DAY_START_EVENT).map((e) => e.day))] }
 }
 let state: GameLink = derive()
 

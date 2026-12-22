@@ -171,6 +171,108 @@ function settled(events) {
 	});
 }
 //#endregion
+//#region src/game-core/contest.ts
+const CARES = [
+	"skin",
+	"hair",
+	"body",
+	"smile"
+];
+/** A part counts for the day from here up, so one small step left out does not lose it. */
+const CARE_DAY = .6;
+const CONTESTS = {
+	skin: {
+		name: "Beauty",
+		what: "Skincare",
+		days: [
+			7,
+			21,
+			50,
+			100
+		]
+	},
+	hair: {
+		name: "Coolness",
+		what: "Hair",
+		days: [
+			3,
+			9,
+			21,
+			43
+		]
+	},
+	body: {
+		name: "Toughness",
+		what: "Body care",
+		days: [
+			7,
+			21,
+			50,
+			100
+		]
+	},
+	smile: {
+		name: "Cuteness",
+		what: "Teeth",
+		days: [
+			7,
+			21,
+			50,
+			100
+		]
+	}
+};
+const RANKS = [
+	"Normal",
+	"Super",
+	"Hyper",
+	"Master"
+];
+const PAYS = [
+	{ coins: 300 },
+	{
+		coins: 600,
+		gems: 15
+	},
+	{
+		coins: 1e3,
+		gems: 30,
+		items: { "full-incense": 1 }
+	},
+	{
+		coins: 2e3,
+		gems: 60,
+		items: { "rare-candy": 2 }
+	}
+];
+const contestKey = (c) => `contest:${c}`;
+const ribbonId = (c, rank) => `ribbon-${c}-${rank}`;
+const RIBBONS = CARES.flatMap((c) => RANKS.map((r, i) => ({
+	id: ribbonId(c, i),
+	name: `${CONTESTS[c].name} Ribbon${i ? ` ${r}` : ""}`,
+	text: `${CONTESTS[c].what} looked after on ${CONTESTS[c].days[i]} days`,
+	group: "contest",
+	key: contestKey(c),
+	n: CONTESTS[c].days[i],
+	reward: PAYS[i]
+})));
+/** Read off a day's list row: only parts there are, only shares that are shares. Null when there is nothing. */
+function readCare(raw) {
+	try {
+		const o = JSON.parse(String(raw)), out = {};
+		for (const c of CARES) {
+			const v = o?.[c];
+			if (typeof v === "number" && v >= 0 && v <= 1) out[c] = v;
+		}
+		return Object.keys(out).length ? out : null;
+	} catch {
+		return null;
+	}
+}
+const caredFor = (d) => CARES.filter((c) => (d?.[c] ?? 0) >= CARE_DAY);
+/** Everything that was due that day was looked after. */
+const wellKept = (d) => Boolean(d) && caredFor(d).length > 0 && CARES.every((c) => d[c] === void 0 || d[c] >= .6);
+//#endregion
 //#region src/game-core/legacy/rules.ts
 /** Days before this are not part of the game. */
 const GAME_START = "2026-10-03";
@@ -672,6 +774,16 @@ function usesOf(events) {
 		what: ev.payload.what,
 		...typeof ev.payload.to === "string" ? { to: ev.payload.to } : {}
 	});
+	return out;
+}
+/** day → how well each part of looking after yourself went. The last row of a day that says anything about it stands. Pass events oldest first. */
+function careOf(events) {
+	const out = {};
+	for (const ev of events) if (ev.type === "day_list" && ev.payload?.care !== void 0) {
+		const c = readCare(ev.payload.care);
+		if (c) out[ev.day] = c;
+		else delete out[ev.day];
+	}
 	return out;
 }
 function parseList(raw) {
@@ -4100,9 +4212,11 @@ function factsFor(input, day, band = bandFrom(input)) {
 			p: whole
 		};
 	}
+	const care = input.care?.[day];
 	return {
 		day,
 		habits,
+		...care ? { care } : {},
 		...body ? { body } : {},
 		...uses?.length ? { uses } : {},
 		...marks ? { marks } : {},
@@ -16050,7 +16164,11 @@ const STREAK_FEATS = [
 ];
 const STREAK_IDS = new Set(STREAK_FEATS.map((f) => f.id));
 /** Every feat there is: the old ones, then the streak road. Whether one is live is `featLive`. */
-const FEATS = [...FEATS$1, ...STREAK_FEATS];
+const FEATS = [
+	...FEATS$1,
+	...STREAK_FEATS,
+	...RIBBONS
+];
 /** From version 22 the feats are milestones: every run (7, 30, 100 in a row) goes, because the Battle Frontier is the one streak system. The week running that pays the Key Stone stays. From version 23 the streak road beyond the Tower is back. */
 const featLive = (f, day) => STREAK_IDS.has(f.id) ? v23On(day) : !v22On(day) || f.group !== "run" || f.id === "work7";
 /** What a feat pays from version 22: shards come from tracks and nowhere else, so a feat pays gems and its other things. */
@@ -22700,6 +22818,14 @@ function foldGame(facts, opts = {}) {
 			meal: f.body.foodLogged === 1
 		};
 		days.push(result);
+		if (f.care) {
+			for (const c of caredFor(f.care)) bump(contestKey(c));
+			if (wellKept(f.care) && heartsOf(partner) < HEART_CAP) {
+				partner.fed = (partner.fed ?? 0) + 1;
+				result.groomed = partner.form;
+				noteHearts(f.day);
+			}
+		}
 		if (v24On(f.day)) {
 			trips.bank = Math.min(6, trips.begun ? Math.max(0, trips.bank) : 3);
 			wind.bank = trips.begun ? Math.max(0, Math.min(2, wind.bank)) : 1;
@@ -40869,6 +40995,7 @@ function buildSnapshot(rows, opts) {
 		arbor: arborState,
 		shed: shedState,
 		lists,
+		care: careOf(sorted),
 		body,
 		uses: usesOf(done),
 		boss: bossOf(done),

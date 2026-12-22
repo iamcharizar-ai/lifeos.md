@@ -40,11 +40,21 @@ Three habits are fed by other apps through the same event ledger and wear those 
 
 `src/arbor-core/` is copied from the Arbor repo (`npm run core` there): the skill tree, the coach and the pixel figures. Do not edit it here.
 
+## Routines, and what comes round now and then
+
+A habit can hold **steps** (⋯ → Steps): each with its small details, in the order they are done. A step can be for every time, for some days of the week, for every so many days after it was last done, or one that grows (twice a week, then every other night, then nightly) and asks before it does. Tick the row's box for all of it, or tap the row and tick the steps you did. An everyday step left out lapses; a step with a rule waits, and is never doubled.
+
+**Now and then** holds what is not daily. It shows only when it is due, stays until it is ticked, and counts the next time from that tick. It can be put off for as long as you say. Done, it joins the day's list for the game; left undone, it never costs a perfect day.
+
+The day falls into parts (waking, morning, day, gym, evening) once anything is given one. A whole plan can be written in a file and read in with **Open a plan file**: it shows what would change, and changes nothing until it is started. Nothing personal is in this repository: a plan is data, kept like the habits (`routines` rows, `src/lib/routines/`). The rules are pure and tested (`server/routines.test.ts`).
+
+For the game's contests, the day's list also says how much of each part of looking after yourself was done (skin, hair, body, smile: 0 to 1), never what it was.
+
 ## Sunday reset and the month-end review
 
 Two things that are not daily habits live on the Daily screen. Neither pays XP or appears in the Monthly graph.
 
-- **Sunday reset** is its own panel (lavender, dashed cut-line) with its own list of one-off tasks — cut nails, face pack, clean the room, watch a film. On Sundays it is a checklist that starts clear each week. Monday to Saturday the tasks are hidden; only a folded "Sunday reset" bar remains, and opening it lets you add, rename, reorder and delete tasks. The list syncs between devices (`sunday` events); each tick is an ordinary `tick` event with the id `sun:<task>`.
+- **Sunday reset** (shown only while its list has something in it) is its own panel (lavender, dashed cut-line) with its own list of one-off tasks — cut nails, face pack, clean the room, watch a film. On Sundays it is a checklist that starts clear each week. Monday to Saturday the tasks are hidden; only a folded "Sunday reset" bar remains, and opening it lets you add, rename, reorder and delete tasks. The list syncs between devices (`sunday` events); each tick is an ordinary `tick` event with the id `sun:<task>`.
 - **Month-end review** appears at the top of Today on the last day of every month and stays there, month after month, until you tap it. Its "Graph" button jumps to that month on the Monthly tab. A review is a `tick` with the id `month-review`, filed under the first day of the month it closes. The first month that can owe a review is September 2026 (`FIRST_REVIEW_YM` in `src/lib/monthReview.ts`).
 
 ## The game

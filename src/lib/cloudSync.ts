@@ -26,6 +26,7 @@ import { applyGameEvents } from './gameLink'
 import { currentDay } from './day'
 import { inOrder } from '../game-core/order.ts'
 import { SEED_AT, applySundayList, getSundayList, type SundayTask } from './sundayTasks'
+import { applyPlan, planRow } from './routines/store'
 import { loadRows, saveRows } from './rowCache'
 
 /** The sleep habit Vitals can tick, and how early "on time" is (the habit says 10; half an hour of grace). */
@@ -66,6 +67,8 @@ export type EventType =
   | 'boss_day'
   // written here when the day is started by hand before the band's reading arrived (game-core/day.ts)
   | 'day_start'
+  // the routines and what comes round now and then (lib/routines): each row is the whole plan
+  | 'routines'
 
 export interface LifeEvent {
   device: string
@@ -312,6 +315,13 @@ function applyEvent(ev: LifeEvent, s: CloudSetters): void {
         /* malformed payload — ignore */
       }
       break
+    case 'routines':
+      try {
+        applyPlan(JSON.parse(String(p.plan)), ev.at)
+      } catch {
+        /* malformed payload — ignore */
+      }
+      break
     case 'month':
       // A sealed month from any device. First seal wins, so this is idempotent.
       try {
@@ -374,6 +384,8 @@ function seedEvents(snap: CloudSnapshot, device: string): LifeEvent[] {
       type: 'sunday',
       payload: { tasks: JSON.stringify(sunday.tasks) },
     })
+  const plan = planRow()
+  if (plan) out.push({ device, at: plan.at, day: plan.at.slice(0, 10), type: 'routines', payload: { plan: JSON.stringify(plan.plan) } })
   return out
 }
 

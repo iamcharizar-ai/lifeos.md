@@ -1,9 +1,12 @@
 // Steps and Water: tiles that fill with the day.
 //
 // The tile is the progress bar: the share of the goal done is the share of the row that is coloured, so 5,000 of
-// 10,000 steps is half a tile. Google Health fills them, so nothing here is tappable. Under 100% it shows the
+// 10,000 steps is half a tile. Google Health fills them. A tap on Water opens the window that logs a drink there; Steps
+// cannot be typed in, so it does nothing. Under 100% it shows the
 // percentage and pays nothing (the habit is only ticked at the goal, see lib/vitalHabits.ts); at 100% it pays.
 // Water also has bubbles rising in the part that is full (sprites cut from the artist's sheet, src/assets/bubbles).
+import { useState, type KeyboardEvent } from 'react'
+import { WaterSheet } from './LogSheets'
 import bubbleL from '../assets/bubbles/bubble-l.png'
 import bubbleM from '../assets/bubbles/bubble-m.png'
 import bubbleS from '../assets/bubbles/bubble-s.png'
@@ -36,15 +39,15 @@ export function VitalTile({ kind, name, emoji, reading, ticked, xp }: { kind: Vi
   const pct = full ? 100 : p.pct
   const fmt = kind === 'steps' ? num : litres
   const unit = kind === 'steps' ? ' steps' : ''
-  const sub = p.value === null ? 'Waiting for Google Health' : full ? `Goal reached · ${fmt(p.value)}${unit}` : `${fmt(p.value)} of ${fmt(p.goal)}${unit}`
+  const sub = p.value === null ? (kind === 'water' ? 'Tap to log' : 'Waiting for Google Health') : full ? `Goal reached · ${fmt(p.value)}${unit}` : `${fmt(p.value)} of ${fmt(p.goal)}${unit}`
+  const [open, setOpen] = useState(false), taps = kind === 'water'
+  const press = taps ? { onClick: () => setOpen(true), onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(true) } }, tabIndex: 0, role: 'button', 'aria-haspopup': 'dialog' as const, 'aria-label': `${name}: ${sub}, ${pct} percent. Log a drink` }
+    : { role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct, 'aria-label': `${name}: ${sub}` }
   return (
+    <>
     <div
+      {...press}
       className="vital-body flex min-w-0 flex-1 items-center gap-3 py-2.5"
-      role="progressbar"
-      aria-label={`${name}: ${sub}`}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={pct}
       title={`Filled by Google Health. Counts as done at 100% (${fmt(p.goal)}${unit}) and pays ${xp} XP; below that it pays nothing.`}
       style={{ ['--fill' as string]: `${pct}%` }}
     >
@@ -64,5 +67,7 @@ export function VitalTile({ kind, name, emoji, reading, ticked, xp }: { kind: Vi
       <span className="vital-pct num shrink-0">{pct}%</span>
       <span className="vital-xp num shrink-0">{ticked ? `+${xp}` : xp}</span>
     </div>
+    {open && <WaterSheet drunk={reading ?? 0} onClose={() => setOpen(false)} />}
+    </>
   )
 }

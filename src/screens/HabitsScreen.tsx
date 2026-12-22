@@ -21,6 +21,13 @@ import { WeekReview, type WeekCtx } from '../components/WeekReview'
 import { AREA_NAME, type Aim } from '../lib/weekReview'
 import { ArborTile, GuitarTile, PillarTile, SleepTile, StrongTile, type LinkedCtx } from '../components/LinkedTiles'
 import { VitalTile } from '../components/VitalTile'
+import { WeighCard } from '../components/WeighCard'
+import type { Weigh } from '../lib/weighDay'
+import { DueRow, Row, RoutineSheet, todayLine, type RoutineCtx } from '../components/RoutineSheet'
+import { LoadPlan, NewItem, StepsEditor } from '../components/PlanEditor'
+import { AskCard, Counts } from '../components/PlanCards'
+import { BLOCKS, BLOCK_NAME, awaySaid, itemKey, itemsToday, nextDue, questions, ruleSaid, stepsToday, type Block, type DueItem, type Item, type Plan, type Question, type Shown } from '../lib/routines/rules'
+import type { Started } from '../lib/routines/store'
 import { TrackMark, trackMarkFor, type TrackMarkData } from '../components/TrackMark'
 import { MonthReviews, SundayPanel, type WeeklyCtx } from '../components/WeeklyPanels'
 import { linkOf, useStrongLinked } from '../lib/arborLink'
@@ -33,6 +40,17 @@ export interface HabitActions {
   onDeleteMany: (habitIds: string[]) => void
   onAdd: (draft: { name: string; emoji: string; tier: Tier }) => string | null
   onReorder: (orderedIds: string[]) => void
+}
+/** The plan (lib/routines) and what can be done with it. */
+export interface PlanCtx {
+  plan: Plan | null
+  reserved: readonly string[]
+  onPlan: (plan: Plan, coalesce?: boolean) => void
+  onFinish: RoutineCtx['onFinish']
+  onUndo: RoutineCtx['onUndo']
+  onAnswer: (q: Question, yes: boolean) => void
+  onTick: (key: string, on: boolean) => void
+  onStart: (s: Started) => void
 }
 
 const HANDLE = (
@@ -132,6 +150,7 @@ function RowEditor({
   onToggleLive,
   onDelete,
   onClose,
+  onSteps,
 }: {
   habit: Habit
   live: boolean
@@ -140,6 +159,8 @@ function RowEditor({
   onToggleLive: HabitActions['onToggleLive']
   onDelete: HabitActions['onDelete']
   onClose: () => void
+  /** open the steps inside it */
+  onSteps?: () => void
 }) {
   const [confirm, setConfirm] = useState(false)
   // Text fields are local until blur — otherwise every keystroke would commit a
@@ -195,6 +216,7 @@ function RowEditor({
           >
             {live ? '↓ Move to shelf' : '↑ Put on today'}
           </button>
+          {onSteps && <button type="button" onClick={onSteps} className="neo-button bg-white px-3 py-1.5 text-[11px] font-bold uppercase">Steps</button>}
           {confirm ? (
             <>
               <button
@@ -245,8 +267,13 @@ function ChecklistRow({
   actions,
   linked,
   mark,
+  routine,
+  onSteps,
+  head,
 }: {
   habit: Habit
+  /** the part of the day it opens */
+  head?: React.ReactNode
   ticks: Ticks
   today: string
   open: boolean
@@ -258,6 +285,9 @@ function ChecklistRow({
   linked: LinkedCtx
   /** version 22: the pillar's track and the leader's mark, drawn on the tile with no words */
   mark?: TrackMarkData
+  /** the steps inside it today, when it has any */
+  routine?: { shown: Shown[]; ctx: RoutineCtx }
+  onSteps: () => void
 }) {
   const controls = useDragControls()
   const ticked = Boolean(ticks[today]?.[habit.id])
@@ -281,6 +311,7 @@ function ChecklistRow({
   const pillar = !link && habit.tier === 'pillar'
   const run = useMemo(() => (pillar ? runOf(ticks, habit.id, today) : 0), [pillar, ticks, habit.id, today])
   const strongLinked = useStrongLinked()
+  const [stepsOpen, setStepsOpen] = useState(false)
 
   return (
     <Reorder.Item
@@ -298,6 +329,7 @@ function ChecklistRow({
       transition={{ type: 'spring', stiffness: 600, damping: 42 }}
       whileDrag={{ scale: 1.03, zIndex: 30 }}
     >
+      {head}
       <div
         ref={rowEl}
         className={`neo-button relative flex w-full items-center gap-1 py-1 pl-1 pr-3 text-left ${
@@ -336,6 +368,12 @@ function ChecklistRow({
           <VitalTile kind={link} name={habit.name} emoji={habit.emoji} reading={link === 'steps' ? linked.vitals.steps : linked.vitals.waterMl} ticked={ticked} xp={xp} />
         ) : link === 'woodshed' ? (
           <GuitarTile xp={xp} ticked={ticked} card={linked.guitar} />
+        ) : routine && !pillar ? (
+          <Row emoji={habit.emoji} name={habit.name} sub={todayLine(routine.shown)} done={ticked} onOpen={() => { if (!arranging) setStepsOpen(true) }}
+            onCheck={() => { if (arranging) return; if (ticked) routine.ctx.onUndo(habit.id, false, routine.shown); else routine.ctx.onFinish(habit.id, false, routine.shown, routine.shown.map((s) => s.id)) }}
+            xp={<span ref={xpEl} className="num shrink-0 text-base font-bold text-neo-gray-dark">{ticked ? `+${xp}` : xp}</span>}>
+            {stepsOpen && <RoutineSheet owner={habit.id} name={habit.name} emoji={habit.emoji} shown={routine.shown} done={ticked} ctx={routine.ctx} onClose={() => setStepsOpen(false)} onEdit={() => { setStepsOpen(false); onSteps() }} />}
+          </Row>
         ) : pillar ? (
           <PillarTile name={habit.name} emoji={habit.emoji} xp={xp} ticked={ticked} run={run} onToggle={() => actions.onToggle(habit.id)} xpRef={xpEl} />
         ) : (
@@ -388,6 +426,7 @@ function ChecklistRow({
         <RowEditor
           habit={habit}
           live
+          onSteps={link ? undefined : () => { onOpen(null); onSteps() }}
           ticked={tickCount}
           onEdit={actions.onEdit}
           onToggleLive={actions.onToggleLive}
@@ -506,6 +545,17 @@ function ShelfRow({
   )
 }
 
+/** What comes round and is not due today: when it is, and the way in to change it. */
+function Coming({ plan, ticks, today, onEdit }: { plan: Plan; ticks: Ticks; today: string; onEdit: (id: string) => void }) {
+  const rows = plan.items.map((x: Item) => ({ x, on: nextDue(x.rule, itemKey(x.id), plan, ticks, today) })).sort((a, b) => (a.on ?? '9999').localeCompare(b.on ?? '9999'))
+  return (
+    <details className="coming neo-card">
+      <summary>Coming up <b>{rows.length}</b></summary>
+      <ul>{rows.map(({ x, on }) => <li key={x.id}><button type="button" onClick={() => onEdit(x.id)}><span aria-hidden>{x.emoji}</span><span className="min-w-0 flex-1"><b>{x.name}</b><small>{ruleSaid(x.rule, plan.marks[itemKey(x.id)])}</small></span><em>{on ? awaySaid(on, today) : 'finished'}</em></button></li>)}</ul>
+    </details>
+  )
+}
+
 function AddHabit({ onAdd }: { onAdd: HabitActions['onAdd'] }) {
   const [open, setOpen] = useState(false)
   const [emoji, setEmoji] = useState('⭐')
@@ -597,6 +647,8 @@ export function HabitsScreen({
   weekly,
   week,
   aim,
+  weigh,
+  planCtx,
 }: {
   /** whole registry, in order */
   habits: Habit[]
@@ -617,7 +669,11 @@ export function HabitsScreen({
   /** last week, looked back on, and what this one is aimed at */
   week: WeekCtx
   aim: (Aim & { have: number }) | null
+  /** the weekly weigh-in, when it is due (lib/weighDay.ts) */
+  weigh: { last: Weigh | null } | null
+  planCtx: PlanCtx
 }) {
+  const dueRef = useRef<DueItem[]>([])
   const [openId, setOpenId] = useState<string | null>(null)
   const [shelfOpen, setShelfOpen] = useState(false)
   // Dragging only works in arrange mode, so a scroll that starts on a row can never reorder it
@@ -659,7 +715,7 @@ export function HabitsScreen({
       if (!showAll) {
         const t0 = Date.now() + 25
         let n = 0
-        for (const h of live) {
+        for (const h of [...live, ...dueRef.current.map((x) => ({ id: x.key, tier: x.tier }))]) {
           const at = todayRaw?.[h.id]
           if (!at || Date.parse(at) + DONE_HIDE_MS > t0) continue
           const row = document.querySelector(`[data-habit-row="${CSS.escape(h.id)}"]`)
@@ -682,7 +738,33 @@ export function HabitsScreen({
     return Number.isNaN(t) || now - t >= DONE_HIDE_MS
   }
   const shown = showAll ? live : live.filter((h) => !isHidden(h.id))
-  const doneHidden = live.filter((h) => isHidden(h.id)).length
+
+  // ── the plan: steps inside a habit, and what comes round today ──
+  const { plan } = planCtx
+  const routineCtx: RoutineCtx | null = plan && { plan, ticks, today, onFinish: planCtx.onFinish, onUndo: planCtx.onUndo, onPlan: planCtx.onPlan }
+  const due = useMemo(() => (plan ? itemsToday(plan, ticks, today) : []), [plan, ticks, today])
+  dueRef.current = due
+  const steps = useMemo(() => Object.fromEntries((plan ? live : []).flatMap((h) => { const s = stepsToday(h.id, plan!.routines[h.id]?.steps, plan!, ticks, today); return s.length ? [[h.id, s] as const] : [] })), [plan, live, ticks, today])
+  const asks = useMemo(() => (plan ? questions(plan, ticks, today, (id) => live.find((h) => h.id === id)?.name) : []), [plan, live, ticks, today])
+  const [editing, setEditing] = useState<{ id: string; item: boolean } | null>(null), [adding, setAdding] = useState(false)
+  const doneHidden = [...live.map((h) => h.id), ...due.map((x) => x.key)].filter(isHidden).length
+  // what comes round stands at the end of its part of the day; the weigh-in is a morning thing
+  const blockOf = (h: Habit): Block | undefined => plan?.routines[h.id]?.block, at = (b?: Block): number => (b ? BLOCKS.indexOf(b) : -1), parts = !arranging && live.some(blockOf)
+  const extra: { block?: Block; key: string; node: React.ReactNode }[] = arranging ? [] : [
+    ...(weigh ? [{ block: 'waking' as const, key: 'weigh', node: <WeighCard today={today} last={weigh.last} /> }] : []),
+    ...due.filter((x) => showAll || !isHidden(x.key)).map((x) => ({ block: x.block, key: x.key, node: <DueRow item={x} shown={stepsToday(x.id, x.steps, plan!, ticks, today)} ctx={routineCtx!} onEdit={() => setEditing({ id: x.id, item: true })} /> })),
+  ]
+  type Entry = { habit: Habit; i: number } | (typeof extra)[number]
+  // each part of the day stands once, in the day's order; inside it the rows keep the order they were given (and Arrange shows that order plainly)
+  const rows = parts ? [...shown].sort((a, b) => at(blockOf(a)) - at(blockOf(b))) : shown
+  const entries: Entry[] = rows.map((habit, i) => ({ habit, i }))
+  for (const x of extra) {
+    // after the last row of its own part, or of the part before it; with no part, first
+    let n = 0
+    if (parts && x.block) entries.forEach((e, i) => { const b = 'habit' in e ? blockOf(e.habit) : e.block; if (b && at(b) <= at(x.block)) n = i + 1 })
+    entries.splice(n, 0, x)
+  }
+  const partName = (e: Entry | undefined): string => { if (!e) return ''; const b = 'habit' in e ? blockOf(e.habit) : e.block; return b ? BLOCK_NAME[b] : 'Any time' }
 
   const tickCounts = useMemo(() => {
     const out: Record<string, number> = {}
@@ -758,23 +840,32 @@ export function HabitsScreen({
         </p>
       )}
 
-      {live.length === 0 ? (
+      {!arranging && asks.map((q) => <AskCard key={q.key} q={q} onAnswer={(yes) => planCtx.onAnswer(q, yes)} />)}
+
+      {live.length === 0 && extra.length === 0 ? (
         <div className="neo-card bg-white px-4 py-6 text-center text-sm font-bold text-neo-gray-dark">
           Nothing on today&apos;s checklist. Add one below, or pull one off the shelf.
         </div>
-      ) : shown.length === 0 ? (
+      ) : entries.length === 0 ? (
         <div className="all-done neo-card neo-card-yellow px-4 py-6 text-center">
           <div className="font-display text-2xl font-bold uppercase tracking-wider">All done</div>
           <div className="mt-1 text-sm font-bold opacity-75">Everything on today&apos;s list is ticked. Tap “show” below to look back over it.</div>
         </div>
       ) : (
-        <Reorder.Group axis="y" values={shown} onReorder={commit} className="space-y-2">
+        <Reorder.Group axis="y" values={rows} onReorder={commit} className="space-y-2">
           <AnimatePresence initial={false}>
-          {shown.map((h, i) => (
+          {entries.map((e, n) => {
+            const head = parts && partName(e) !== partName(entries[n - 1]) ? <h3 className="part-head">{partName(e)}</h3> : null
+            if (!('habit' in e)) return <motion.li key={e.key} layout="position" data-habit-row={e.key} className="list-none" exit={{ opacity: 0, scale: 0.9, height: 0, marginTop: 0, transition: { duration: 0.28 } }}>{head}{e.node}</motion.li>
+            const { habit: h, i } = e
+            return (
             <ChecklistRow
               key={h.id}
+              head={head}
+              routine={routineCtx && steps[h.id] ? { shown: steps[h.id], ctx: routineCtx } : undefined}
+              onSteps={() => setEditing({ id: h.id, item: false })}
               habit={h}
-              onNudge={(dir) => nudge(shown, i, dir)}
+              onNudge={(dir) => nudge(rows, i, dir)}
               arranging={arranging}
               ticks={ticks}
               today={today}
@@ -785,7 +876,8 @@ export function HabitsScreen({
               linked={linked}
               mark={trackMarkFor(game, h)}
             />
-          ))}
+            )
+          })}
           </AnimatePresence>
         </Reorder.Group>
       )}
@@ -811,16 +903,22 @@ export function HabitsScreen({
         <MonthReviews reviews={weekly.reviews} onToggle={weekly.onToggleReview} onOpen={weekly.onOpenMonth}/>
       </details>}
 
-      <SundayPanel
+      {weekly.sunday.tasks.length > 0 && <SundayPanel
         tasks={weekly.sunday.tasks}
         isSunday={weekly.sunday.isSunday}
         ticks={ticks}
         today={today}
         onToggle={actions.onToggle}
         onChange={weekly.sunday.onChange}
-      />
+      />}
 
-      <AddHabit onAdd={actions.onAdd} />
+      <div className="add-two"><AddHabit onAdd={actions.onAdd} /><button type="button" className="neo-button" onClick={() => setAdding(true)}>＋ Now and then</button></div>
+      {plan && plan.items.length > 0 && <Coming plan={plan} ticks={ticks} today={today} onEdit={(id) => setEditing({ id, item: true })} />}
+      {adding && <NewItem plan={plan} today={today} onPlan={planCtx.onPlan} onClose={() => setAdding(false)} />}
+      {editing && (() => {
+        const item = editing.item ? plan?.items.find((x) => x.id === editing.id) : undefined, name = editing.item ? item?.name : habits.find((h) => h.id === editing.id)?.name
+        return name ? <StepsEditor owner={editing.id} item={item} name={name} plan={plan} today={today} onPlan={planCtx.onPlan} onClose={() => setEditing(null)} /> : null
+      })()}
 
       {shelf.length > 0 && (
         <>
@@ -895,6 +993,8 @@ export function HabitsScreen({
       <div className="text-center text-[10px] font-bold text-neo-gray-dark">
         {habits.length} habits in the library
       </div>
+      <div className="text-center"><LoadPlan habits={habits} reserved={planCtx.reserved} today={today} onStart={planCtx.onStart} /></div>
+      {plan && <Counts plan={plan} ticks={ticks} today={today} onTick={planCtx.onTick} />}
     </div>
   )
 }

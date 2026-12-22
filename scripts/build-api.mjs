@@ -15,6 +15,8 @@ const ROUTES = {
   'health-webhook': ['health-webhook'],
   'health-check': ['health-check'],
   'workout-push': ['workout-push'],
+  weigh: ['weigh'],
+  water: ['water'],
   ai: ['ai', 'ai/[token]'],
   mcp: ['mcp', 'mcp/[token]'],
 }

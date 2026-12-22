@@ -9,6 +9,7 @@
 //   how MANY habits you ticked → the wild Pokemon's HP (catching), and the ball it is thrown with
 //   what KIND of work     → the gym leader's HP (the league)
 // and a day with nothing ticked at all costs something small (see SLIP).
+import { caredFor, contestKey, wellKept } from './contest.ts'
 import { maxChoices, prizes, summonForm, type MaxChoice } from './special.ts'
 import { chosen, chargeOf, weeklyMoves, MOVES, RUSH_TEAM, type Technique } from './techniques.ts'
 import type { DayFacts, HabitFact } from './facts.ts'
@@ -183,6 +184,8 @@ export type Moment =
   | { kind: 'track'; day: string; tag: MarkTag; n: number }
 
 export interface DayResult {
+  /** who got the heart of a day well looked after (contest.ts) */
+  groomed?: string
   technique?: Technique
   garden?: {
     waterMl?: number
@@ -2277,6 +2280,11 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
       result.garden = { waterMl:f.body.waterMl, meal:f.body.foodLogged===1 }
     }
     days.push(result)
+    if (f.care && v24On(f.day)) {
+      // contests (contest.ts): each part looked after is a day toward its ribbons, and a day with all of it is a heart for the partner
+      for (const c of caredFor(f.care)) bump(contestKey(c))
+      if (wellKept(f.care) && heartsOf(partner) < HEART_CAP) { partner.fed = (partner.fed ?? 0) + 1; result.groomed = partner.form; noteHearts(f.day) }
+    }
     if (v24On(f.day)) {
       // what was left overnight is kept up to TRIP_BANK; a day's own trips are never cut
       trips.bank = Math.min(TRIP_BANK, trips.begun ? Math.max(0, trips.bank) : TRIP_WELCOME)

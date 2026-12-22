@@ -219,9 +219,10 @@ export const STREAK_FEATS: Feat[] = [
   { id: 'streak100', name: 'A hundred good days', text: 'Two pillars a day for a hundred days running (one rest day is forgiven)', group: 'run', key: 'run:work', n: 100, reward: { coins: 4000, gems: 120, items: { 'master-ball': 1 } } },
   { id: 'streak200', name: 'Unstoppable', text: 'Two pillars a day for two hundred days running (one rest day is forgiven)', group: 'run', key: 'run:work', n: 200, reward: { coins: 8000, gems: 250, items: { 'rare-candy': 5 } } },
 ]
+import { RIBBONS } from './contest.ts'
 const STREAK_IDS = new Set(STREAK_FEATS.map((f) => f.id))
 /** Every feat there is: the old ones, then the streak road. Whether one is live is `featLive`. */
-export const FEATS: Feat[] = [...LEGACY_FEATS, ...STREAK_FEATS]
+export const FEATS: Feat[] = [...LEGACY_FEATS, ...STREAK_FEATS, ...RIBBONS]
 /** From version 22 the feats are milestones: every run (7, 30, 100 in a row) goes, because the Battle Frontier is the one streak system. The week running that pays the Key Stone stays. From version 23 the streak road beyond the Tower is back. */
 export const featLive = (f: Feat, day: string): boolean => (STREAK_IDS.has(f.id) ? v23On(day) : !v22On(day) || f.group !== 'run' || f.id === 'work7')
 /** What a feat pays from version 22: shards come from tracks and nowhere else, so a feat pays gems and its other things. */

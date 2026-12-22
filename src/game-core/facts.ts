@@ -1,6 +1,7 @@
 // Turns what the apps know (habits, ticks, the Arbor and Woodshed blocks) into
 // one plain list of days. The game itself (fold.ts) only ever sees this list,
 // so Life OS and Pokedex cannot disagree about what happened on a day.
+import type { CareDay } from './contest.ts'
 import { liveCard, type BossCard, type BossInput } from './boss.ts'
 import type { ListedHabit } from './events.ts'
 import { ARBOR_HABIT, GAME_START, GRACE_DAYS, GUITAR_HABIT, REVIEW_HABIT, SLEEP_DONE, SLEEP_HABIT, TIER_XP, V13_START, V14_START, V18_START, V21_START, VERIFIED_BY, isTag, tagOf, tierXp, type Tag } from './rules.ts'
@@ -61,6 +62,8 @@ export interface FactsInput {
   }
   /** day → the habit list as it stood that day, written by Life OS on the day itself. A day without one falls back to the library and its spans. */
   lists?: Record<string, ListedHabit[]>
+  /** day → how well each part of looking after yourself went (contest.ts) */
+  care?: Record<string, CareDay>
   /** day → what the band measured */
   body?: Record<string, BodyFacts>
   /** items used from the Bag, in the order they were used */
@@ -118,6 +121,8 @@ export interface DayFacts {
   body?: BodyFacts
   uses?: ItemUse[]
   marks?: DayMarks
+  /** how well each part of looking after yourself went (contest.ts) */
+  care?: CareDay
   /** month-end reviews ticked on this day (by the day the tick was made, not the month it closes) */
   reviews?: number
   /** this week's boss card, and how far each of its tasks is by the end of this day (from version 18 without the tasks of a shelved kind of work) */
@@ -271,7 +276,8 @@ export function factsFor(input: FactsInput, day: string, band: string | null = b
     const kept = card.week >= V18_START ? liveCard(card, whole, ref === day ? live : liveTags(input, ref, band)) : { card, p: whole }
     boss = kept
   }
-  return { day, habits, ...(body ? { body } : {}), ...(uses?.length ? { uses } : {}), ...(marks ? { marks } : {}), ...(reviews ? { reviews } : {}), ...(boss ? { boss } : {}), ...(live ? { live: [...live] } : {}) }
+  const care = input.care?.[day]
+  return { day, habits, ...(care ? { care } : {}), ...(body ? { body } : {}), ...(uses?.length ? { uses } : {}), ...(marks ? { marks } : {}), ...(reviews ? { reviews } : {}), ...(boss ? { boss } : {}), ...(live ? { live: [...live] } : {}) }
 }
 
 /** Every day of the game so far, oldest first. */

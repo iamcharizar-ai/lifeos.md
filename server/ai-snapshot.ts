@@ -5,7 +5,7 @@
 // screens show: the same partner, the same streaks, the same plan for today. server/ai-data.ts reads the ledger; server/ai.ts
 // and server/mcp.ts serve this. Nothing here is a second copy of any rule.
 import { inOrder, settled } from '../src/game-core/order.ts'
-import { bodyOf, listsOf, usesOf } from '../src/game-core/events.ts'
+import { bodyOf, careOf, listsOf, usesOf } from '../src/game-core/events.ts'
 import { addDays, buildFacts } from '../src/game-core/facts.ts'
 import { LEAGUES } from '../src/game-core/gyms.ts'
 import { foldGame, leaderOf, nameOf } from '../src/game-core/fold.ts'
@@ -252,7 +252,7 @@ export function buildSnapshot(rows: Row[], opts: Options): Snapshot {
   // the game, exactly as Life OS folds it
   const arborState = foldArbor(emptyArbor(), settled(rows.filter((e) => ['skill', 'plan', 'arbor_goals', 'lesson', 'workout', 'workout_delete'].includes(e.type))) as unknown as ArborEvent[])
   const shedState = foldShed(emptyShed(), settled(rows.filter((e) => e.type === 'guitar' || e.type === 'guitar_plan')) as unknown as ShedEvent[])
-  const game = foldGame(buildFacts({ habits, ticks, arbor: arborState, shed: shedState, lists, body, uses: usesOf(done), boss: bossOf(done), marks, journey: play.journey, ...(play.save ? { save: play.save } : {}), today }))
+  const game = foldGame(buildFacts({ habits, ticks, arbor: arborState, shed: shedState, lists, care: careOf(sorted), body, uses: usesOf(done), boss: bossOf(done), marks, journey: play.journey, ...(play.save ? { save: play.save } : {}), today }))
   const gameDay = new Map(game.days.map((d) => [d.day, d]))
 
   const byId = new Map(habits.map((h) => [h.id, h]))

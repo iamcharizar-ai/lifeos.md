@@ -334,7 +334,7 @@ export const EGG_STEPS_OLD_CHARM = EGG_DAYS_OLD_CHARM * STEPS_GOAL
 
 // ── feats ──────────────────────────────────────────────────────────────────
 export interface Reward { coins?: number; gems?: number; items?: Record<string, number> }
-export interface Feat { id: string; name: string; text: string; group: 'run' | 'total' | 'perfect' | 'collect' | 'raise' | 'league'; key: string; n: number; reward: Reward; tag?: MarkTag }
+export interface Feat { id: string; name: string; text: string; group: 'run' | 'total' | 'perfect' | 'collect' | 'raise' | 'league' | 'contest'; key: string; n: number; reward: Reward; tag?: MarkTag }
 
 const DOMAIN_WORD: Record<MarkTag, { run: string; unit: string }> = {
   code: { run: 'Code', unit: 'coding days' }, fitness: { run: 'Gym', unit: 'gym days' }, guitar: { run: 'Guitar', unit: 'guitar days' },

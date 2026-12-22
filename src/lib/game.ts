@@ -30,7 +30,7 @@ export function useGame(habits: Habit[], ticks: Ticks, arbor: ArborState, shed: 
   return useMemo(
     () => {
       const { uses, boss, marks, journey, save } = link.game(today)
-      const facts = buildFacts({ habits, ticks, arbor, shed, lists: link.lists, body: link.body, uses, boss, marks, journey, ...(save ? { save } : {}), today })
+      const facts = buildFacts({ habits, ticks, arbor, shed, lists: link.lists, care: link.care, body: link.body, uses, boss, marks, journey, ...(save ? { save } : {}), today })
       return { game: foldGame(facts), facts }
     },
     [habits, ticks, arbor, shed, link, today],
