@@ -17,12 +17,11 @@ import type { DayFacts } from '../game-core/facts.ts'
 import type { ExerciseDay } from '../game-core/events.ts'
 import { nameOf, type Game } from '../game-core/fold.ts'
 import { SLEEP_HABIT, TAGS, tierXp, type Tag } from '../game-core/rules.ts'
-import { ArborHead, ArborSkills, GuitarTile, PillarTile, SleepTile, StrongTile, type LinkedCtx } from '../components/LinkedTiles'
+import { ArborTile, GuitarTile, PillarTile, SleepTile, StrongTile, type LinkedCtx } from '../components/LinkedTiles'
 import { VitalTile } from '../components/VitalTile'
 import { TrackMark, trackMarkFor, type TrackMarkData } from '../components/TrackMark'
 import { MonthReviews, SundayPanel, type WeeklyCtx } from '../components/WeeklyPanels'
 import { linkOf, useStrongLinked } from '../lib/arborLink'
-import { practicedOn } from '../arbor-core/model.ts'
 
 export interface HabitActions {
   onToggle: (habitId: string) => void
@@ -280,10 +279,6 @@ function ChecklistRow({
   const pillar = !link && habit.tier === 'pillar'
   const run = useMemo(() => (pillar ? runOf(ticks, habit.id, today) : 0), [pillar, ticks, habit.id, today])
   const strongLinked = useStrongLinked()
-  const planned = linked.plan.morning
-  const practised = planned.filter((id) => practicedOn(linked.arbor, today, id)).length
-  const [skillsOpen, setSkillsOpen] = useState<boolean | null>(null)
-  const showSkills = link === 'arbor' && planned.length > 0 && (skillsOpen ?? false)
   const session = linked.guitar.session
   const played = session.filter((id) => linked.guitar.shed.logs[id]?.[today]?.done).length
 
@@ -334,15 +329,7 @@ function ChecklistRow({
             onToggle={() => actions.onToggle(habit.id)}
           />
         ) : link === 'arbor' ? (
-          <ArborHead today={today}
-            name={habit.name}
-            xp={xp}
-            ticked={ticked}
-            done={practised}
-            total={planned.length}
-            open={showSkills}
-            onToggle={() => setSkillsOpen(!showSkills)}
-          />
+          <ArborTile today={today} xp={xp} ticked={ticked} card={linked.arbor} />
         ) : link === 'vitals' ? (
           <SleepTile name={habit.name} state={linked.sleep.state} night={linked.sleep.night} ticked={ticked} selfXp={TIER_XP.core} onToggle={() => actions.onToggle(habit.id)} check={linked.sleep.check} />
         ) : link === 'steps' || link === 'water' ? (
@@ -397,7 +384,6 @@ function ChecklistRow({
           {open ? '✕' : '⋯'}
         </button>
       </div>
-      {showSkills && <ArborSkills ctx={linked} today={today} />}
       {open && (
         <RowEditor
           habit={habit}

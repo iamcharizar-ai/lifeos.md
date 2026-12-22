@@ -218,3 +218,4 @@ export function dayISO(d: Date = new Date()): string {
 
 export const daysBetween = (a: string, b: string): number =>
   Math.round((new Date(b + 'T12:00:00').getTime() - new Date(a + 'T12:00:00').getTime()) / 86_400_000)
+

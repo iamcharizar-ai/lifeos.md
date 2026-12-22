@@ -245,10 +245,10 @@ export function buildSnapshot(rows: Row[], opts: Options): Snapshot {
   const lists = listsOf(sorted)
   const body = bodyOf(sorted)
   const vitals = vitalsOf(sorted)
-  const marks = strongMarks(sorted)
+  const marks = strongMarks(sorted, journeyFrom(rows))
 
   // the game, exactly as Life OS folds it
-  const arborState = foldArbor(emptyArbor(), settled(rows.filter((e) => e.type === 'skill' || e.type === 'plan')) as unknown as ArborEvent[])
+  const arborState = foldArbor(emptyArbor(), settled(rows.filter((e) => ['skill', 'plan', 'arbor_goals', 'lesson', 'workout', 'workout_delete'].includes(e.type))) as unknown as ArborEvent[])
   const shedState = foldShed(emptyShed(), settled(rows.filter((e) => e.type === 'guitar' || e.type === 'guitar_plan')) as unknown as ShedEvent[])
   const game = foldGame(buildFacts({ habits, ticks, arbor: arborState, shed: shedState, lists, body, uses: usesOf(sorted), boss: bossOf(sorted), marks, journey: journeyFrom(rows), today }))
   const gameDay = new Map(game.days.map((d) => [d.day, d]))

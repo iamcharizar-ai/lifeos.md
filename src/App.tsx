@@ -37,9 +37,8 @@ import type { WeeklyCtx } from './components/WeeklyPanels'
 import { REVIEW_ID, reviewDay, reviewsToShow } from './lib/monthReview'
 import { commitSundayTasks, isSunday, useSundayTasks, type SundayTask } from './lib/sundayTasks'
 import { ARBOR_HABIT, applyArborEvents, isLocked, planToday, useArbor } from './lib/arborLink'
-import { practicedOn } from './arbor-core/model.ts'
+import { arborCard, arborDone } from './lib/arborDay'
 import { GUITAR_HABIT, applyShedEvents, sessionToday, useShed } from './lib/guitarLink'
-import { SKILL_BY_ID } from './arbor-core/skills.ts'
 import { useGame } from './lib/game'
 import { applyGameEvents, getGameLink, sleepMeasured, sleepState, useGameLink } from './lib/gameLink'
 import { useHealthCheck, useVitalsRefresh } from './lib/healthCheck'
@@ -131,7 +130,7 @@ export default function App() {
 
   /** Apply one of our own Arbor events locally, then send it to the ledger. */
   const emitArbor = useCallback(
-    (type: 'skill' | 'plan', payload: Record<string, string | number | boolean | null>) => {
+    (type: 'plan', payload: Record<string, string | number | boolean | null>) => {
       applyArborEvents([{ device: 'local', at: new Date().toISOString(), day: today, type, payload }])
       cloud.emit(type, payload, today)
     },
@@ -198,10 +197,11 @@ export default function App() {
     emitConfig(commitConfig({ ...getConfig(), habits, at: new Date().toISOString(), source: 'app' }))
   }, [settled, emitConfig])
 
-  // The Arbor habit ticks itself when every planned skill is practised.
+  // The Arbor habit ticks itself when a lesson is finished in Arbor, or every planned skill is practised.
   useEffect(() => {
-    if (!settled || plan.morning.length === 0) return
-    const all = plan.morning.every((id) => practicedOn(arbor, today, id))
+    if (!settled) return
+    const all = arborDone(arbor, plan, today)
+    if (!all && plan.morning.length === 0) return
     const ticked = Boolean(ticks[today]?.[ARBOR_HABIT])
     if (all === ticked) return
     const at = new Date().toISOString()
@@ -215,16 +215,7 @@ export default function App() {
     else cloud.emit('untick', { habitId: ARBOR_HABIT })
   }, [settled, plan, arbor, ticks, today, cloud])
 
-  const onSkill = (skillId: string, done: boolean, value?: number) => {
-    const skill = SKILL_BY_ID.get(skillId)
-    if (!skill) return
-    const payload: Record<string, string | number | boolean | null> = { skillId, done }
-    if (done && typeof value === 'number' && Number.isFinite(value)) {
-      payload.value = value
-      payload.kind = skill.unit ? 'cur' : 'lvl'
-    }
-    emitArbor('skill', payload)
-  }
+  const arborToday = useMemo(() => arborCard(arbor, plan, today), [arbor, plan, today])
 
   // ── Guitar: today's Woodshed session ──
   const shed = useShed()
@@ -505,7 +496,7 @@ export default function App() {
             facts={facts}
             exercise={link.exercise}
             actions={actions}
-            linked={{ workout: workouts[today], gymNext: nextGymDay(workouts, today).name, arbor, plan, onSkill, guitar: { shed, session }, sleep: { state: sleepState(link, today), night: link.nights[today], check: sleepCheck }, vitals: { steps: link.body[today]?.steps, waterMl: link.water[today] } }}
+            linked={{ workout: workouts[today], gymNext: nextGymDay(workouts, today).name, arbor: arborToday, guitar: { shed, session }, sleep: { state: sleepState(link, today), night: link.nights[today], check: sleepCheck }, vitals: { steps: link.body[today]?.steps, waterMl: link.water[today] } }}
             weekly={weekly}
           />
         )}

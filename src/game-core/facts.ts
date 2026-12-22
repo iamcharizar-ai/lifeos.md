@@ -52,6 +52,7 @@ export interface FactsInput {
   arbor?: {
     plans: Record<string, { morning: string[] }>
     practice: Record<string, Record<string, { done: boolean; at: string }>>
+    lessons?: Record<string, Record<string, { done: boolean; at: string }>>
   }
   /** the day's frozen Woodshed session and its logs (woodshed-core's ShedState fits) */
   shed?: {
@@ -230,6 +231,8 @@ export function factsFor(input: FactsInput, day: string, band: string | null = b
       const plan = input.arbor?.plans[day]?.morning ?? []
       const log = input.arbor?.practice[day] ?? {}
       if (plan.length) frac = plan.filter((id) => log[id]?.done && inTime(log[id].at, day)).length / plan.length
+      // a finished lesson is the day's practice whatever its length (Life OS ticks the habit for it; this holds until that tick arrives)
+      if (Object.values(input.arbor?.lessons?.[day] ?? {}).some((l) => l.done && inTime(l.at, day))) frac = 1
     }
     if (!done && h.id === GUITAR_HABIT) {
       const plan = input.shed?.plans[day]?.items ?? []

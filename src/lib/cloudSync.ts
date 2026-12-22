@@ -50,6 +50,8 @@ export type EventType =
   // written by Arbor / Strong / the Arbor block here; folded by lib/arborLink
   | 'skill'
   | 'plan'
+  | 'arbor_goals'
+  | 'lesson'
   // written by Woodshed / the Guitar block here; folded by lib/guitarLink
   | 'guitar'
   | 'guitar_plan'
@@ -125,7 +127,9 @@ async function fetchEvents(
 }
 
 /** Event types whose whole history is folded in one pass at boot (by the shared cores). */
-const FOLDED_IN_BULK = new Set<EventType>(['skill', 'plan', 'guitar', 'guitar_plan'])
+const FOLDED_IN_BULK = new Set<EventType>(['skill', 'plan', 'arbor_goals', 'lesson', 'guitar', 'guitar_plan'])
+/** What the Arbor fold reads. Strong's workouts are evidence there too, and are folded by their own case as well. */
+const ARBOR_TYPES = new Set<EventType>(['skill', 'plan', 'arbor_goals', 'lesson', 'workout', 'workout_delete'])
 /** Event types applyEvent passes to the game link (gameLink.ts). */
 const GAME_TYPES = new Set<EventType>(['day_list', 'item_use', 'boss_card', 'boss_day', 'day_start', 'vitals', 'workout', 'workout_delete'])
 
@@ -238,6 +242,7 @@ function applyEvent(ev: LifeEvent, s: CloudSetters): void {
       break
     }
     case 'workout_delete':
+      applyArborEvents([ev])
       applyGameEvents([ev])
       break
     case 'workout_clear':
@@ -255,6 +260,8 @@ function applyEvent(ev: LifeEvent, s: CloudSetters): void {
       break
     case 'skill':
     case 'plan':
+    case 'arbor_goals':
+    case 'lesson':
       applyArborEvents([ev])
       break
     case 'guitar':
@@ -498,7 +505,7 @@ export function useCloudSync(snapshot: CloudSnapshot, setters: CloudSetters): Cl
 
     /** Fold a whole history into local state (from the server, or from the copy kept on this device). */
     const foldAll = (data: LifeEvent[]) => {
-      applyArborEvents(data.filter((e) => e.type === 'skill' || e.type === 'plan'))
+      applyArborEvents(data.filter((e) => ARBOR_TYPES.has(e.type)))
       applyShedEvents(data.filter((e) => e.type === 'guitar' || e.type === 'guitar_plan'))
       const ordered = inOrder(data)
       // the game's rows in one batch: applyEvent hands them over one at a time, and each hand-over re-derives the

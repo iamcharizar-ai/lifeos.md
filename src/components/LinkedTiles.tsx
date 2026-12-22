@@ -1,16 +1,13 @@
 // Tiles for the habits that other apps feed (see lib/arborLink.ts and
 // lib/guitarLink.ts). Each wears its own app's look so it is obvious at a
 // glance that it is not an ordinary tick: Strong's is a yellow neo-brutalist
-// slab with a padlock, Arbor's is a dark pixel-art panel that opens into
-// today's skills, Woodshed's is a painted guitar body with cream plates that
+// slab with a padlock, Arbor's is a dark pixel-art panel that opens
+// today's lesson, Woodshed's is a painted guitar body with cream plates that
 // opens the app.
-import { useMemo, useState } from 'react'
-import { targetFor as skillTarget } from '../arbor-core/coach.ts'
-import { practicedOn, valueOf, type ArborState, type DayPlan } from '../arbor-core/model.ts'
+import type { ArborCard } from '../lib/arborDay'
 import { G, renderPose } from '../arbor-core/pixel/figure.js'
 import { POSES } from '../arbor-core/pixel/poses.js'
 import { poseOf } from '../arbor-core/pixel/skillPoses.js'
-import { SKILL_BY_ID } from '../arbor-core/skills.ts'
 import { startsAt } from '../lib/day'
 import { getGameLink } from '../lib/gameLink'
 const practiceUrl = (app:string, today:string) => app+'/?day='+today+'&start='+startsAt(getGameLink())
@@ -26,9 +23,7 @@ export interface LinkedCtx {
   workout: DayWorkout | undefined
   /** name of the session that is next in the split (follows the last workout, not the calendar) */
   gymNext: string
-  arbor: ArborState
-  plan: DayPlan
-  onSkill: (skillId: string, done: boolean, value?: number) => void
+  arbor: ArborCard
   guitar: {
     shed: ShedState
     /** today's session: item ids, in order */
@@ -144,76 +139,20 @@ export function StrongTile({
   )
 }
 
-/** Header of the Arbor row: tap to fold the skill list in or out. */
-export function ArborHead({ today, name, xp, ticked, done, total, open, onToggle }: { today: string; name: string; xp: number; ticked: boolean; done: number; total: number; open: boolean; onToggle: () => void }) {
+/** The Arbor row: today's lesson, and one tap into it. Nothing is logged from here: the lesson is where the practice is. */
+export function ArborTile({ today, xp, ticked, card }: { today: string; xp: number; ticked: boolean; card: ArborCard }) {
   return (
-    <>
-    <a href={practiceUrl(ARBOR_URL,today)} target="_blank" rel="noreferrer" className="flex min-w-0 flex-1 items-center gap-3 py-2 text-left no-underline">
-      <span className="arbor-sprout" aria-hidden="true" />
-      <span className="min-w-0 flex-1">
-        <span className="arbor-title block truncate">{name}</span>
-        <span className="block truncate text-[11px] opacity-75">
-          {total === 0 ? 'Nothing planned today' : ticked ? 'All skills practised' : `${done}/${total} · Practise in Arbor ↗`}
-        </span>
+    <a href={practiceUrl(ARBOR_URL, today) + (card.state === 'ready' ? '&open=lesson' : '')} target="_blank" rel="noreferrer" className="arbor-lesson" aria-label={`${card.title}. ${card.line}. ${card.action} in Arbor`}>
+      <img src={figureURL(card.skill, ticked)} alt="" width={56} height={56} className="arbor-fig" />
+      <span className="arbor-words">
+        <b>{card.title}</b>
+        <span>{card.line}</span>
+        {card.steps && <i className="arbor-pips" role="img" aria-label={`${card.steps.met} of ${card.steps.of} steps met`}>{Array.from({ length: card.steps.of }, (_, i) => <u key={i} className={i < card.steps!.met ? 'on' : ''} />)}</i>}
+        {card.gain && <small>{card.gain}</small>}
       </span>
+      <b className="arbor-xp num">{ticked ? `+${xp}` : xp}</b>
+      {card.state !== 'done' && <em>{card.action}</em>}
     </a>
-    {total > 0 && <button type="button" onClick={onToggle} aria-expanded={open} className="arbor-count num shrink-0 min-h-11 px-2">{open ? 'Close' : 'Quick log'}</button>}
-    <span className="num shrink-0 text-base font-bold">{ticked ? `+${xp}` : xp}</span>
-    </>
-  )
-}
-
-/** Today's coach-picked skills. Ticking one logs the practice for Arbor; a number logs what you actually did (higher or lower) too. */
-export function ArborSkills({ ctx, today }: { ctx: LinkedCtx; today: string }) {
-  const [drafts, setDrafts] = useState<Record<string, string>>({})
-  const skills = useMemo(
-    () => ctx.plan.morning.map((id) => SKILL_BY_ID.get(id)).filter((x): x is NonNullable<typeof x> => Boolean(x)),
-    [ctx.plan],
-  )
-  return (
-    <div className="arbor-panel">
-      {skills.map((sk) => {
-        const done = practicedOn(ctx.arbor, today, sk.id)
-        const cur = valueOf(sk, ctx.arbor.progress[sk.id])
-        return (
-          <div key={sk.id} className={`arbor-skill ${done ? 'is-done' : ''}`}>
-            <img src={figureURL(sk.id, done)} alt="" width={40} height={40} className="arbor-fig" />
-            <span className="min-w-0 flex-1">
-              <span className="arbor-skill-name block truncate">{sk.name}</span>
-              <span className="arbor-skill-target block">{skillTarget(sk, ctx.arbor.progress)}</span>
-            </span>
-            {sk.unit && (
-              <input
-                inputMode="numeric"
-                value={drafts[sk.id] ?? ''}
-                placeholder={cur ? String(cur) : sk.unit}
-                aria-label={`Today's ${sk.unit} for ${sk.name}`}
-                onChange={(e) => setDrafts((d) => ({ ...d, [sk.id]: e.target.value.replace(/[^\d.]/g, '').slice(0, 5) }))}
-                className="arbor-input num"
-              />
-            )}
-            <button
-              type="button"
-              aria-pressed={done}
-              aria-label={`${sk.name} practised`}
-              onClick={() => {
-                // Whatever you typed is what you did today, higher OR lower than last time. `cur` is the
-                // current ability (last write wins), not a high-water mark, so a weaker day is recorded too.
-                const n = Number(drafts[sk.id])
-                ctx.onSkill(sk.id, !done, !done && drafts[sk.id] && Number.isFinite(n) && n > 0 && n !== cur ? n : undefined)
-                setDrafts((d) => ({ ...d, [sk.id]: '' }))
-              }}
-              className="arbor-tick"
-            >
-              <svg viewBox="0 0 7 7" width="16" height="16" shapeRendering="crispEdges" aria-hidden="true">
-                <path fill="currentColor" d="M6 1h1v1H6zM5 2h2v1H5zM0 3h1v1H0zM4 3h2v1H4zM0 4h2v1H0zM3 4h2v1H3zM1 5h3v1H1zM2 6h1v1H2z" />
-              </svg>
-            </button>
-          </div>
-        )
-      })}
-      <a href={practiceUrl(ARBOR_URL,today)} target="_blank" rel="noreferrer" className="arbor-link">open practice ↗</a>
-    </div>
   )
 }
 

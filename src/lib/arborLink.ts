@@ -4,15 +4,15 @@
 // ledger instead of being ticked by hand. (The third, Guitar, lives in
 // lib/guitarLink.ts.)
 //   • gym            → ticked by a `workout` event from Strong (locked here)
-//   • arbor-morning  → expands into today's coach-picked skills; each one is
-//                      tickable here and writes a `skill` event Arbor reads
+//   • arbor-morning  → shows today's lesson and opens it in Arbor; a finished
+//                      `lesson` there ticks it (lib/arborDay.ts)
 // Arbor state (skill progress, practice log, the day's frozen plan) is folded
 // from `skill` / `plan` events by the shared core and cached locally so the
 // block works offline.
 import { useSyncExternalStore } from 'react'
 import { nextGymDay } from '../arbor-core/schedule.ts'
 import { planFor } from '../arbor-core/coach.ts'
-import { emptyArbor, foldArbor, type ArborState, type LedgerEvent } from '../arbor-core/model.ts'
+import { asArbor, emptyArbor, foldArbor, type ArborState, type LedgerEvent } from '../arbor-core/model.ts'
 import { SKILLS } from '../arbor-core/skills.ts'
 import { GUITAR_HABIT } from './guitarLink'
 import { isVitalHabit, vitalKindOf } from './vitalHabits'
@@ -50,8 +50,7 @@ const KEY = 'lifeos.arbor.v1'
 
 function load(): ArborState {
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null') as ArborState | null
-    return raw && raw.progress && raw.practice && raw.plans ? raw : emptyArbor()
+    return asArbor(JSON.parse(localStorage.getItem(KEY) ?? 'null'))
   } catch {
     return emptyArbor()
   }

@@ -75,7 +75,7 @@ const seen = new Set(events.map(keyOf))
 const derive = (): GameLink => {
   const sorted = inOrder(events)
   const body = bodyOf(sorted)
-  return { water: waterOf(sorted), exercise: exerciseOf(sorted), body, uses: usesOf(sorted), journey: journeyFrom(events), lists: listsOf(sorted), band: bandFrom({ habits: [], ticks: {}, today: '', body }), nights: sleepOf(sorted), boss: bossOf(sorted), started: [...new Set(sorted.filter((e) => e.type === DAY_START_EVENT).map((e) => e.day))], marks: strongMarks(sorted) }
+  return { water: waterOf(sorted), exercise: exerciseOf(sorted), body, uses: usesOf(sorted), journey: journeyFrom(events), lists: listsOf(sorted), band: bandFrom({ habits: [], ticks: {}, today: '', body }), nights: sleepOf(sorted), boss: bossOf(sorted), started: [...new Set(sorted.filter((e) => e.type === DAY_START_EVENT).map((e) => e.day))], marks: strongMarks(sorted, journeyFrom(events)) }
 }
 let state: GameLink = derive()
 
