@@ -129,14 +129,15 @@ export async function sync(win: { from: string; to: string; kinds?: Kind[] }): P
 }
 
 async function syncOnce(win: { from: string; to: string; kinds?: Kind[] }): Promise<SyncResult> {
-  // the ledger read does not depend on Google: run it beside the sign-in and the Google reads, not after them
-  const exercise = !win.kinds || win.kinds.includes('exercise')
-  const [read, known, strong] = await Promise.all([
+  // The ledger is read after Google, not beside it: another sync may have asked later and written already, and only then is that seen (plan.ts yieldToNewer).
+  // The rows carry the time this one asked, which is what makes one answer older than another.
+  const exercise = !win.kinds || win.kinds.includes('exercise'), began = new Date().toISOString()
+  const [read, strong] = await Promise.all([
     accessToken().then((token) => readHealth(token, win.from, win.to, (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(15_000) }), undefined, win.kinds)),
-    knownVitals(addDays(win.from, -LOOK_BACK)),
     exercise ? strongAround(win.from, win.to) : Promise.resolve([]),
   ])
-  const events = planWrites(read.data, known, new Date().toISOString(), { from: win.from, to: win.to, strong })
+  const known = await knownVitals(addDays(win.from, -LOOK_BACK))
+  const events = planWrites(read.data, known, began, { from: win.from, to: win.to, strong, whole: ['hydration', 'nutrition'], began })
   if (events.length) {
     const res = await sb(WRITE_PATH, { method: 'POST', headers: { Prefer: WRITE_PREFER }, body: JSON.stringify(events) })
     if (!res.ok) throw new Error(`ledger write ${res.status}`)

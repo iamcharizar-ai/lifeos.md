@@ -40,12 +40,15 @@ export interface GameRows { id: string; uses: NonNullable<FactsInput['uses']>; b
 
 const KEY = 'lifeos.gamelink.v1'
 const listeners = new Set<() => void>()
-const keyOf = (e: Stored): string => `${e.device ?? ''}|${e.at}|${e.type}|${JSON.stringify(e.payload)}`
+// the day too: one sync writes a row for each day it read, at one time, and two days can say the very same thing
+const keyOf = (e: Stored): string => `${e.device ?? ''}|${e.at}|${e.day}|${e.type}|${JSON.stringify(e.payload)}`
+/** Everything in a `vitals` row that something here or in the game reads. A row holds only what changed, so any one of them may come alone. */
+const READ = ['sleepScore', 'steps', 'recovery', 'waterMl', 'foodLogged', 'cardioMin', 'cardioN', 'cardioM', 'cardioKinds', 'walkMin', 'mixedMin', 'unsortedMin', 'sleepMin', 'awakeMin', 'deepMin', 'remMin', 'lightMin', 'bed', 'wake']
 // a vitals row matters here only when it carries something the game reads
 const relevant = (e: Stored): boolean =>
   e.type === USE_EVENT || e.type === LIST_EVENT || e.type === DAY_START_EVENT || e.type === CARD_EVENT || e.type === BOSS_DAY_EVENT ||
   // a workout from Strong (it carries the whole session as `gear`), and a deleted one
-  (e.type === 'workout' && typeof e.payload?.gear === 'string') || e.type === 'workout_delete' || (e.type === BODY_EVENT && ['sleepScore', 'steps', 'recovery', 'sleepMin', 'bed', 'wake', 'waterMl', 'foodLogged', 'cardioMin'].some((k) => k in (e.payload ?? {})))
+  (e.type === 'workout' && typeof e.payload?.gear === 'string') || e.type === 'workout_delete' || (e.type === BODY_EVENT && READ.some((k) => k in (e.payload ?? {})))
 
 function load(): Stored[] {
   try {

@@ -6,15 +6,20 @@
 // it every morning, or twice, costs nothing.
 import { createHash } from 'node:crypto'
 import type { Span } from './cardio.ts'
-import { rowsToWrite, toVitals, type DayPayload, type SimpleSet } from './map.ts'
+import { SOURCES } from './health.ts'
+import { NIGHT, rowsToWrite, toVitals, type DayPayload, type Kind, type SimpleSet } from './map.ts'
 import { addDays, emptyVitals, foldVitals, type LedgerEvent, type VitalsState } from './model.ts'
 
 /** Recovery and steadiness look at the weeks before a day, so a sync reads this many days of the ledger from before its first day. */
 export const LOOK_BACK = 35
 export const DEVICE = 'health-sync'
 
-/** What the exercise read covered, and when Strong's own workouts were (cardio.ts). */
-export interface ReadContext { from: string; to: string; strong?: readonly Span[] }
+/**
+ * What the read covered, and when Strong's own workouts were (cardio.ts).
+ *   whole  the daily logs whose answer is known to be every day there is (the server's reads): in those, a day left out has nothing logged
+ *   began  when the read began (ISO). What the ledger says since then was asked of Google later than this was, so it is the newer word
+ */
+export interface ReadContext { from: string; to: string; strong?: readonly Span[]; whole?: readonly Kind[]; began?: string }
 
 const EXERCISE = ['cardioMin', 'cardioN', 'cardioM', 'cardioKinds', 'walkMin', 'mixedMin', 'unsortedMin'] as const
 /**
@@ -51,12 +56,51 @@ function settleExercise(fresh: Record<string, DayPayload>, known: VitalsState, c
   }
 }
 
+/**
+ * Water and food are typed in, and can be taken out again. A day with nothing logged is left out of Google's answer, as one that has not come yet is, so
+ * this waits for a second look the same way: marked first, and a measured 0 when a read GONE_MS later still has nothing. Less than before is simply less.
+ */
+const LOGS = [['hydration', 'waterMl', 'waterGone'], ['nutrition', 'foodLogged', 'foodGone']] as const
+function settleLogs(read: SimpleSet, fresh: Record<string, DayPayload>, known: VitalsState, c: ReadContext, at: string): void {
+  for (const [kind, field, mark] of LOGS) {
+    if (!read[kind] || !c.whole?.includes(kind)) continue
+    const cap = SOURCES[kind].maxDays, floor = cap ? addDays(c.to, 1 - cap) : c.from
+    for (let day = floor > c.from ? floor : c.from; day <= c.to; day = addDays(day, 1)) {
+      const was = known.days[day], now = fresh[day]?.[field], since = Date.parse(String(was?.[mark] ?? ''))
+      const put = (p: Record<string, unknown>) => { fresh[day] = { ...fresh[day], ...p } as DayPayload }
+      if (now !== undefined) { if (was?.[mark] !== undefined) put({ [mark]: null }) }
+      else if (!(Number(was?.[field]) > 0)) continue
+      else if (Date.parse(at) - since >= GONE_MS) put({ [field]: 0, [mark]: null })
+      else if (!Number.isFinite(since)) put({ [mark]: `${at.slice(0, 13)}:00:00.000Z` })
+    }
+  }
+}
+/** A night read again is that night whole: a stage or a time awake it no longer has goes with the old one. */
+function settleNights(fresh: Record<string, DayPayload>, known: VitalsState): void {
+  for (const [day, p] of Object.entries(fresh)) if (p.sleepMin !== undefined) for (const k of NIGHT) if (p[k] === undefined && known.days[day]?.[k] !== undefined) (p as Record<string, unknown>)[k] = null
+}
+/**
+ * Two syncs overlap all the time (a push while the app is open), and the slower answer can be the older one. What another sync wrote since this one asked is
+ * left alone: whole for a night or a day's exercise, so that two answers are never mixed.
+ */
+function yieldToNewer(fresh: Record<string, DayPayload>, known: VitalsState, began: string): void {
+  for (const [day, p] of Object.entries(fresh)) {
+    const newer = (k: string) => (known.at[day]?.[k] ?? '') > began, out = p as Record<string, unknown>
+    for (const group of [NIGHT, [...EXERCISE, 'exerciseGone']] as readonly (readonly string[])[]) if (group.some(newer)) for (const k of group) delete out[k]
+    for (const k of Object.keys(out)) if (newer(k)) delete out[k]
+    if (!Object.keys(out).length) delete fresh[day]
+  }
+}
+
 /** The `vitals` events to write, oldest day first. `known` is the ledger's own `vitals` events from LOOK_BACK days before the first day read. */
 export function planWrites(read: SimpleSet, known: LedgerEvent[], at: string, ctx?: ReadContext): LedgerEvent[] {
   const fresh = toVitals(read, ctx?.strong)
   const state = foldVitals(emptyVitals(), known)
   // only a read that succeeded settles anything: a refused or half-read list leaves every day as it was
   if (read.exercise && ctx) settleExercise(fresh, state, ctx, at, Boolean(read.exercise.unread))
+  if (ctx) settleLogs(read, fresh, state, ctx, at)
+  settleNights(fresh, state)
+  if (ctx?.began) yieldToNewer(fresh, state, ctx.began)
   const scores: Record<string, { sleepScore?: number; recovery?: number }> = {}
   for (const r of known) for (const k of ['sleepScore', 'recovery'] as const) if (typeof r.payload?.[k] === 'number') (scores[r.day] ??= {})[k] = r.payload[k] as number
   const out = rowsToWrite(fresh, state, scores)

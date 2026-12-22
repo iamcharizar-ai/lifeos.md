@@ -138,6 +138,9 @@ export function queries(from: string, to: string): Record<Kind, string[]> {
   }
 }
 
+/** The fields that are one night. */
+export const NIGHT = ['bed', 'wake', 'sleepMin', 'awakeMin', 'deepMin', 'remMin', 'lightMin'] as const
+
 /** What the game and the other apps read without working it out again: the two scores, worked out once, here. */
 export interface Scored extends DayPayload {
   sleepScore?: number
@@ -152,7 +155,8 @@ export interface Scored extends DayPayload {
 export function rowsToWrite(days: Record<string, DayPayload>, known: VitalsState, knownScores: Record<string, { sleepScore?: number; recovery?: number }> = {}): Record<string, Scored> {
   // scores need the whole picture (recovery compares against a month of mornings)
   const merged: VitalsState = { days: { ...known.days }, at: known.at }
-  for (const [day, p] of Object.entries(days)) merged.days[day] = { ...merged.days[day], ...p }
+  // a null takes a reading back: for the scores it is simply not there
+  for (const [day, p] of Object.entries(days)) merged.days[day] = Object.fromEntries(Object.entries({ ...merged.days[day], ...p }).filter(([, v]) => v !== null))
   const out: Record<string, Scored> = {}
   for (const [day, p] of Object.entries(days)) {
     const full: Scored = { ...p }
@@ -162,6 +166,8 @@ export function rowsToWrite(days: Record<string, DayPayload>, known: VitalsState
     if (r !== null) full.recovery = r
     const before = { ...known.days[day], ...knownScores[day] } as Record<string, unknown>
     const changed = Object.fromEntries(Object.entries(full).filter(([k, v]) => (before[k] ?? null) !== (v ?? null)))
+    // a night always goes out with its score, changed or not: a bedtime without one is what a night typed by hand looks like, and ticks that evening
+    if (full.sleepScore !== undefined && NIGHT.some((k) => k in changed)) changed.sleepScore = full.sleepScore
     if (Object.keys(changed).length) out[day] = changed as Scored
   }
   return out

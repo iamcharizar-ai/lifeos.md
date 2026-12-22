@@ -198,9 +198,11 @@ export async function readHealth(token: string, from: string, to: string, fetche
         const req = requestFor(kind, from, to, page, base)
         const res = await fetcher(req.url, { method: req.method, headers: { Authorization: `Bearer ${token}`, ...(req.body ? { 'Content-Type': 'application/json' } : {}) }, body: req.body })
         if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 160)}`)
-        const json = obj(await res.json())
+        const body: unknown = await res.json(), json = obj(body)
         // an answer that is not a list (an error sent with a 200, a gateway's page) is a failed read. Google leaves the key out when the list is empty
-        if (kind === 'exercise' && ('error' in json || ('dataPoints' in json ? !Array.isArray(json.dataPoints) : Object.keys(json).some((k) => k !== 'nextPageToken')))) throw new Error('not a list')
+        // (every kind: an empty list says a run, a glass or a meal is gone, plan.ts)
+        const lists = ['dataPoints', 'rollupDataPoints'].filter((k) => k in json)
+        if (!body || typeof body !== 'object' || Array.isArray(body) || 'error' in json || (lists.length ? lists.some((k) => !Array.isArray(json[k])) : Object.keys(json).some((k) => k !== 'nextPageToken'))) throw new Error('not a list')
         const some = simplify(kind, json)
         all.push(...(some?.dataPoints ?? []))
         unread += some?.unread ?? 0

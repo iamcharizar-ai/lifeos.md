@@ -57,6 +57,9 @@ export interface VitalsDay {
   unsortedMin?: number
   /** when a recorded session was first missing from a read (plan.ts); its minutes stand until a later read agrees */
   exerciseGone?: string
+  /** the same for a day's water and food log */
+  waterGone?: string
+  foodGone?: string
 }
 
 export const NUMERIC: (keyof VitalsDay)[] = [
@@ -64,7 +67,7 @@ export const NUMERIC: (keyof VitalsDay)[] = [
   'restingHr', 'hrv', 'spo2', 'respRate', 'tempDev', 'vo2max', 'weightKg', 'waterMl', 'foodLogged',
   'cardioMin', 'cardioN', 'cardioM', 'walkMin', 'mixedMin', 'unsortedMin',
 ]
-const TEXT: (keyof VitalsDay)[] = ['bed', 'wake', 'cardioKinds', 'exerciseGone']
+const TEXT: (keyof VitalsDay)[] = ['bed', 'wake', 'cardioKinds', 'exerciseGone', 'waterGone', 'foodGone']
 
 export interface VitalsState {
   days: Record<string, VitalsDay>
