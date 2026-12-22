@@ -30,13 +30,13 @@ export function summonForm(key:string, n:number, target?:string) {
 }
 
 // Trainer-facing move names. Payouts are specific to the habit game.
-const MAX:Record<string,string> = {
+export const MAX:Record<string,string> = {
   Normal:'Strike', Fire:'Flare', Water:'Geyser', Grass:'Overgrowth', Electric:'Lightning',
   Fighting:'Knuckle', Flying:'Airstream', Dragon:'Wyrmwind', Steel:'Steelspike', Poison:'Ooze',
   Ground:'Quake', Ice:'Hailstorm', Dark:'Darkness', Psychic:'Mindstorm', Rock:'Rockfall',
   Ghost:'Phantasm', Bug:'Flutterby', Fairy:'Starfall',
 }
-const SIGNATURE:Record<string,string> = {
+export const SIGNATURE:Record<string,string> = {
   venusaur:'Vine Lash', charizard:'Wildfire', blastoise:'Cannonade', butterfree:'Befuddle',
   pikachu:'Volt Crash', meowth:'Gold Rush', machamp:'Chi Strike', gengar:'Terror',
   kingler:'Foam Burst', lapras:'Resonance', eevee:'Cuddle', snorlax:'Replenish',

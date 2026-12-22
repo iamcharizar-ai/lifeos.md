@@ -29,7 +29,7 @@ export const gymLeader = (g: Pick<GymKey, 'league' | 'slot'>): Leader | null => 
 export const gymPlace = (l: Leader): Biome => biomeOf(l.type)
 
 // ── the lesson ──
-export type Lesson = 'type' | 'cover' | 'speed' | 'status' | 'ground' | 'relay' | 'giant' | 'whole'
+export type Lesson = 'type' | 'cover' | 'speed' | 'status' | 'ground' | 'relay' | 'giant' | 'whole' | 'awe' | 'raid'
 export const LESSONS: Record<Lesson, { name: string; icon: string; text: string; tip: string }> = {
   type: { name: 'Types', icon: 'scope-lens', text: 'Nothing hidden: one type, and what beats it.', tip: 'Bring moves that are strong against it.' },
   cover: { name: 'Cover', icon: 'pal-pad', text: 'The second one is not weak to what beats the first.', tip: 'Take two different types of attack, and switch.' },
@@ -39,6 +39,9 @@ export const LESSONS: Record<Lesson, { name: string; icon: string; text: string;
   relay: { name: 'Teamwork', icon: 'metronome', text: 'What one builds up, the next one inherits.', tip: 'End it quickly, before they set up.' },
   giant: { name: 'The last one', icon: 'key-stone', text: 'Their last Pokemon Mega Evolves, or grows huge.', tip: 'Keep your best healthy for the end.' },
   whole: { name: 'Everything', icon: 'expert-belt', text: 'A full team that covers its own weaknesses.', tip: 'Every one of your three has to matter.' },
+  // no gym teaches this one: it is a legend's own (quests.ts)
+  awe: { name: 'Roused', icon: 'soul-dew', text: 'Below half it hits harder, and a ball will hold it.', tip: 'What you take off it stays off.' },
+  raid: { name: 'Raid', icon: 'power-band', text: 'It raises a wall twice. Break it, and it reels.', tip: 'Each hit takes a piece, a super effective one two, a Max Move two.' },
 }
 const ORDER: Lesson[] = ['type', 'cover', 'speed', 'status', 'ground', 'relay', 'giant', 'whole']
 const FOUR: Lesson[] = ['speed', 'status', 'ground', 'relay']

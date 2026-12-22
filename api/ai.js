@@ -16786,6 +16786,110 @@ function kitOf(form, lv, chosen) {
 	const kept = (chosen ?? []).filter((id) => all.has(id));
 	return chosen && kept.length ? kept.slice(0, 4) : defaultKit(form, lv);
 }
+//#endregion
+//#region src/game-core/dynamax.ts
+/** Where it raises a wall, by the share of strength left, and of how many pieces. */
+const WALLS = [{
+	at: 2 / 3,
+	n: 3
+}, {
+	at: 1 / 3,
+	n: 4
+}];
+/** What a wall lets through. */
+const WALL_TAKES = .35;
+const SPLASH = 1 / 8;
+const GIANT_HP_UP = 1.5;
+/** What a Max Move does besides: lifts its user, or brings the foe down. By type. */
+const LIFT = {
+	Fighting: [
+		1,
+		0,
+		0
+	],
+	Poison: [
+		1,
+		0,
+		0
+	],
+	Steel: [
+		0,
+		1,
+		0
+	],
+	Ground: [
+		0,
+		1,
+		0
+	],
+	Flying: [
+		0,
+		0,
+		1
+	]
+};
+const DROP = {
+	Dragon: [
+		-1,
+		0,
+		0
+	],
+	Bug: [
+		-1,
+		0,
+		0
+	],
+	Fairy: [
+		-1,
+		0,
+		0
+	],
+	Ghost: [
+		0,
+		-1,
+		0
+	],
+	Dark: [
+		0,
+		-1,
+		0
+	],
+	Rock: [
+		0,
+		-1,
+		0
+	],
+	Normal: [
+		0,
+		0,
+		-1
+	],
+	Ice: [
+		0,
+		0,
+		-1
+	]
+};
+const GUARD = {
+	n: "Max Guard",
+	t: "Normal",
+	kind: "guard",
+	text: "Blocks everything this turn. Never twice in a row."
+};
+/** A move as a Max Move. `giga`: the ordinary form of one that has its own giant form: its signature, for its own type. */
+function maxMove(m, giga, type) {
+	if (!m.p) return GUARD;
+	const own = giga && SIGNATURE[giga] && (type === void 0 || type === m.t) ? SIGNATURE[giga] : null, kind = m.kind === "heavy" ? "heavy" : "light";
+	return {
+		n: own ? `G-Max ${own}` : `Max ${MAX[m.t] ?? "Strike"}`,
+		t: m.t,
+		kind,
+		p: (kind === "heavy" ? 125 : 95) + (own ? 15 : 0) + (LIFT[m.t] || DROP[m.t] ? 0 : 10),
+		...LIFT[m.t] ? { me: LIFT[m.t] } : {},
+		...DROP[m.t] ? { foe: DROP[m.t] } : {},
+		text: "Takes two pieces off a wall."
+	};
+}
 const EDGE_IDS = Object.keys({
 	gym: {
 		name: "Strength",
@@ -16822,6 +16926,12 @@ const EDGE_IDS = Object.keys({
 const GROUND_MULT = 1.25;
 /** The last one, when it has no Mega form: this much more HP. */
 const GIANT_HP = 1.35;
+/** A legend in its lair: above half it hardly looks at a ball; below, it is roused and hits harder, and a ball holds. */
+const AWE = {
+	above: .15,
+	below: 2,
+	hits: 1.2
+};
 const STAYS = {
 	C: 5,
 	U: 5,
@@ -16872,20 +16982,26 @@ const fighter = (e) => {
 			0
 		],
 		fought: false,
-		...e.gear ? { gear: e.gear } : {}
+		...e.gear ? { gear: e.gear } : {},
+		...e.giga ? { giga: e.giga } : {}
 	};
 };
 const stepped = (n, s) => s >= 0 ? n * (2 + s) / 2 : n * 2 / (2 - s);
 const speedOf = (f) => stepped(f.spe, f.steps[2]) * (f.status === "par" ? .5 : 1);
 const r3 = (b, what) => rng(`${b.setup.seed}:${b.turn}:${b.spent.length}:${what}`)();
+/** A move as it is now: a Dynamaxed Pokemon's are all Max Moves. */
+const moveNow = (b, who, id) => {
+	const f = who === 0 ? b.team[b.ti] : null;
+	return f?.giant ? maxMove(MOVE_LIST[id], f.giga ? f.giant : null, f.types[0]) : MOVE_LIST[id];
+};
 const usesLeft = (b, who, id) => {
-	const m = MOVE_LIST[id], f = who === 0 ? b.team[b.ti] : b.foes[b.fi];
+	const m = MOVE_LIST[id] && moveNow(b, who, id), f = who === 0 ? b.team[b.ti] : b.foes[b.fi];
 	if (m?.uses === void 0) return Infinity;
 	return Math.max(0, m.uses + (who === 0 && m.kind === "heavy" && b.setup.edges.includes("gym") ? 1 : 0) - (f.used[id] ?? 0));
 };
 /** What a hit would do, before luck: what the move buttons show. */
 function expected(b, who, id) {
-	const m = MOVE_LIST[id], a = who === 0 ? b.team[b.ti] : b.foes[b.fi], d = who === 0 ? b.foes[b.fi] : b.team[b.ti];
+	const m = MOVE_LIST[id] && moveNow(b, who, id), a = who === 0 ? b.team[b.ti] : b.foes[b.fi], d = who === 0 ? b.foes[b.fi] : b.team[b.ti];
 	if (!m?.p) return {
 		dmg: 0,
 		eff: 1
@@ -16894,7 +17010,7 @@ function expected(b, who, id) {
 	const raw = (2 * a.lv / 5 + 2) * m.p * (stepped(a.atk, a.steps[0]) / stepped(d.def, d.steps[1])) / 50 + 2;
 	return {
 		eff,
-		dmg: Math.max(eff > 0 ? 1 : 0, Math.round(raw * (a.types.includes(m.t) ? 1.5 : 1) * eff * (a.status === "burn" ? .75 : 1) * (b.open[who === 0 ? 1 : 0] ? 1.5 : 1) * (who === 1 && b.setup.rule?.id === "ground" && m.t === b.setup.rule.type ? GROUND_MULT : 1) * (eff > 1 && a.gear === "expert-belt" ? BELT : 1)))
+		dmg: Math.max(eff > 0 ? 1 : 0, Math.round(raw * (a.types.includes(m.t) ? 1.5 : 1) * eff * (a.status === "burn" ? .75 : 1) * (b.open[who === 0 ? 1 : 0] ? 1.5 : 1) * (who === 1 && b.setup.rule?.id === "ground" && m.t === b.setup.rule.type ? GROUND_MULT : 1) * (eff > 1 && a.gear === "expert-belt" ? BELT : 1) * (who === 1 && b.setup.rule?.id === "awe" && a.hp * 2 <= a.max ? AWE.hits : 1) * (who === 0 && b.raid && b.raid.wall > 0 ? WALL_TAKES : 1)))
 	};
 }
 /** What the foe does next. It is decided before you choose, so you can see it coming. */
@@ -16931,6 +17047,8 @@ function begin(setup) {
 		const f = foes[foes.length - 1];
 		if (!SPECIES[f.form]?.f) f.hp = f.max = Math.round(f.max * GIANT_HP);
 	}
+	const raid = setup.rule?.id === "raid";
+	if (raid) foes[0].hp = foes[0].max = Math.round(foes[0].max * 2);
 	team[0].fought = true;
 	const b = {
 		setup,
@@ -16945,13 +17063,19 @@ function begin(setup) {
 		open: [false, false],
 		worn: false,
 		calm: 1,
-		stays: setup.kind === "wild" ? STAYS[setup.rarity ?? "C"] + (setup.edges.includes("steps") ? 2 : 0) : 99,
+		stays: setup.kind === "wild" ? STAYS[setup.rarity ?? "C"] + (setup.edges.includes("steps") ? 2 : 0) : raid ? 15 + (setup.edges.includes("steps") ? 2 : 0) : 99,
 		freeSwitch: setup.edges.includes("arbor"),
 		shield: setup.edges.includes("sleep"),
 		spent: [],
 		thrown: null,
 		over: null,
-		mustSwitch: false
+		mustSwitch: false,
+		...raid ? { raid: {
+			wall: 0,
+			raised: 0,
+			giant: 0,
+			used: false
+		} } : {}
 	};
 	b.plan = decide(b);
 	return b;
@@ -16973,7 +17097,7 @@ function catchChance(b, ball) {
 		"fast-ball": baseOf(f.form)[3] >= 90 ? 2.5 : 1,
 		"moon-ball": b.setup.dark ? 2 : 1
 	};
-	return Math.min(.97, CATCH_BASE[b.setup.rarity ?? "C"] * (k[ball] ?? 1) * (1 + 2.2 * (1 - f.hp / f.max)) * (f.status === "slp" ? 1.8 : f.status ? 1.4 : 1) * b.calm);
+	return Math.min(.97, CATCH_BASE[b.setup.rarity ?? "C"] * (k[ball] ?? 1) * (1 + 2.2 * (1 - f.hp / f.max)) * (f.status === "slp" ? 1.8 : f.status ? 1.4 : 1) * b.calm * (b.setup.rule?.id !== "awe" ? 1 : f.hp * 2 <= f.max ? AWE.below : AWE.above));
 }
 const clampStep = (n) => Math.max(-3, Math.min(3, n));
 /** One choice, and everything that follows from it. `act`: m0-m3 a move, s0-s5 send that one, b:<ball> throw, e:<berry> offer, run. */
@@ -16995,10 +17119,28 @@ function step(prev, act) {
 			how
 		});
 	};
+	/** Its size, and the health that came with it, go back to what they were. */
+	const shrink = () => {
+		const f = me();
+		if (!b.raid || !f.giant) return;
+		f.form = f.giant;
+		delete f.giant;
+		f.max = Math.round(f.max / GIANT_HP_UP);
+		f.hp = f.hp > 0 ? Math.max(1, Math.min(f.max, Math.round(f.hp / GIANT_HP_UP))) : 0;
+		b.raid.giant = 0;
+		beats.push({
+			b: "giant",
+			on: false,
+			form: f.form,
+			hp: f.hp,
+			max: f.max
+		});
+	};
 	if (act[0] === "s") {
 		const i = Number(act.slice(1));
 		if (!b.team[i] || b.team[i].hp <= 0 || i === b.ti || b.worn) return no;
 		const forced = b.mustSwitch, free = forced || b.freeSwitch;
+		shrink();
 		me().steps = [
 			0,
 			0,
@@ -17032,8 +17174,27 @@ function step(prev, act) {
 			ok: true
 		};
 	}
+	if (act[0] === "d") {
+		const id = me().kit[Number(act.slice(1))];
+		if (!b.raid || b.raid.used || !id) return no;
+		const f = me();
+		b.raid.used = true;
+		b.raid.giant = 3;
+		f.giant = f.form;
+		if (f.giga && SPECIES[f.giga]) f.form = f.giga;
+		f.max = Math.round(f.max * GIANT_HP_UP);
+		f.hp = Math.round(f.hp * GIANT_HP_UP);
+		beats.push({
+			b: "giant",
+			on: true,
+			form: f.form,
+			hp: f.hp,
+			max: f.max
+		});
+		act = "m" + act.slice(1);
+	}
 	const move = act[0] === "m" ? me().kit[Number(act.slice(1))] : void 0;
-	if (act[0] === "m" && (!move || usesLeft(b, 0, move) <= 0 || b.worn || move === "protect" && b.guardedLast[0])) return no;
+	if (act[0] === "m" && (!move || usesLeft(b, 0, move) <= 0 || b.worn || moveNow(b, 0, move).kind === "guard" && b.guardedLast[0])) return no;
 	if (act.startsWith("e:")) {
 		if (b.setup.kind !== "wild" || b.calm > 1 || b.worn) return no;
 		b.spent.push(act.slice(2));
@@ -17073,12 +17234,14 @@ function step(prev, act) {
 	let flinched = [false, false];
 	const hurt = (who, n) => {
 		const f = at(who);
-		const floor = who === 1 && b.setup.kind === "wild" ? 1 : 0;
+		let floor = who === 1 && b.setup.kind === "wild" ? 1 : 0;
+		if (who === 1 && b.raid && b.raid.raised < WALLS.length) floor = Math.ceil(f.max * WALLS[b.raid.raised].at);
+		if (who === 1 && b.raid && b.raid.wall > 0) floor = Math.max(floor, 1);
 		f.hp = Math.max(floor, f.hp - n);
 		return f.hp;
 	};
 	const act1 = (who, id) => {
-		const other = 1 - who, m = MOVE_LIST[id], f = at(who), d = at(other);
+		const other = 1 - who, m = moveNow(b, who, id), f = at(who), d = at(other);
 		if (f.hp <= 0 || d.hp <= 0 || b.worn) return;
 		if (flinched[who]) {
 			beats.push({
@@ -17223,6 +17386,35 @@ function step(prev, act) {
 					return;
 				}
 			}
+			if (b.raid && e.eff > 0) {
+				if (who === 0 && b.raid.wall > 0) {
+					b.raid.wall = Math.max(0, b.raid.wall - (f.giant ? 2 : 1) - (e.eff > 1 ? 1 : 0));
+					beats.push({
+						b: "wall",
+						n: b.raid.wall
+					});
+					if (b.raid.wall === 0) {
+						b.open[1] = true;
+						flinched[1] = true;
+					}
+				} else if (who === 0 && b.raid.raised < WALLS.length && hp <= Math.ceil(d.max * WALLS[b.raid.raised].at)) {
+					b.raid.wall = WALLS[b.raid.raised++].n;
+					beats.push({
+						b: "wall",
+						n: b.raid.wall,
+						up: true
+					});
+				}
+				if (who === 1 && m.kind === "heavy") {
+					b.team.forEach((x, i) => {
+						if (i !== b.ti && x.hp > 0) x.hp = Math.max(1, x.hp - Math.round(x.max * SPLASH));
+					});
+					beats.push({
+						b: "splash",
+						hp: b.team.map((x) => x.hp)
+					});
+				}
+			}
 			if (e.eff === 0) return;
 			if (other === 1 && b.setup.kind === "wild" && hp <= 1) {
 				b.worn = true;
@@ -17241,6 +17433,13 @@ function step(prev, act) {
 			});
 		}
 		if (m.st && !d.status && r3(b, `st${who}`) * 100 < (m.ch ?? 100)) {
+			if (m.st === "slp" && who === 0 && b.raid) {
+				beats.push({
+					b: "say",
+					text: "Far too big to be put to sleep."
+				});
+				return;
+			}
 			if (d.gear === "old-charm" && !d.charmed) {
 				d.charmed = true;
 				beats.push({
@@ -17259,7 +17458,7 @@ function step(prev, act) {
 		}
 	};
 	const plan = b.plan;
-	const rank = (who, id) => (MOVE_LIST[id].kind === "guard" ? 2 : MOVE_LIST[id].first ? 1 : 0) * 1e6 + speedOf(at(who));
+	const rank = (who, id) => (moveNow(b, who, id).kind === "guard" ? 2 : moveNow(b, who, id).first ? 1 : 0) * 1e6 + speedOf(at(who));
 	if (move) if (rank(0, move) >= rank(1, plan)) {
 		act1(0, move);
 		act1(1, plan);
@@ -17273,7 +17472,7 @@ function step(prev, act) {
 	if (!b.worn) for (const who of [0, 1]) {
 		const f = at(who);
 		if (f.hp > 0 && (f.status === "burn" || f.status === "psn")) {
-			const before = f.hp, hp = hurt(who, Math.max(1, Math.round(f.max / (f.status === "psn" ? 10 : 14))));
+			const before = f.hp, hp = hurt(who, Math.max(1, Math.round(f.max / (f.status === "psn" ? 10 : 14) / (who === 1 && b.raid ? 4 : 1))));
 			beats.push({
 				b: "chip",
 				who,
@@ -17312,6 +17511,7 @@ function step(prev, act) {
 			i: b.fi
 		});
 	}
+	if (b.raid?.giant && (--b.raid.giant === 0 || me().hp <= 0)) shrink();
 	if (me().hp <= 0) {
 		beats.push({
 			b: "faint",
@@ -17329,7 +17529,7 @@ function step(prev, act) {
 		b.mustSwitch = !b.worn;
 	}
 	b.turn++;
-	if (b.setup.kind === "wild" && !b.worn) {
+	if (b.setup.kind === "wild" && !b.worn || b.raid) {
 		b.stays--;
 		if (b.stays <= 0) {
 			end("fled");
@@ -17369,6 +17569,108 @@ function replay(setup, acts, have) {
 /** Did cardio happen: yes, no, or not known (no reading that day, which is never a "no"). */
 const ranOn = (f) => typeof f.body?.cardioMin === "number" ? f.body.cardioMin >= 15 : null;
 //#endregion
+//#region src/game-core/quests.ts
+const LAIR_N = 2e10;
+const TRIES$2 = 1e3;
+const isLairTrip = (n) => n >= 2e10 && n < 3e10;
+const readLairNumber = (n) => isLairTrip(n) ? {
+	quest: Math.floor((n - LAIR_N) / TRIES$2),
+	tries: (n - LAIR_N) % TRIES$2
+} : null;
+/** Signs to find before the lair: more for the two whose stories hold the others together. */
+const signsFor = (key) => key === "red-chain" || key === "azure-flute" ? 5 : 3;
+const noQuests = () => ({
+	now: null,
+	begun: 0,
+	done: []
+});
+const startQuest = (id, key, form, day) => ({
+	id,
+	key,
+	form,
+	place: biomeOfForm(form),
+	from: day,
+	signs: 0,
+	need: signsFor(key),
+	hp: 1,
+	tries: 0
+});
+/** However well it is fought, this much of it is left for the ball. */
+const LAIR_LEAST = .04;
+const keyForms = (key) => Object.hasOwn(LEGEND_KEYS, key) ? LEGEND_KEYS[key].forms : [];
+/** `log`: trips made on the journey; `folk`: who can be met there now; `met`: whether you have. */
+function placeState(place, trips, duels, folk, met) {
+	const need = Math.max(1, Math.ceil(folk.length / 2));
+	return [
+		{
+			id: "walk",
+			have: Math.min(5, trips),
+			need: 5
+		},
+		{
+			id: "duel",
+			have: Math.min(1, duels),
+			need: 1
+		},
+		{
+			id: "folk",
+			have: Math.min(need, folk.filter(met).length),
+			need
+		}
+	];
+}
+const placeDone = (s) => s.every((x) => x.have >= x.need);
+//#endregion
+//#region src/game-core/raid.ts
+const RAID_N = 3e10;
+const TRIES$1 = 100;
+const weekIndex = (day) => Math.round((Date.parse(mondayOf(day) + "T12:00:00Z") - Date.parse("2026-10-05T12:00:00Z")) / 6048e5);
+const isRaidTrip = (n) => n >= 3e10 && n < 4e10;
+function readRaidNumber(n) {
+	if (!isRaidTrip(n)) return null;
+	const x = Math.floor((n - RAID_N) / TRIES$1), star = x % 10;
+	return star < 3 ? {
+		week: Math.floor(x / 10) - 100,
+		star,
+		tries: (n - RAID_N) % TRIES$1
+	} : null;
+}
+const GIANTS = Object.keys(SPECIES).filter((id) => SPECIES[id].gm && SPECIES[SPECIES[id].gm]).sort();
+/** No giant comes back until all the others have been. */
+function giantOf(week) {
+	const n = GIANTS.length, r = rng(`dens:${Math.floor((week + 100) / n)}`), order = [...GIANTS];
+	for (let i = n - 1; i > 0; i--) {
+		const j = Math.floor(r() * (i + 1));
+		[order[i], order[j]] = [order[j], order[i]];
+	}
+	return order[(week + 100) % n];
+}
+/** Levels over (or under) your strongest, by star. */
+const STAR_LV = [
+	-8,
+	-2,
+	4
+];
+const raidFoe = (k, best) => ({
+	uid: "raid",
+	form: SPECIES[giantOf(k.week)].gm,
+	lv: Math.max(5, Math.min(80, best + STAR_LV[k.star]))
+});
+const raidPrize = (k) => k.star === 0 ? {
+	coins: 200,
+	gems: 0,
+	items: [["great-ball", 3]]
+} : k.star === 1 ? {
+	coins: 0,
+	gems: 0,
+	items: [["rare-candy", 1], [SHARDS[(k.week % SHARDS.length + SHARDS.length) % SHARDS.length], 1]]
+} : {
+	coins: 0,
+	gems: 15,
+	items: [["ultra-ball", 3]]
+};
+const weekOfRaid = weekIndex;
+//#endregion
 //#region src/game-core/arena.ts
 const ARENAS = {
 	tower: {
@@ -17382,6 +17684,12 @@ const ARENAS = {
 		line: "None of them are yours. Make it work.",
 		place: "steel",
 		badges: 5
+	},
+	dome: {
+		name: "Battle Dome",
+		line: "See who is next. Choose who to save.",
+		place: "cliff",
+		badges: 7
 	}
 };
 const ARENA_IDS = Object.keys(ARENAS);
@@ -17404,7 +17712,8 @@ const ARENA_PRIZES = [
 	}
 ];
 const ARENA_N = 1e10;
-const isArenaTrip = (n) => n >= ARENA_N;
+/** Below the lairs' numbers (quests.ts). */
+const isArenaTrip = (n) => n >= 1e10 && n < 2e10;
 function readArenaNumber(n) {
 	if (!isArenaTrip(n)) return null;
 	const x = n - ARENA_N, id = ARENA_IDS[Math.floor(x / 1e9)], round = x % 10;
@@ -17451,7 +17760,8 @@ const rentals = (run) => draw(`rent:${run}`, 6, 270, 350).map((f, i) => at(f, `r
 /** The Hoenn Brain of each, as the Symbols name them. */
 const brainOf = (id) => ({
 	tower: "Anabel",
-	factory: "Noland"
+	factory: "Noland",
+	dome: "Tucker"
 })[id];
 /** One of the legends: a squad may hold one of them, no more, or the Tower is no contest. */
 const isLegend = (form) => {
@@ -17471,6 +17781,7 @@ const same = (a, b) => a.length === b.length && a.every((x) => b.some((y) => y.u
 function arenaSquadOk(id, s, squad, mine) {
 	if (squad.length !== 3 || new Set(squad.map((e) => e.uid)).size !== 3 || squad.some((e) => e.lv !== 50)) return false;
 	if (squad.filter((e) => isLegend(e.form)).length > 1) return false;
+	if (id === "dome") return squad.every((e) => mine(e) && (s.used?.[e.uid] ?? 0) < 4);
 	if (id === "tower") return s.squad ? same(squad, s.squad) : squad.every(mine);
 	if (!s.squad) return squad.every((e) => rentals(s.run).some((r) => r.uid === e.uid && r.form === e.form));
 	const kept = squad.filter((e) => s.squad.some((x) => x.uid === e.uid && x.form === e.form)), fresh = squad.filter((e) => !kept.includes(e));
@@ -17942,6 +18253,7 @@ const STONE_AT = {
 	canyon: "sun-stone",
 	steel: "thunderstone"
 };
+const stoneAt = (b) => STONE_AT[b] ?? "leaf-stone";
 /** The form of a line at a level: what a wild one or a trainer's would be by then. */
 const grown = (base, lv, r) => {
 	let id = base;
@@ -17989,6 +18301,24 @@ function leadsOf(place, n, w, far = false) {
 			foes: arenaFoes(k)
 		}];
 	}
+	if (isRaidTrip(n)) {
+		const k = readRaidNumber(n);
+		return k ? [{
+			kind: "trainer",
+			rarity: "C",
+			trainer: {
+				name: "The storm",
+				art: "veteranf",
+				says: ""
+			},
+			foes: [raidFoe(k, w.best)]
+		}] : [];
+	}
+	if (isLairTrip(n)) return [{
+		kind: "rare",
+		rarity: "L",
+		foes: []
+	}];
 	const r = rng(`trip:${n}:${place}`);
 	const folk = placeFolk(place).filter((id) => (SPECIES[id].g ?? 9) <= w.regions);
 	const pool = folk.length ? folk : placeFolk(FREE_PLACE).filter((id) => (SPECIES[id].g ?? 9) <= w.regions);
@@ -18079,7 +18409,7 @@ function leadsOf(place, n, w, far = false) {
 }
 const isEntrant = (e) => {
 	const x = e;
-	return Boolean(x) && (x.gear === void 0 || isGear(x.gear)) && typeof x.uid === "string" && typeof x.form === "string" && Boolean(SPECIES[x.form]) && Number.isInteger(x.lv) && x.lv >= 1 && x.lv <= 100 && (x.kit === void 0 || Array.isArray(x.kit) && x.kit.length <= 4 && x.kit.every((k) => typeof k === "string"));
+	return Boolean(x) && (x.gear === void 0 || isGear(x.gear)) && (x.giga === void 0 || Boolean(SPECIES[x.giga])) && typeof x.uid === "string" && typeof x.form === "string" && Boolean(SPECIES[x.form]) && Number.isInteger(x.lv) && x.lv >= 1 && x.lv <= 100 && (x.kit === void 0 || Array.isArray(x.kit) && x.kit.length <= 4 && x.kit.every((k) => typeof k === "string"));
 };
 /** A record read from the ledger, or null when it is not one. */
 function readTrip(raw) {
@@ -18102,9 +18432,9 @@ function readTrip(raw) {
 }
 /** The fight a trip was, as battle.ts wants it. The screen and the fold both make it here, so they run the same one. */
 function setupOf(t, trainer) {
-	const f = SPECIES[t.foes[0].form], gym = readGymNumber(t.n), rule = gym && lessonOf(gym.league, gym.slot), type = gym ? gymLeader(gym)?.type ?? "" : "";
+	const f = SPECIES[t.foes[0].form], gym = readGymNumber(t.n), rule = gym ? lessonOf(gym.league, gym.slot) : isLairTrip(t.n) ? "awe" : isRaidTrip(t.n) ? "raid" : null, type = gym ? gymLeader(gym)?.type ?? "" : "";
 	return {
-		...rule === "speed" || rule === "ground" || rule === "relay" || rule === "giant" ? { rule: {
+		...rule === "speed" || rule === "ground" || rule === "relay" || rule === "giant" || rule === "awe" || rule === "raid" ? { rule: {
 			id: rule,
 			type
 		} } : {},
@@ -18117,7 +18447,7 @@ function setupOf(t, trainer) {
 			rarity: f?.r ?? SPECIES[f?.b ?? ""]?.r ?? "C",
 			owned: Boolean(t.owned),
 			dark: isDark(t.place),
-			...t.way === "here" ? { hp: t.hp ?? 1 } : {}
+			...t.way === "here" || isLairTrip(t.n) ? { hp: t.hp ?? 1 } : {}
 		}
 	};
 }
@@ -18934,10 +19264,20 @@ function foldGame(facts, opts = {}) {
 	let caughtToday = null;
 	/** version 24: teams with a name */
 	let presets = [];
+	/** version 24: the search for a legend, and the places finished with */
+	const quests = noQuests();
+	const raid = {
+		week: 0,
+		stars: 0,
+		tries: 0,
+		known: []
+	};
+	const placesDone = {};
 	/** version 24: the Battle Tower and the Battle Factory */
 	const arena = {
 		tower: freshArena(),
-		factory: freshArena()
+		factory: freshArena(),
+		dome: freshArena()
 	};
 	const lg = {
 		index: 0,
@@ -19435,6 +19775,10 @@ function foldGame(facts, opts = {}) {
 		const wins = k.round + (won ? 1 : 0);
 		for (const p of ARENA_PRIZES) if (wins >= p.at && s.best < p.at) hold(`arena:${k.id}:${p.at}`, day, `${ARENAS[k.id].name}: ${p.at} in a row`, 0, p.gems, p.items);
 		s.best = Math.max(s.best, wins);
+		if (won && wins < 7 && k.id === "dome") {
+			s.used = { ...s.used };
+			for (const e of t.squad) s.used[e.uid] = (s.used[e.uid] ?? 0) + 1;
+		}
 		if (won && wins < 7) {
 			s.round = wins;
 			s.squad = t.squad;
@@ -19446,6 +19790,113 @@ function foldGame(facts, opts = {}) {
 		s.round = 0;
 		s.squad = null;
 		s.offer = [];
+		delete s.used;
+	};
+	/** A legend in its lair (quests.ts). It is the search's own legend, once its signs are found; what is taken off it stays off, and only a ball ends it. */
+	const goLair = (t, squad, day) => {
+		const k = readLairNumber(t.n), q = quests.now;
+		if (!k || !q || k.quest !== q.id || k.tries < q.tries || q.signs < q.need || t.way !== 0 || t.pace || t.place !== q.place || t.foes.length !== 1 || t.foes[0].form !== q.form) return;
+		trips.bank--;
+		q.tries = k.tries + 1;
+		const shiny = rng(`lair:${q.id}:${q.form}`)() < 1 / 50;
+		const end = replay(setupOf(t, false), t.acts, (id) => id === "poke-ball" ? 3 : inv[id] ?? 0), foe = end.foes[0];
+		for (const id of end.spent) if (id !== "poke-ball") inv[id] = Math.max(0, (inv[id] ?? 0) - 1);
+		const line = {
+			day,
+			n: t.n,
+			place: t.place,
+			kind: "rare",
+			how: end.over ?? "left",
+			squad: t.squad.map((e) => e.uid),
+			form: foe.form,
+			lv: foe.lv,
+			fought: end.team.filter((f) => f.fought).map((f) => f.uid),
+			xp: 0,
+			lair: {
+				quest: q.id,
+				left: 0
+			},
+			...shiny ? { shiny: true } : {}
+		};
+		trips.log.push(line);
+		bump("trips");
+		for (const m of squad) m.trips = (m.trips ?? 0) + 1;
+		see(q.form, day, false, false);
+		if (end.over === "caught") {
+			const { mon, twin } = keep(q.form, day, shiny, ballClass(end.thrown ?? "poke-ball"), "ball", end.thrown ?? void 0);
+			mon.thrown = end.thrown ?? void 0;
+			ballHearts(twin ?? mon, end.thrown);
+			line.uid = (twin ?? mon).uid;
+			quests.done.push({
+				id: q.id,
+				key: q.key,
+				form: q.form,
+				place: q.place,
+				from: q.from,
+				day,
+				tries: q.tries,
+				uid: line.uid
+			});
+			quests.now = null;
+		} else {
+			q.hp = Math.max(LAIR_LEAST, Math.min(q.hp, foe.hp / foe.max));
+			line.lair.left = q.hp;
+		}
+		learn(line, squad, end, day);
+	};
+	/** The Max Den (raid.ts): this week's giant at the next star, once for each try. A win pays its star and teaches you that kind's giant form. */
+	const goRaid = (t, squad, day) => {
+		const k = readRaidNumber(t.n), week = weekOfRaid(day);
+		if (raid.week !== week) {
+			raid.week = week;
+			raid.stars = 0;
+			raid.tries = 0;
+		}
+		if (!k || k.week !== week || k.star !== raid.stars || k.tries < raid.tries || t.way !== 0 || t.pace || t.foes.length !== 1 || t.foes[0].form !== raidFoe(k, 1).form) return;
+		if (t.squad.some((e) => e.giga && !(raid.known.includes(e.form) && SPECIES[e.form]?.gm === e.giga && squad.find((m) => m.uid === e.uid)?.graduated))) return;
+		trips.bank--;
+		raid.tries = k.tries + 1;
+		const end = replay(setupOf(t, true), t.acts, () => 0), foe = end.foes[0], won = end.over === "won";
+		const line = {
+			day,
+			n: t.n,
+			place: t.place,
+			kind: "trainer",
+			how: end.over ?? "left",
+			squad: t.squad.map((e) => e.uid),
+			form: foe.form,
+			lv: foe.lv,
+			fought: end.team.filter((f) => f.fought).map((f) => f.uid),
+			xp: 0,
+			raid: {
+				week,
+				star: k.star
+			}
+		};
+		trips.log.push(line);
+		bump("trips");
+		for (const m of squad) m.trips = (m.trips ?? 0) + 1;
+		see(giantOf(week), day, false, false);
+		if (won) {
+			const p = raidPrize(k);
+			raid.stars++;
+			raid.tries = 0;
+			if (!raid.known.includes(giantOf(week))) {
+				raid.known.push(giantOf(week));
+				see(foe.form, day, false, false);
+			}
+			hold(`raid:${week}:${k.star}`, day, `${nameOf(giantOf(week))}, ${k.star + 1} ${k.star ? "stars" : "star"}`, p.coins, p.gems, p.items);
+		}
+		learn(line, squad, end, day);
+	};
+	/** What a place asks (quests.ts): walked, a trainer beaten, half of who lives there met. The last of the three pays, once. */
+	const askPlace = (b, day) => {
+		if (placesDone[b]) return;
+		const at = trips.log.filter((l) => l.place === b && !l.gym && !l.arena && !l.lair && !l.raid && l.kind !== "here"), folk = placeFolk(b).filter((id) => (SPECIES[id].g ?? 9) <= regions);
+		if (!placeDone(placeState(b, at.length, at.filter((l) => l.kind === "trainer" && l.how === "won").length, folk, (id) => Boolean(dex[id])))) return;
+		placesDone[b] = day;
+		hold(`place:${b}`, day, `${ROUTES[b].name}, all of it`, 0, 10, [[stoneAt(b), 1]]);
+		if (PLACE_IDS.every((x) => placesDone[x])) hold("place:all", day, "The whole region", 0, 50, [["comet-shard", 2]]);
 	};
 	const goTrip = (to, day) => {
 		const t = readTrip(to);
@@ -19453,7 +19904,7 @@ function foldGame(facts, opts = {}) {
 			goArena(t, day);
 			return;
 		}
-		if (!t || !isGymTrip(t.n) && (t.n < trips.n || t.n > trips.n + 60)) return;
+		if (!t || !isGymTrip(t.n) && !isLairTrip(t.n) && !isRaidTrip(t.n) && (t.n < trips.n || t.n > trips.n + 60)) return;
 		const all = [
 			partner,
 			...queue,
@@ -19464,6 +19915,14 @@ function foldGame(facts, opts = {}) {
 		if (!squad.length) return;
 		if (isGymTrip(t.n)) {
 			goGym(t, squad, day);
+			return;
+		}
+		if (isLairTrip(t.n)) {
+			goLair(t, squad, day);
+			return;
+		}
+		if (isRaidTrip(t.n)) {
+			goRaid(t, squad, day);
 			return;
 		}
 		const lead = t.way === "here" ? null : leadsOf(t.place, t.n, {
@@ -19495,6 +19954,7 @@ function foldGame(facts, opts = {}) {
 			...opened.length ? { found: opened } : {}
 		};
 		trips.log.push(line);
+		if (quests.now && kind !== "here" && t.place === quests.now.place && quests.now.signs < quests.now.need) line.sign = ++quests.now.signs;
 		for (const m of squad) m.trips = (m.trips ?? 0) + 1;
 		if (kind === "find") {
 			if (lead.item) {
@@ -19506,6 +19966,7 @@ function foldGame(facts, opts = {}) {
 				earn(lead.coins, 0);
 				line.coins = lead.coins;
 			}
+			askPlace(t.place, day);
 			return;
 		}
 		const end = replay(setupOf(t, kind === "trainer"), t.acts, (id) => id === "poke-ball" ? 3 : inv[id] ?? 0);
@@ -19545,6 +20006,7 @@ function foldGame(facts, opts = {}) {
 			}
 		}
 		learn(line, squad, end, day);
+		if (kind !== "here") askPlace(t.place, day);
 	};
 	/** What a feat hands over. The Key Stone also starts the Mega road. */
 	const grant = (r, day, key, title) => {
@@ -19641,6 +20103,19 @@ function foldGame(facts, opts = {}) {
 				if (to) m.held = to;
 				return;
 			}
+			case "quest":
+				if (!v24On(day)) return;
+				if (!item) {
+					if (quests.now) {
+						inv[quests.now.key] = (inv[quests.now.key] ?? 0) + 1;
+						quests.now = null;
+					}
+					return;
+				}
+				if (quests.now || !inv[item] || !u.to || !keyForms(item).includes(u.to)) return;
+				inv[item]--;
+				quests.now = startQuest(quests.begun++, item, u.to, day);
+				return;
 			case "preset": {
 				const p = readPreset(u.to);
 				if (!v24On(day) || !p) return;
@@ -21625,7 +22100,15 @@ function foldGame(facts, opts = {}) {
 			].map((m) => levelOf(m.xp))),
 			badges: badgesNow(),
 			edges: edgesOf(facts[facts.length - 1]),
-			log: trips.log
+			log: trips.log,
+			quests,
+			done: placesDone,
+			raid: last && weekOfRaid(last.day) !== raid.week ? {
+				...raid,
+				week: weekOfRaid(last.day),
+				stars: 0,
+				tries: 0
+			} : raid
 		},
 		megas: megasToday,
 		presets: presets.map((p) => ({

@@ -8,6 +8,8 @@ import { EDGE_IDS, STAYS, type Edge, type Entrant, type Setup } from './battle.t
 import { ranOn } from './fitness.ts'
 import { SPECIES } from './species.ts'
 import { isGear } from './gear.ts'
+import { isLairTrip, type Quests } from './quests.ts'
+import { isRaidTrip, raidFoe, readRaidNumber, type RaidState } from './raid.ts'
 import { arenaFoes, brainOf, isArenaTrip, readArenaNumber, ROUNDS, type ArenaId, type ArenaState } from './arena.ts'
 import { gymFoes, gymLeader, isGymTrip, lessonOf, readGymNumber } from './gymfight.ts'
 import { BERRY_OF, rng } from './economy.ts'
@@ -100,6 +102,7 @@ const TRAINERS: { name: string; art: string; says: string }[] = [
   { name: 'Bug Catcher Pip', art: 'bugcatcher', says: 'Mine are small but there are lots of them!' }, { name: 'Veteran Maud', art: 'veteranf', says: 'I came back to this after ten years. So can you.' },
 ]
 const STONE_AT: Partial<Record<Biome, string>> = { volcano: 'fire-stone', shore: 'water-stone', plain: 'thunderstone', meadow: 'leaf-stone', cave: 'moon-stone', flowers: 'sun-stone', ruins: 'dusk-stone', pass: 'dawn-stone', snow: 'ice-stone', cliff: 'shiny-stone', marsh: 'leaf-stone', canyon: 'sun-stone', steel: 'thunderstone' }
+export const stoneAt = (b: Biome): string => STONE_AT[b] ?? 'leaf-stone'
 /** The form of a line at a level: what a wild one or a trainer's would be by then. */
 const grown = (base: string, lv: number, r: () => number): string => {
   let id = base
@@ -130,6 +133,9 @@ export function leadsOf(place: Biome, n: number, w: TripWorld, far = false): Lea
     const t = TRAINERS[Math.floor(rng(`arena-who:${n}`)() * TRAINERS.length)]
     return [{ kind: 'trainer', rarity: 'C', trainer: k.round === ROUNDS - 1 ? { name: brainOf(k.id), art: 'acetrainer', says: '' } : t, foes: arenaFoes(k) }]
   }
+  if (isRaidTrip(n)) { const k = readRaidNumber(n); return k ? [{ kind: 'trainer', rarity: 'C', trainer: { name: 'The storm', art: 'veteranf', says: '' }, foes: [raidFoe(k, w.best)] }] : [] }
+  // a legend in its lair: what stands there is in the record, checked against the search it belongs to
+  if (isLairTrip(n)) return [{ kind: 'rare', rarity: 'L', foes: [] }]
   const r = rng(`trip:${n}:${place}`)
   const folk = placeFolk(place).filter((id) => (SPECIES[id].g ?? 9) <= w.regions)
   const pool = folk.length ? folk : placeFolk(FREE_PLACE).filter((id) => (SPECIES[id].g ?? 9) <= w.regions)
@@ -189,7 +195,7 @@ export interface TripRecord {
 }
 const isEntrant = (e: unknown): e is Entrant => {
   const x = e as Entrant
-  return Boolean(x) && (x.gear === undefined || isGear(x.gear)) && typeof x.uid === 'string' && typeof x.form === 'string' && Boolean(SPECIES[x.form]) && Number.isInteger(x.lv) && x.lv >= 1 && x.lv <= 100 && (x.kit === undefined || (Array.isArray(x.kit) && x.kit.length <= 4 && x.kit.every((k) => typeof k === 'string')))
+  return Boolean(x) && (x.gear === undefined || isGear(x.gear)) && (x.giga === undefined || Boolean(SPECIES[x.giga])) && typeof x.uid === 'string' && typeof x.form === 'string' && Boolean(SPECIES[x.form]) && Number.isInteger(x.lv) && x.lv >= 1 && x.lv <= 100 && (x.kit === undefined || (Array.isArray(x.kit) && x.kit.length <= 4 && x.kit.every((k) => typeof k === 'string')))
 }
 /** A record read from the ledger, or null when it is not one. */
 export function readTrip(raw: string | undefined): TripRecord | null {
@@ -207,16 +213,16 @@ export function readTrip(raw: string | undefined): TripRecord | null {
 }
 /** The fight a trip was, as battle.ts wants it. The screen and the fold both make it here, so they run the same one. */
 export function setupOf(t: TripRecord, trainer: boolean): Setup {
-  const f = SPECIES[t.foes[0].form], gym = readGymNumber(t.n), rule = gym && lessonOf(gym.league, gym.slot), type = gym ? gymLeader(gym)?.type ?? '' : ''
+  const f = SPECIES[t.foes[0].form], gym = readGymNumber(t.n), rule = gym ? lessonOf(gym.league, gym.slot) : isLairTrip(t.n) ? 'awe' : isRaidTrip(t.n) ? 'raid' : null, type = gym ? gymLeader(gym)?.type ?? '' : ''
   return {
-    ...(rule === 'speed' || rule === 'ground' || rule === 'relay' || rule === 'giant' ? { rule: { id: rule, type } } : {}),
+    ...(rule === 'speed' || rule === 'ground' || rule === 'relay' || rule === 'giant' || rule === 'awe' || rule === 'raid' ? { rule: { id: rule, type } } : {}),
     kind: trainer ? 'trainer' : 'wild', seed: `trip:${t.n}:${t.place}:${t.way}${t.pace === 'far' ? ':far' : ''}`, foes: t.foes, squad: t.squad, edges: t.edges,
-    ...(trainer ? {} : { rarity: (f?.r ?? SPECIES[f?.b ?? '']?.r ?? 'C') as Rarity, owned: Boolean(t.owned), dark: isDark(t.place), ...(t.way === 'here' ? { hp: t.hp ?? 1 } : {}) }),
+    ...(trainer ? {} : { rarity: (f?.r ?? SPECIES[f?.b ?? '']?.r ?? 'C') as Rarity, owned: Boolean(t.owned), dark: isDark(t.place), ...(t.way === 'here' || isLairTrip(t.n) ? { hp: t.hp ?? 1 } : {}) }),
   }
 }
 export const placeName = (b: Biome): string => ROUTES[b].name
 export { PLACE_INFO, STAYS, type Biome }
 
-export interface TripLog { day: string; n: number; /** a fight in the Battle Frontier (arena.ts) */ arena?: { id: ArenaId; run: number; round: number }; /** a gym leader's challenge: how many of theirs went down, of how many, and the share of HP the one standing had left */ gym?: { league: number; slot: number; down: number; of: number; left: number }; place: Biome; pace?: Pace; /** the places whose roads this trip found */ found?: Biome[]; kind: LeadKind | 'here'; form?: string; shiny?: boolean; lv?: number; how: 'caught' | 'won' | 'lost' | 'fled' | 'left' | 'found'; squad: string[]; fought: string[]; xp: number; coins?: number; item?: string; count?: number; /** the Pokemon caught, or the one it became hearts for */ uid?: string }
+export interface TripLog { day: string; n: number; /** a sign of the legend looked for: which one it was */ sign?: number; /** a raid: its week and its star */ raid?: { week: number; star: number }; /** a fight in a legend's lair */ lair?: { quest: number; left: number }; /** a fight in the Battle Frontier (arena.ts) */ arena?: { id: ArenaId; run: number; round: number }; /** a gym leader's challenge: how many of theirs went down, of how many, and the share of HP the one standing had left */ gym?: { league: number; slot: number; down: number; of: number; left: number }; place: Biome; pace?: Pace; /** the places whose roads this trip found */ found?: Biome[]; kind: LeadKind | 'here'; form?: string; shiny?: boolean; lv?: number; how: 'caught' | 'won' | 'lost' | 'fled' | 'left' | 'found'; squad: string[]; fought: string[]; xp: number; coins?: number; item?: string; count?: number; /** the Pokemon caught, or the one it became hearts for */ uid?: string }
 /** What the screens read (game.trips). */
-export interface Trips { on: boolean; /** where each Frontier run stands */ arena: Record<ArenaId, ArenaState>; bank: number; n: number; from: Partial<Record<TripSource, number>>; at: Partial<Record<Biome, number>>; /** trips from each place as its roads count them: a second wind spent on the roads counts as SCOUT */ reach: Partial<Record<Biome, number>>; /** second winds waiting, today's, and how many days of the last seven gave one */ wind: { bank: number; today: number; week: number }; open: Biome[]; best: number; badges: number; edges: Edge[]; log: TripLog[] }
+export interface Trips { on: boolean; /** where each Frontier run stands */ arena: Record<ArenaId, ArenaState>; bank: number; n: number; from: Partial<Record<TripSource, number>>; at: Partial<Record<Biome, number>>; /** trips from each place as its roads count them: a second wind spent on the roads counts as SCOUT */ reach: Partial<Record<Biome, number>>; /** second winds waiting, today's, and how many days of the last seven gave one */ wind: { bank: number; today: number; week: number }; open: Biome[]; best: number; badges: number; edges: Edge[]; log: TripLog[]; /** the search for a legend, and those that ended */ quests: Quests; /** the week's raid */ raid: RaidState; /** the places that have nothing left to ask, and the day each was finished */ done: Partial<Record<Biome, string>> }

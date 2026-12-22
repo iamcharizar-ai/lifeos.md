@@ -12,10 +12,12 @@
 import { maxChoices, prizes, summonForm, type MaxChoice } from './special.ts'
 import { chosen, chargeOf, weeklyMoves, MOVES, type Technique } from './techniques.ts'
 import type { DayFacts, HabitFact } from './facts.ts'
-import { edgesOf, joinLevel, leadsOf, PLACE_IDS, placeOpen, readTrip, setupOf, shinyAt, SCOUT, sumTrips, TRIP_BANK, TRIP_GAP, TRIP_WELCOME, tripsOf, WIND_BANK, WIND_WELCOME, windOf, xpWon, type TripLog, type TripRecord, type Trips } from './trips.ts'
+import { edgesOf, joinLevel, leadsOf, PLACE_IDS, placeOpen, readTrip, ROUTES, setupOf, shinyAt, SCOUT, stoneAt, sumTrips, TRIP_BANK, TRIP_GAP, TRIP_WELCOME, tripsOf, WIND_BANK, WIND_WELCOME, windOf, xpWon, type TripLog, type TripRecord, type Trips } from './trips.ts'
 import { replay, TRIP_BALLS, type Battle } from './battle.ts'
 import { knows } from './moves.ts'
 import { ARENA_COINS, ARENA_PRIZES, ARENAS, arenaFoes, arenaSquadOk, freshArena, isArenaTrip, readArenaNumber, ROUNDS, tradeIn } from './arena.ts'
+import { isLairTrip, keyForms, LAIR_LEAST, noQuests, PLACE_GEMS, placeDone, placeState, readLairNumber, REGION_GEMS, startQuest } from './quests.ts'
+import { giantOf, isRaidTrip, raidFoe, raidPrize, readRaidNumber, weekOfRaid, type RaidState } from './raid.ts'
 import { BELL_HEARTS, COIN_MULT, EGG_XP, readPreset, type Preset } from './gear.ts'
 import { CARRY, GYM_GAP, gymNumber, isGymTrip, leaderTeam, LOSS_WEARS, readGymNumber } from './gymfight.ts'
 import { emptyFacets, facetsFull, facetTakes, readFacet, type Facets, type Forging } from './facets.ts'
@@ -33,7 +35,7 @@ import {
 } from './rules.ts'
 import { berryGain, labWorth, leaderHit, partyPower, pillarsOf, tierOf, type Fighter } from './v22.ts'
 import { LAB_MEGA_X, MOMENTUM_LADDER, STONE_STREAK, hatchFirstOn, lastGiftOn, momentumLadder, scenesOn, v23On } from './rules.ts'
-import { FREE_PLACE, biomeOfForm, placeOfScene, sceneItem } from './places.ts'
+import { FREE_PLACE, biomeOfForm, placeFolk, placeOfScene, sceneItem, type Biome } from './places.ts'
 import { fillOwed as fillOwedStones, forgeRecipe, goodRun, nextStone, recipeOf, type RowStone } from './v23.ts'
 export type { RowStone } from './v23.ts'
 import { featLive, featReward, championKey, BERRY_OF, trackPrize, milestoneOptionsV22, labReward, labCost, trainerOptions, convertV22, keptV22, pickupFindV22, PICKUP_COINS, FORGE_COINS, NURSERY_PLACE, NURSERY_IDS, inNursery, HELD_V22, MART_V22, GEAR_FOR, COUNTER_V21, EGG_WAIT_MAX, researchRewardV21, ribbonOptions, workEgg, BOOST, COMET_SHARD, DIRE_HIT, EVO_ITEMS, FOSSILS, LEGEND_KEYS, PICKUP_TIERS, PLATES, PLATE_BONUS, REMATCH_KEYS, plateFor, REVIVE_COST, TREASURE, VITAMINS, VITAMIN_MAX, VITAMIN_STEP, forgeFair, milestoneOptions, pickupFind, researchReward, type Option } from './economy.ts'
@@ -841,8 +843,12 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
   // the league: who is up, and their HP
   /** version 24: teams with a name */
   let presets: Preset[] = []
+  /** version 24: the search for a legend, and the places finished with */
+  const quests = noQuests()
+  const raid: RaidState = { week: 0, stars: 0, tries: 0, known: [] }
+  const placesDone: Partial<Record<Biome, string>> = {}
   /** version 24: the Battle Tower and the Battle Factory */
-  const arena = { tower: freshArena(), factory: freshArena() }
+  const arena = { tower: freshArena(), factory: freshArena(), dome: freshArena() }
   const lg = { index: 0, slot: 0, hp: LEADER_HP, max: LEADER_HP, beaten: 0, slipped: 0, lap: 0, /** version 24: challenges made to this leader, and work done past the last one */ tries: 0, carry: 0 }
   /** what kind of leader stands in a slot: a gym, the Elite Four, or the Champion */
   const kindAt = (league: number, slot: number): 'gym' | 'elite' | 'champion' => {
@@ -1175,21 +1181,80 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     const wins = k.round + (won ? 1 : 0)
     for (const p of ARENA_PRIZES) if (wins >= p.at && s.best < p.at) hold(`arena:${k.id}:${p.at}`, day, `${ARENAS[k.id].name}: ${p.at} in a row`, 0, p.gems, p.items)
     s.best = Math.max(s.best, wins)
+    if (won && wins < ROUNDS && k.id === 'dome') { s.used = { ...s.used }; for (const e of t.squad) s.used[e.uid] = (s.used[e.uid] ?? 0) + 1 }
     if (won && wins < ROUNDS) { s.round = wins; s.squad = t.squad; s.offer = k.id === 'factory' ? foes.map((f) => tradeIn(f, k)) : []; return }
     if (won) s.clears++
-    s.run++; s.round = 0; s.squad = null; s.offer = []
+    s.run++; s.round = 0; s.squad = null; s.offer = []; delete s.used
+  }
+  /** A legend in its lair (quests.ts). It is the search's own legend, once its signs are found; what is taken off it stays off, and only a ball ends it. */
+  const goLair = (t: TripRecord, squad: Mon[], day: string) => {
+    const k = readLairNumber(t.n), q = quests.now
+    if (!k || !q || k.quest !== q.id || k.tries < q.tries || q.signs < q.need || t.way !== 0 || t.pace || t.place !== q.place || t.foes.length !== 1 || t.foes[0].form !== q.form) return
+    trips.bank--
+    q.tries = k.tries + 1
+    const shiny = rng(`lair:${q.id}:${q.form}`)() < 1 / SHINY_ODDS_WORN
+    const end = replay(setupOf(t, false), t.acts, (id) => (id === 'poke-ball' ? TRIP_BALLS : inv[id] ?? 0)), foe = end.foes[0]
+    for (const id of end.spent) if (id !== 'poke-ball') inv[id] = Math.max(0, (inv[id] ?? 0) - 1)
+    const line: TripLog = { day, n: t.n, place: t.place, kind: 'rare', how: end.over ?? 'left', squad: t.squad.map((e) => e.uid), form: foe.form, lv: foe.lv, fought: end.team.filter((f) => f.fought).map((f) => f.uid), xp: 0, lair: { quest: q.id, left: 0 }, ...(shiny ? { shiny: true } : {}) }
+    trips.log.push(line)
+    bump('trips')
+    for (const m of squad) m.trips = (m.trips ?? 0) + 1
+    see(q.form, day, false, false)
+    if (end.over === 'caught') {
+      const { mon, twin } = keep(q.form, day, shiny, ballClass(end.thrown ?? 'poke-ball'), 'ball', end.thrown ?? undefined)
+      mon.thrown = end.thrown ?? undefined
+      ballHearts(twin ?? mon, end.thrown)
+      line.uid = (twin ?? mon).uid
+      quests.done.push({ id: q.id, key: q.key, form: q.form, place: q.place, from: q.from, day, tries: q.tries, uid: line.uid })
+      quests.now = null
+    } else { q.hp = Math.max(LAIR_LEAST, Math.min(q.hp, foe.hp / foe.max)); line.lair!.left = q.hp }
+    learn(line, squad, end, day)
+  }
+  /** The Max Den (raid.ts): this week's giant at the next star, once for each try. A win pays its star and teaches you that kind's giant form. */
+  const goRaid = (t: TripRecord, squad: Mon[], day: string) => {
+    const k = readRaidNumber(t.n), week = weekOfRaid(day)
+    if (raid.week !== week) { raid.week = week; raid.stars = 0; raid.tries = 0 }
+    if (!k || k.week !== week || k.star !== raid.stars || k.tries < raid.tries || t.way !== 0 || t.pace || t.foes.length !== 1 || t.foes[0].form !== raidFoe(k, 1).form) return
+    // only what has been beaten here, and is fully trained, takes its own giant form
+    if (t.squad.some((e) => e.giga && !(raid.known.includes(e.form) && SPECIES[e.form]?.gm === e.giga && squad.find((m) => m.uid === e.uid)?.graduated))) return
+    trips.bank--
+    raid.tries = k.tries + 1
+    const end = replay(setupOf(t, true), t.acts, () => 0), foe = end.foes[0], won = end.over === 'won'
+    const line: TripLog = { day, n: t.n, place: t.place, kind: 'trainer', how: end.over ?? 'left', squad: t.squad.map((e) => e.uid), form: foe.form, lv: foe.lv, fought: end.team.filter((f) => f.fought).map((f) => f.uid), xp: 0, raid: { week, star: k.star } }
+    trips.log.push(line)
+    bump('trips')
+    for (const m of squad) m.trips = (m.trips ?? 0) + 1
+    see(giantOf(week), day, false, false)
+    if (won) {
+      const p = raidPrize(k)
+      raid.stars++; raid.tries = 0
+      if (!raid.known.includes(giantOf(week))) { raid.known.push(giantOf(week)); see(foe.form, day, false, false) }
+      hold(`raid:${week}:${k.star}`, day, `${nameOf(giantOf(week))}, ${k.star + 1} ${k.star ? 'stars' : 'star'}`, p.coins, p.gems, p.items)
+    }
+    learn(line, squad, end, day)
+  }
+  /** What a place asks (quests.ts): walked, a trainer beaten, half of who lives there met. The last of the three pays, once. */
+  const askPlace = (b: Biome, day: string) => {
+    if (placesDone[b]) return
+    const at = trips.log.filter((l) => l.place === b && !l.gym && !l.arena && !l.lair && !l.raid && l.kind !== 'here'), folk = placeFolk(b).filter((id) => (SPECIES[id].g ?? 9) <= regions)
+    if (!placeDone(placeState(b, at.length, at.filter((l) => l.kind === 'trainer' && l.how === 'won').length, folk, (id) => Boolean(dex[id])))) return
+    placesDone[b] = day
+    hold(`place:${b}`, day, `${ROUTES[b].name}, all of it`, 0, PLACE_GEMS, [[stoneAt(b), 1]])
+    if (PLACE_IDS.every((x) => placesDone[x])) hold('place:all', day, 'The whole region', 0, REGION_GEMS, [['comet-shard', 2]])
   }
   const goTrip = (to: string | undefined, day: string) => {
     const t = readTrip(to)
     // a number already used is the same trip again, or two devices at once: the first stands. A number skipped is a trip that a correction to an
     // earlier day has made void: the ones after it still happened, so they are never held up by it
     if (t && isArenaTrip(t.n)) { goArena(t, day); return }
-    if (!t || (!isGymTrip(t.n) && (t.n < trips.n || t.n > trips.n + TRIP_GAP))) return
+    if (!t || (!isGymTrip(t.n) && !isLairTrip(t.n) && !isRaidTrip(t.n) && (t.n < trips.n || t.n > trips.n + TRIP_GAP))) return
     const all = [partner, ...queue, ...graduates]
     if (new Set(t.squad.map((e) => e.uid)).size !== t.squad.length) return
     const squad = t.squad.flatMap((e) => all.find((m) => m.uid === e.uid) ?? [])
     if (!squad.length) return
     if (isGymTrip(t.n)) { goGym(t, squad, day); return }
+    if (isLairTrip(t.n)) { goLair(t, squad, day); return }
+    if (isRaidTrip(t.n)) { goRaid(t, squad, day); return }
     // which kind of way it was depends only on its number and its place, so any world gives the same answer
     const lead = t.way === 'here' ? null : leadsOf(t.place, t.n, { regions, badges: 0, own: () => false, best: 1 }, t.pace === 'far')[t.way]
     const kind = lead?.kind ?? 'here'
@@ -1204,10 +1269,13 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     bump('trips')
     const line: TripLog = { day, n: t.n, place: t.place, kind, how: 'found', squad: t.squad.map((e) => e.uid), fought: [], xp: 0, ...(t.pace ? { pace: t.pace } : {}), ...(opened.length ? { found: opened } : {}) }
     trips.log.push(line)
+    // a trip to where the legend lives finds the next sign of it, whatever else it was for
+    if (quests.now && kind !== 'here' && t.place === quests.now.place && quests.now.signs < quests.now.need) line.sign = ++quests.now.signs
     for (const m of squad) m.trips = (m.trips ?? 0) + 1
     if (kind === 'find') {
       if (lead!.item) { inv[lead!.item] = (inv[lead!.item] ?? 0) + (lead!.n ?? 1); line.item = lead!.item; line.count = lead!.n ?? 1 }
       if (lead!.coins) { earn(lead!.coins, 0); line.coins = lead!.coins }
+      askPlace(t.place, day)
       return
     }
     const end = replay(setupOf(t, kind === 'trainer'), t.acts, (id) => (id === 'poke-ball' ? TRIP_BALLS : inv[id] ?? 0))
@@ -1240,6 +1308,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
       }
     }
     learn(line, squad, end, day)
+    if (kind !== 'here') askPlace(t.place, day)
   }
 
   /** What a feat hands over. The Key Stone also starts the Mega road. */
@@ -1311,6 +1380,15 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
         if (holder) delete holder.held
         else if (to) inv[to]--
         if (to) m.held = to
+        return
+      }
+      case 'quest': {
+        // a Legend key begins the search; with no key named, the one under way is put down and its key comes back
+        if (!v24On(day)) return
+        if (!item) { if (quests.now) { inv[quests.now.key] = (inv[quests.now.key] ?? 0) + 1; quests.now = null } return }
+        if (quests.now || !inv[item] || !u.to || !keyForms(item).includes(u.to)) return
+        inv[item]--
+        quests.now = startQuest(quests.begun++, item, u.to, day)
         return
       }
       case 'preset': {
@@ -2723,7 +2801,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
       arena,
       on: Boolean(last && v24On(last.day)), bank: Math.max(0, trips.bank), n: trips.n, from: trips.from, at: trips.at, reach: trips.reach, wind: { bank: Math.max(0, wind.bank), today: wind.today, week: wind.days.length }, open: PLACE_IDS.filter((b) => placeOpen(b, inv, trips.reach)),
       best: Math.max(...[partner, ...queue, ...graduates].map((m) => levelOf(m.xp))), badges: badgesNow(),
-      edges: edgesOf(facts[facts.length - 1]), log: trips.log,
+      edges: edgesOf(facts[facts.length - 1]), log: trips.log, quests, done: placesDone, raid: last && weekOfRaid(last.day) !== raid.week ? { ...raid, week: weekOfRaid(last.day), stars: 0, tries: 0 } : raid,
     },
     megas: megasToday,
     presets: presets.map((p) => ({ ...p, uids: p.uids.filter((id) => uids.has(id)) })),

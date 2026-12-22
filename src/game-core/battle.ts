@@ -11,6 +11,7 @@ import { SPECIES } from './species.ts'
 import { effect } from './types.ts'
 import { BELT, HELMET, PUNCH, STONE_DEF } from './gear.ts'
 import { MOVE_LIST, kitOf, type MoveRec, type Status } from './moves.ts'
+import { GIANT_HP_UP, GIANT_TURNS, maxMove, RAID_HP, RAID_TURNS, SPLASH, WALL_TAKES, WALLS } from './dynamax.ts'
 
 export type Edge = 'gym' | 'steps' | 'code' | 'arbor' | 'guitar' | 'sleep'
 /** What today's work gives every battle today. Each changes a choice; none wins a fight by itself. */
@@ -24,7 +25,7 @@ export const EDGES: Record<Edge, { name: string; icon: string; text: string }> =
 }
 export const EDGE_IDS = Object.keys(EDGES) as Edge[]
 
-export interface Entrant { uid: string; form: string; lv: number; shiny?: boolean; kit?: string[]; /** what it holds (gear.ts) */ gear?: string }
+export interface Entrant { uid: string; form: string; lv: number; shiny?: boolean; kit?: string[]; /** what it holds (gear.ts) */ gear?: string; /** it can Gigantamax: its own giant form, not only its size */ giga?: string }
 export interface Setup {
   kind: 'wild' | 'trainer'
   seed: string
@@ -37,12 +38,14 @@ export interface Setup {
   owned?: boolean
   dark?: boolean
   /** a gym's own rule (gymfight.ts LESSONS), and the type its leader keeps */
-  rule?: { id: 'speed' | 'ground' | 'relay' | 'giant'; type: string }
+  rule?: { id: 'speed' | 'ground' | 'relay' | 'giant' | 'awe' | 'raid'; type: string }
 }
 /** Home ground: how much harder the leader's own type hits. */
 export const GROUND_MULT = 1.25
 /** The last one, when it has no Mega form: this much more HP. */
 export const GIANT_HP = 1.35
+/** A legend in its lair: above half it hardly looks at a ball; below, it is roused and hits harder, and a ball holds. */
+export const AWE = { above: 0.15, below: 2, hits: 1.2 }
 export interface Fighter {
   uid: string; form: string; lv: number; shiny: boolean
   hp: number; max: number; atk: number; def: number; spe: number
@@ -57,6 +60,9 @@ export interface Fighter {
   gear?: string
   /** its Old Charm has been used up */
   charmed?: boolean
+  /** raids: it is Dynamaxed now, and the form it goes back to; and its own giant form, if it has one */
+  giant?: string
+  giga?: string
 }
 export type Outcome = 'caught' | 'won' | 'lost' | 'fled' | 'left'
 export interface Battle {
@@ -84,6 +90,8 @@ export interface Battle {
   over: Outcome | null
   /** your Pokemon fainted and another has to be sent */
   mustSwitch: boolean
+  /** raids only (dynamax.ts): what is left of the wall, how many it has raised, turns of Dynamax left, and whether it has been used */
+  raid?: { wall: number; raised: number; giant: number; used: boolean }
 }
 /** What happened, in order, for the screen to play. `who`: 0 yours, 1 the foe. */
 export type Beat =
@@ -104,6 +112,9 @@ export type Beat =
   | { b: 'worn' }
   | { b: 'berry'; item: string }
   | { b: 'ball'; ball: string; shakes: number; caught: boolean }
+  | { b: 'wall'; n: number; up?: true }
+  | { b: 'splash'; hp: number[] }
+  | { b: 'giant'; on: boolean; form: string; hp: number; max: number }
   | { b: 'over'; how: Outcome }
 
 // Set on the owner's real days (25 Nov to 22 Dec 2026) with a plain player who sends the strongest: about nine common ones in ten held, three uncommon in four,
@@ -124,25 +135,27 @@ const statsAt = (form: string, lv: number) => {
 const fighter = (e: Entrant): Fighter => {
   const r = SPECIES[e.form], st = statsAt(e.form, e.lv)
   if (e.gear === 'everstone' && r?.e?.length) st.def = Math.round(st.def * STONE_DEF)
-  return { uid: e.uid, form: e.form, lv: e.lv, shiny: Boolean(e.shiny), hp: st.max, ...st, types: [r?.t ?? 'Normal', ...(r?.t2 ? [r.t2] : [])], kit: kitOf(e.form, e.lv, e.kit), used: {}, status: null, sleep: 0, steps: [0, 0, 0], fought: false, ...(e.gear ? { gear: e.gear } : {}) }
+  return { uid: e.uid, form: e.form, lv: e.lv, shiny: Boolean(e.shiny), hp: st.max, ...st, types: [r?.t ?? 'Normal', ...(r?.t2 ? [r.t2] : [])], kit: kitOf(e.form, e.lv, e.kit), used: {}, status: null, sleep: 0, steps: [0, 0, 0], fought: false, ...(e.gear ? { gear: e.gear } : {}), ...(e.giga ? { giga: e.giga } : {}) }
 }
 const stepped = (n: number, s: number): number => (s >= 0 ? (n * (2 + s)) / 2 : (n * 2) / (2 - s))
 const speedOf = (f: Fighter): number => stepped(f.spe, f.steps[2]) * (f.status === 'par' ? 0.5 : 1)
 const r3 = (b: Battle, what: string) => rng(`${b.setup.seed}:${b.turn}:${b.spent.length}:${what}`)()
 
+/** A move as it is now: a Dynamaxed Pokemon's are all Max Moves. */
+export const moveNow = (b: Battle, who: 0 | 1, id: string): MoveRec => { const f = who === 0 ? b.team[b.ti] : null; return f?.giant ? maxMove(MOVE_LIST[id], f.giga ? f.giant : null, f.types[0]) : MOVE_LIST[id] }
 export const usesLeft = (b: Battle, who: 0 | 1, id: string): number => {
-  const m = MOVE_LIST[id], f = who === 0 ? b.team[b.ti] : b.foes[b.fi]
+  const m = MOVE_LIST[id] && moveNow(b, who, id), f = who === 0 ? b.team[b.ti] : b.foes[b.fi]
   if (m?.uses === undefined) return Infinity
   return Math.max(0, m.uses + (who === 0 && m.kind === 'heavy' && b.setup.edges.includes('gym') ? 1 : 0) - (f.used[id] ?? 0))
 }
 
 /** What a hit would do, before luck: what the move buttons show. */
 export function expected(b: Battle, who: 0 | 1, id: string): { dmg: number; eff: number } {
-  const m = MOVE_LIST[id], a = who === 0 ? b.team[b.ti] : b.foes[b.fi], d = who === 0 ? b.foes[b.fi] : b.team[b.ti]
+  const m = MOVE_LIST[id] && moveNow(b, who, id), a = who === 0 ? b.team[b.ti] : b.foes[b.fi], d = who === 0 ? b.foes[b.fi] : b.team[b.ti]
   if (!m?.p) return { dmg: 0, eff: 1 }
   const eff = effect(m.t, d.types)
   const raw = (((2 * a.lv) / 5 + 2) * m.p * (stepped(a.atk, a.steps[0]) / stepped(d.def, d.steps[1]))) / 50 + 2
-  return { eff, dmg: Math.max(eff > 0 ? 1 : 0, Math.round(raw * (a.types.includes(m.t) ? 1.5 : 1) * eff * (a.status === 'burn' ? 0.75 : 1) * (b.open[who === 0 ? 1 : 0] ? 1.5 : 1) * (who === 1 && b.setup.rule?.id === 'ground' && m.t === b.setup.rule.type ? GROUND_MULT : 1) * (eff > 1 && a.gear === 'expert-belt' ? BELT : 1))) }
+  return { eff, dmg: Math.max(eff > 0 ? 1 : 0, Math.round(raw * (a.types.includes(m.t) ? 1.5 : 1) * eff * (a.status === 'burn' ? 0.75 : 1) * (b.open[who === 0 ? 1 : 0] ? 1.5 : 1) * (who === 1 && b.setup.rule?.id === 'ground' && m.t === b.setup.rule.type ? GROUND_MULT : 1) * (eff > 1 && a.gear === 'expert-belt' ? BELT : 1) * (who === 1 && b.setup.rule?.id === 'awe' && a.hp * 2 <= a.max ? AWE.hits : 1) * (who === 0 && b.raid && b.raid.wall > 0 ? WALL_TAKES : 1))) }
 }
 
 /** What the foe does next. It is decided before you choose, so you can see it coming. */
@@ -170,11 +183,13 @@ export function begin(setup: Setup): Battle {
   if (setup.kind === 'wild') { foes[0].max = Math.round(foes[0].max * WILD_VIGOUR[setup.rarity ?? 'C']); foes[0].hp = Math.max(1, Math.round(foes[0].max * Math.min(1, Math.max(0, setup.hp ?? 1)))) }
   if (setup.rule?.id === 'speed') for (const f of foes) f.steps = [0, 0, 1]
   if (setup.rule?.id === 'giant') { const f = foes[foes.length - 1]; if (!SPECIES[f.form]?.f) f.hp = f.max = Math.round(f.max * GIANT_HP) }
+  const raid = setup.rule?.id === 'raid'
+  if (raid) foes[0].hp = foes[0].max = Math.round(foes[0].max * RAID_HP)
   team[0].fought = true
   const b: Battle = {
     setup, foes, fi: 0, team, ti: 0, turn: 1, plan: '', lastHeavy: false, guardedLast: [false, false], open: [false, false], worn: false, calm: 1,
-    stays: setup.kind === 'wild' ? STAYS[setup.rarity ?? 'C'] + (setup.edges.includes('steps') ? 2 : 0) : 99,
-    freeSwitch: setup.edges.includes('arbor'), shield: setup.edges.includes('sleep'), spent: [], thrown: null, over: null, mustSwitch: false,
+    stays: setup.kind === 'wild' ? STAYS[setup.rarity ?? 'C'] + (setup.edges.includes('steps') ? 2 : 0) : raid ? RAID_TURNS + (setup.edges.includes('steps') ? 2 : 0) : 99,
+    freeSwitch: setup.edges.includes('arbor'), shield: setup.edges.includes('sleep'), spent: [], thrown: null, over: null, mustSwitch: false, ...(raid ? { raid: { wall: 0, raised: 0, giant: 0, used: false } } : {}),
   }
   b.plan = decide(b)
   return b
@@ -189,7 +204,7 @@ export function catchChance(b: Battle, ball: string): number {
     'great-ball': 1.5, 'ultra-ball': 2, 'quick-ball': b.turn === 1 ? 4 : 1, 'timer-ball': Math.min(3, 1 + 0.35 * (b.turn - 1)), 'repeat-ball': b.setup.owned ? 2.5 : 1,
     'net-ball': f.types.some((t) => t === 'Water' || t === 'Bug') ? 2.5 : 1, 'dusk-ball': b.setup.dark ? 2.5 : 1, 'heavy-ball': baseOf(f.form)[2] >= 90 ? 2 : 1, 'fast-ball': baseOf(f.form)[3] >= 90 ? 2.5 : 1, 'moon-ball': b.setup.dark ? 2 : 1,
   }
-  return Math.min(0.97, CATCH_BASE[b.setup.rarity ?? 'C'] * (k[ball] ?? 1) * (1 + 2.2 * (1 - f.hp / f.max)) * (f.status === 'slp' ? 1.8 : f.status ? 1.4 : 1) * b.calm)
+  return Math.min(0.97, CATCH_BASE[b.setup.rarity ?? 'C'] * (k[ball] ?? 1) * (1 + 2.2 * (1 - f.hp / f.max)) * (f.status === 'slp' ? 1.8 : f.status ? 1.4 : 1) * b.calm * (b.setup.rule?.id !== 'awe' ? 1 : f.hp * 2 <= f.max ? AWE.below : AWE.above))
 }
 
 const clampStep = (n: number): number => Math.max(-3, Math.min(3, n))
@@ -203,12 +218,15 @@ export function step(prev: Battle, act: string): { next: Battle; beats: Beat[]; 
   const me = () => b.team[b.ti], foe = () => b.foes[b.fi]
   const at = (who: 0 | 1) => (who === 0 ? me() : foe())
   const end = (how: Outcome) => { b.over = how; beats.push({ b: 'over', how }) }
+  /** Its size, and the health that came with it, go back to what they were. */
+  const shrink = () => { const f = me(); if (!b.raid || !f.giant) return; f.form = f.giant; delete f.giant; f.max = Math.round(f.max / GIANT_HP_UP); f.hp = f.hp > 0 ? Math.max(1, Math.min(f.max, Math.round(f.hp / GIANT_HP_UP))) : 0; b.raid.giant = 0; beats.push({ b: 'giant', on: false, form: f.form, hp: f.hp, max: f.max }) }
 
   // someone has to be sent in first
   if (act[0] === 's') {
     const i = Number(act.slice(1))
     if (!b.team[i] || b.team[i].hp <= 0 || i === b.ti || b.worn) return no
     const forced = b.mustSwitch, free = forced || b.freeSwitch
+    shrink()
     me().steps = [0, 0, 0]
     b.ti = i
     me().fought = true
@@ -225,8 +243,19 @@ export function step(prev: Battle, act: string): { next: Battle; beats: Beat[]; 
 
   if (act === 'run') { end('left'); return { next: b, beats, ok: true } }
 
+  // Dynamax (raids, once a battle): 'd0' to 'd3' grow it and use that move, all in one turn
+  if (act[0] === 'd') {
+    const id = me().kit[Number(act.slice(1))]
+    if (!b.raid || b.raid.used || !id) return no
+    const f = me()
+    b.raid.used = true; b.raid.giant = GIANT_TURNS
+    f.giant = f.form; if (f.giga && SPECIES[f.giga]) f.form = f.giga
+    f.max = Math.round(f.max * GIANT_HP_UP); f.hp = Math.round(f.hp * GIANT_HP_UP)
+    beats.push({ b: 'giant', on: true, form: f.form, hp: f.hp, max: f.max })
+    act = 'm' + act.slice(1)
+  }
   const move = act[0] === 'm' ? me().kit[Number(act.slice(1))] : undefined
-  if (act[0] === 'm' && (!move || usesLeft(b, 0, move) <= 0 || b.worn || (move === 'protect' && b.guardedLast[0]))) return no
+  if (act[0] === 'm' && (!move || usesLeft(b, 0, move) <= 0 || b.worn || (moveNow(b, 0, move).kind === 'guard' && b.guardedLast[0]))) return no
 
   if (act.startsWith('e:')) {
     if (b.setup.kind !== 'wild' || b.calm > 1 || b.worn) return no
@@ -250,12 +279,15 @@ export function step(prev: Battle, act: string): { next: Battle; beats: Beat[]; 
   const hurt = (who: 0 | 1, n: number): number => {
     const f = at(who)
     // a wild Pokemon is never knocked out: at the last of its HP it is worn out, and can be caught for certain
-    const floor = who === 1 && b.setup.kind === 'wild' ? 1 : 0
+    let floor = who === 1 && b.setup.kind === 'wild' ? 1 : 0
+    // a raid boss stops at each third of its strength and raises a wall there: no one hit takes it past, and it cannot fall behind one
+    if (who === 1 && b.raid && b.raid.raised < WALLS.length) floor = Math.ceil(f.max * WALLS[b.raid.raised].at)
+    if (who === 1 && b.raid && b.raid.wall > 0) floor = Math.max(floor, 1)
     f.hp = Math.max(floor, f.hp - n)
     return f.hp
   }
   const act1 = (who: 0 | 1, id: string) => {
-    const other = (1 - who) as 0 | 1, m: MoveRec = MOVE_LIST[id], f = at(who), d = at(other)
+    const other = (1 - who) as 0 | 1, m: MoveRec = moveNow(b, who, id), f = at(who), d = at(other)
     if (f.hp <= 0 || d.hp <= 0 || b.worn) return
     if (flinched[who]) { beats.push({ b: 'skip', who, why: 'flinch' }); return }
     if (f.status === 'slp') {
@@ -289,6 +321,16 @@ export function step(prev: Battle, act: string): { next: Battle; beats: Beat[]; 
       if (m.me) { f.steps = f.steps.map((s, i) => clampStep(s + m.me![i])) as Fighter['steps']; beats.push({ b: 'steps', who, by: m.me }) }
       // the helmet answers whatever struck it
       if (d.gear === 'rocky-helmet' && before > hp && f.hp > 0) { const was = f.hp, left = hurt(who, Math.max(1, Math.round(f.max * HELMET))); beats.push({ b: 'hit', who, dmg: was - left, hp: left, eff: 1, crit: false, open: false }); if (who === 1 && b.setup.kind === 'wild' && left <= 1) { b.worn = true; beats.push({ b: 'worn' }); return } }
+      if (b.raid && e.eff > 0) {
+        if (who === 0 && b.raid.wall > 0) {
+          b.raid.wall = Math.max(0, b.raid.wall - (f.giant ? 2 : 1) - (e.eff > 1 ? 1 : 0))
+          beats.push({ b: 'wall', n: b.raid.wall })
+          // broken: it reels, wide open, and loses what it was about to do
+          if (b.raid.wall === 0) { b.open[1] = true; flinched[1] = true }
+        } else if (who === 0 && b.raid.raised < WALLS.length && hp <= Math.ceil(d.max * WALLS[b.raid.raised].at)) { b.raid.wall = WALLS[b.raid.raised++].n; beats.push({ b: 'wall', n: b.raid.wall, up: true }) }
+        // its heavy moves shake everyone on your side, unless they are blocked
+        if (who === 1 && m.kind === 'heavy') { b.team.forEach((x, i) => { if (i !== b.ti && x.hp > 0) x.hp = Math.max(1, x.hp - Math.round(x.max * SPLASH)) }); beats.push({ b: 'splash', hp: b.team.map((x) => x.hp) }) }
+      }
       if (e.eff === 0) return
       if (other === 1 && b.setup.kind === 'wild' && hp <= 1) { b.worn = true; beats.push({ b: 'worn' }); return }
       if (hp <= 0) return
@@ -296,6 +338,7 @@ export function step(prev: Battle, act: string): { next: Battle; beats: Beat[]; 
     }
     if (m.foe && (m.kind === 'status' || r3(b, `drop${who}`) < 0.5)) { d.steps = d.steps.map((s, i) => clampStep(s + m.foe![i])) as Fighter['steps']; beats.push({ b: 'steps', who: other, by: m.foe }) }
     if (m.st && !d.status && r3(b, `st${who}`) * 100 < (m.ch ?? 100)) {
+      if (m.st === 'slp' && who === 0 && b.raid) { beats.push({ b: 'say', text: 'Far too big to be put to sleep.' }); return }
       if (d.gear === 'old-charm' && !d.charmed) { d.charmed = true; beats.push({ b: 'say', text: `The Old Charm shook it off.` }); return }
       d.status = m.st
       if (m.st === 'slp') d.sleep = 1 + Math.floor(r3(b, `slp${who}`) * 2)
@@ -304,7 +347,7 @@ export function step(prev: Battle, act: string): { next: Battle; beats: Beat[]; 
   }
 
   const plan = b.plan
-  const rank = (who: 0 | 1, id: string) => (MOVE_LIST[id].kind === 'guard' ? 2 : MOVE_LIST[id].first ? 1 : 0) * 1e6 + speedOf(at(who))
+  const rank = (who: 0 | 1, id: string) => (moveNow(b, who, id).kind === 'guard' ? 2 : moveNow(b, who, id).first ? 1 : 0) * 1e6 + speedOf(at(who))
   if (move) {
     const mine = rank(0, move), theirs = rank(1, plan)
     if (mine >= theirs) { act1(0, move); act1(1, plan) } else { act1(1, plan); act1(0, move) }
@@ -316,7 +359,7 @@ export function step(prev: Battle, act: string): { next: Battle; beats: Beat[]; 
   if (!b.worn) for (const who of [0, 1] as const) {
     const f = at(who)
     if (f.hp > 0 && (f.status === 'burn' || f.status === 'psn')) {
-      const before = f.hp, hp = hurt(who, Math.max(1, Math.round(f.max / (f.status === 'psn' ? 10 : 14))))
+      const before = f.hp, hp = hurt(who, Math.max(1, Math.round(f.max / (f.status === 'psn' ? 10 : 14) / (who === 1 && b.raid ? 4 : 1))))
       beats.push({ b: 'chip', who, dmg: before - hp, hp, st: f.status })
       if (who === 1 && b.setup.kind === 'wild' && hp <= 1) { b.worn = true; beats.push({ b: 'worn' }) }
     }
@@ -332,6 +375,7 @@ export function step(prev: Battle, act: string): { next: Battle; beats: Beat[]; 
     b.lastHeavy = false
     beats.push({ b: 'send', who: 1, i: b.fi })
   }
+  if (b.raid?.giant && (--b.raid.giant === 0 || me().hp <= 0)) shrink()
   if (me().hp <= 0) {
     beats.push({ b: 'faint', who: 0, i: b.ti })
     if (!b.team.some((f) => f.hp > 0)) { end('lost'); return { next: b, beats, ok: true } }
@@ -339,7 +383,7 @@ export function step(prev: Battle, act: string): { next: Battle; beats: Beat[]; 
     b.mustSwitch = !b.worn
   }
   b.turn++
-  if (b.setup.kind === 'wild' && !b.worn) {
+  if ((b.setup.kind === 'wild' && !b.worn) || b.raid) {
     b.stays--
     if (b.stays <= 0) { end('fled'); return { next: b, beats, ok: true } }
   }
