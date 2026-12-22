@@ -1,0 +1,337 @@
+// A battle (version 24), as a pure function: a setup and a list of choices always give the same fight.
+//
+// The screen steps through it choice by choice; the ledger keeps only the setup and the choices; the fold runs them again and pays for what
+// really happened. So the screen never grants anything, a battle can be picked up where it was left, and two devices agree.
+//
+// What makes a turn a choice: you see what the foe is about to do. A heavy hit is coming? Protect, and it is left open. A type you resist?
+// Switch. Nothing dangerous? Set up, or throw. And a wild Pokemon has a patience: it leaves when its turns run out.
+import { rng } from './economy.ts'
+import { baseOf } from './basestats.ts'
+import { SPECIES } from './species.ts'
+import { effect } from './types.ts'
+import { MOVE_LIST, kitOf, type MoveRec, type Status } from './moves.ts'
+
+export type Edge = 'gym' | 'steps' | 'code' | 'arbor' | 'guitar' | 'sleep'
+/** What today's work gives every battle today. Each changes a choice; none wins a fight by itself. */
+export const EDGES: Record<Edge, { name: string; icon: string; text: string }> = {
+  gym: { name: 'Strength', icon: 'muscle-band', text: 'Every heavy move has one more use.' },
+  steps: { name: 'Long walk', icon: 'float-stone', text: 'Wild Pokemon stay two turns longer.' },
+  code: { name: 'Insight', icon: 'scope-lens', text: 'You see which move the foe has planned.' },
+  arbor: { name: 'Agility', icon: 'quick-claw', text: 'Your first switch costs no turn.' },
+  guitar: { name: 'Timing', icon: 'metronome', text: 'Your moves that are not damage never miss.' },
+  sleep: { name: 'Rested', icon: 'soothe-bell', text: 'The first hit you take is halved.' },
+}
+export const EDGE_IDS = Object.keys(EDGES) as Edge[]
+
+export interface Entrant { uid: string; form: string; lv: number; shiny?: boolean; kit?: string[] }
+export interface Setup {
+  kind: 'wild' | 'trainer'
+  seed: string
+  foes: Entrant[]
+  squad: Entrant[]
+  edges: Edge[]
+  /** wild only: rarity, share of its HP left to begin with (habits wear it down), whether you own the species, and whether it is a dark place */
+  rarity?: 'C' | 'U' | 'R' | 'L'
+  hp?: number
+  owned?: boolean
+  dark?: boolean
+}
+export interface Fighter {
+  uid: string; form: string; lv: number; shiny: boolean
+  hp: number; max: number; atk: number; def: number; spe: number
+  types: string[]
+  kit: string[]
+  used: Record<string, number>
+  status: Status | null
+  sleep: number
+  steps: [atk: number, def: number, spe: number]
+  /** it stood in the fight */
+  fought: boolean
+}
+export type Outcome = 'caught' | 'won' | 'lost' | 'fled' | 'left'
+export interface Battle {
+  setup: Setup
+  foes: Fighter[]; fi: number
+  team: Fighter[]; ti: number
+  turn: number
+  /** wild: turns it still stays */
+  stays: number
+  /** what the foe will do this turn */
+  plan: string
+  lastHeavy: boolean
+  guardedLast: [me: boolean, foe: boolean]
+  /** a blocked heavy hit leaves its user open: the next hit on it is half as strong again */
+  open: [me: boolean, foe: boolean]
+  /** wild: down to nothing, it can only be caught or left */
+  worn: boolean
+  /** what berries have done to the chance of a catch */
+  calm: number
+  freeSwitch: boolean
+  shield: boolean
+  /** balls and berries spent, in order */
+  spent: string[]
+  thrown: string | null
+  over: Outcome | null
+  /** your Pokemon fainted and another has to be sent */
+  mustSwitch: boolean
+}
+/** What happened, in order, for the screen to play. `who`: 0 yours, 1 the foe. */
+export type Beat =
+  | { b: 'say'; text: string }
+  | { b: 'move'; who: 0 | 1; move: string }
+  | { b: 'hit'; who: 0 | 1; dmg: number; hp: number; eff: number; crit: boolean; open: boolean }
+  | { b: 'miss'; who: 0 | 1 }
+  | { b: 'block'; who: 0 | 1; heavy: boolean }
+  | { b: 'guard'; who: 0 | 1 }
+  | { b: 'status'; who: 0 | 1; st: Status }
+  | { b: 'steps'; who: 0 | 1; by: [number, number, number] }
+  | { b: 'heal'; who: 0 | 1; hp: number; n: number }
+  | { b: 'chip'; who: 0 | 1; dmg: number; hp: number; st: Status }
+  | { b: 'skip'; who: 0 | 1; why: 'par' | 'slp' | 'flinch' }
+  | { b: 'wake'; who: 0 | 1 }
+  | { b: 'faint'; who: 0 | 1; i: number }
+  | { b: 'send'; who: 0 | 1; i: number }
+  | { b: 'worn' }
+  | { b: 'berry'; item: string }
+  | { b: 'ball'; ball: string; shakes: number; caught: boolean }
+  | { b: 'over'; how: Outcome }
+
+// Set on the owner's real days (25 Nov to 22 Dec 2026) with a plain player who sends the strongest: about nine common ones in ten held, three uncommon in four,
+// half the rare, in five turns. A plain ball on a fresh Pokemon is a long shot: wear it down, or use a status, a berry or a better ball.
+export const STAYS = { C: 5, U: 5, R: 5, L: 8 } as const
+export const CATCH_BASE = { C: 0.15, U: 0.1, R: 0.065, L: 0.03 } as const
+/** A wild Pokemon is fresh and on its own ground: this much more HP than one of yours at its level. */
+export const WILD_VIGOUR = { C: 2.4, U: 2.7, R: 3, L: 3.6 } as const
+/** Every trip packs this many Poke Balls of its own; better ones come from the Bag. */
+export const TRIP_BALLS = 3
+const STATUS_NAME: Record<Status, string> = { burn: 'burned', par: 'paralysed', psn: 'poisoned', slp: 'asleep' }
+
+const statsAt = (form: string, lv: number) => {
+  const [hp, atk, def, spe] = baseOf(form)
+  const s = (b: number) => Math.floor((2 * b * lv) / 100) + 5
+  return { max: Math.floor((2 * hp * lv) / 100) + lv + 12, atk: s(atk), def: s(def), spe: s(spe) }
+}
+const fighter = (e: Entrant): Fighter => {
+  const r = SPECIES[e.form], st = statsAt(e.form, e.lv)
+  return { uid: e.uid, form: e.form, lv: e.lv, shiny: Boolean(e.shiny), hp: st.max, ...st, types: [r?.t ?? 'Normal', ...(r?.t2 ? [r.t2] : [])], kit: kitOf(e.form, e.lv, e.kit), used: {}, status: null, sleep: 0, steps: [0, 0, 0], fought: false }
+}
+const stepped = (n: number, s: number): number => (s >= 0 ? (n * (2 + s)) / 2 : (n * 2) / (2 - s))
+const speedOf = (f: Fighter): number => stepped(f.spe, f.steps[2]) * (f.status === 'par' ? 0.5 : 1)
+const r3 = (b: Battle, what: string) => rng(`${b.setup.seed}:${b.turn}:${b.spent.length}:${what}`)()
+
+export const usesLeft = (b: Battle, who: 0 | 1, id: string): number => {
+  const m = MOVE_LIST[id], f = who === 0 ? b.team[b.ti] : b.foes[b.fi]
+  if (m?.uses === undefined) return Infinity
+  return Math.max(0, m.uses + (who === 0 && m.kind === 'heavy' && b.setup.edges.includes('gym') ? 1 : 0) - (f.used[id] ?? 0))
+}
+
+/** What a hit would do, before luck: what the move buttons show. */
+export function expected(b: Battle, who: 0 | 1, id: string): { dmg: number; eff: number } {
+  const m = MOVE_LIST[id], a = who === 0 ? b.team[b.ti] : b.foes[b.fi], d = who === 0 ? b.foes[b.fi] : b.team[b.ti]
+  if (!m?.p) return { dmg: 0, eff: 1 }
+  const eff = effect(m.t, d.types)
+  const raw = (((2 * a.lv) / 5 + 2) * m.p * (stepped(a.atk, a.steps[0]) / stepped(d.def, d.steps[1]))) / 50 + 2
+  return { eff, dmg: Math.max(eff > 0 ? 1 : 0, Math.round(raw * (a.types.includes(m.t) ? 1.5 : 1) * eff * (a.status === 'burn' ? 0.75 : 1) * (b.open[who === 0 ? 1 : 0] ? 1.5 : 1))) }
+}
+
+/** What the foe does next. It is decided before you choose, so you can see it coming. */
+function decide(b: Battle): string {
+  const f = b.foes[b.fi], me = b.team[b.ti]
+  const smart = b.setup.kind === 'trainer' || b.setup.rarity === 'R' || b.setup.rarity === 'L'
+  const w = f.kit.filter((id) => usesLeft(b, 1, id) > 0).map((id) => {
+    const m = MOVE_LIST[id], e = expected(b, 1, id)
+    let n = 0
+    if (m.kind === 'light') n = 40
+    else if (m.kind === 'heavy') n = b.lastHeavy || b.turn < 2 ? 0 : 46
+    else if (m.kind === 'guard') n = b.guardedLast[1] ? 0 : 8
+    else if (m.kind === 'heal') n = f.hp < f.max * 0.45 ? 40 : 0
+    else if (m.kind === 'status') n = m.st ? (me.status ? 0 : 20) : 10
+    else n = b.turn < 4 ? 16 : 5
+    if (m.p) n *= e.eff === 0 ? 0 : smart ? 0.35 + e.eff * 0.75 : 0.8 + e.eff * 0.2
+    return [id, n] as const
+  }).filter(([, n]) => n > 0)
+  let x = r3(b, 'plan') * w.reduce((s, [, n]) => s + n, 0)
+  return w.find(([, n]) => (x -= n) < 0)?.[0] ?? f.kit[0]
+}
+
+export function begin(setup: Setup): Battle {
+  const foes = setup.foes.map(fighter), team = setup.squad.map(fighter)
+  if (setup.kind === 'wild') { foes[0].max = Math.round(foes[0].max * WILD_VIGOUR[setup.rarity ?? 'C']); foes[0].hp = Math.max(1, Math.round(foes[0].max * Math.min(1, Math.max(0, setup.hp ?? 1)))) }
+  team[0].fought = true
+  const b: Battle = {
+    setup, foes, fi: 0, team, ti: 0, turn: 1, plan: '', lastHeavy: false, guardedLast: [false, false], open: [false, false], worn: false, calm: 1,
+    stays: setup.kind === 'wild' ? STAYS[setup.rarity ?? 'C'] + (setup.edges.includes('steps') ? 2 : 0) : 99,
+    freeSwitch: setup.edges.includes('arbor'), shield: setup.edges.includes('sleep'), spent: [], thrown: null, over: null, mustSwitch: false,
+  }
+  b.plan = decide(b)
+  return b
+}
+
+/** The chance (0 to 1) that this ball holds it now. The screen shows it before you throw. */
+export function catchChance(b: Battle, ball: string): number {
+  if (b.setup.kind !== 'wild') return 0
+  const f = b.foes[0]
+  if (b.worn || ball === 'master-ball') return 1
+  const k: Record<string, number> = {
+    'great-ball': 1.5, 'ultra-ball': 2, 'quick-ball': b.turn === 1 ? 4 : 1, 'timer-ball': Math.min(3, 1 + 0.35 * (b.turn - 1)), 'repeat-ball': b.setup.owned ? 2.5 : 1,
+    'net-ball': f.types.some((t) => t === 'Water' || t === 'Bug') ? 2.5 : 1, 'dusk-ball': b.setup.dark ? 2.5 : 1, 'heavy-ball': baseOf(f.form)[2] >= 90 ? 2 : 1, 'fast-ball': baseOf(f.form)[3] >= 90 ? 2.5 : 1, 'moon-ball': b.setup.dark ? 2 : 1,
+  }
+  return Math.min(0.97, CATCH_BASE[b.setup.rarity ?? 'C'] * (k[ball] ?? 1) * (1 + 2.2 * (1 - f.hp / f.max)) * (f.status === 'slp' ? 1.8 : f.status ? 1.4 : 1) * b.calm)
+}
+
+const clampStep = (n: number): number => Math.max(-3, Math.min(3, n))
+
+/** One choice, and everything that follows from it. `act`: m0-m3 a move, s0-s5 send that one, b:<ball> throw, e:<berry> offer, run. */
+export function step(prev: Battle, act: string): { next: Battle; beats: Beat[]; ok: boolean } {
+  const no = { next: prev, beats: [], ok: false }
+  if (prev.over) return no
+  const b: Battle = structuredClone(prev)
+  const beats: Beat[] = []
+  const me = () => b.team[b.ti], foe = () => b.foes[b.fi]
+  const at = (who: 0 | 1) => (who === 0 ? me() : foe())
+  const end = (how: Outcome) => { b.over = how; beats.push({ b: 'over', how }) }
+
+  // someone has to be sent in first
+  if (act[0] === 's') {
+    const i = Number(act.slice(1))
+    if (!b.team[i] || b.team[i].hp <= 0 || i === b.ti || b.worn) return no
+    const forced = b.mustSwitch, free = forced || b.freeSwitch
+    me().steps = [0, 0, 0]
+    b.ti = i
+    me().fought = true
+    b.mustSwitch = false
+    b.guardedLast[0] = false
+    b.open[0] = false
+    beats.push({ b: 'send', who: 0, i })
+    if (free) {
+      if (!forced) b.freeSwitch = false
+      if (forced) b.plan = decide(b)
+      return { next: b, beats, ok: true }
+    }
+  } else if (b.mustSwitch && act !== 'run') return no
+
+  if (act === 'run') { end('left'); return { next: b, beats, ok: true } }
+
+  const move = act[0] === 'm' ? me().kit[Number(act.slice(1))] : undefined
+  if (act[0] === 'm' && (!move || usesLeft(b, 0, move) <= 0 || b.worn || (move === 'protect' && b.guardedLast[0]))) return no
+
+  if (act.startsWith('e:')) {
+    if (b.setup.kind !== 'wild' || b.calm > 1 || b.worn) return no
+    b.spent.push(act.slice(2))
+    b.calm = 1.6
+    beats.push({ b: 'berry', item: act.slice(2) })
+  }
+  if (act.startsWith('b:')) {
+    if (b.setup.kind !== 'wild') return no
+    const ball = act.slice(2), p = catchChance(b, ball), roll = r3(b, 'catch')
+    b.spent.push(ball)
+    const caught = roll < p
+    // how near it was is what the ball shows: it rocks more often the closer the roll came
+    beats.push({ b: 'ball', ball, caught, shakes: caught ? 3 : Math.max(0, Math.min(2, Math.floor((p / Math.max(roll, 0.01)) * 3))) })
+    if (caught) { b.thrown = ball; end('caught'); return { next: b, beats, ok: true } }
+    if (b.worn) return { next: b, beats, ok: true }
+  }
+
+  let guard: [boolean, boolean] = [false, false]
+  let flinched: [boolean, boolean] = [false, false]
+  const hurt = (who: 0 | 1, n: number): number => {
+    const f = at(who)
+    // a wild Pokemon is never knocked out: at the last of its HP it is worn out, and can be caught for certain
+    const floor = who === 1 && b.setup.kind === 'wild' ? 1 : 0
+    f.hp = Math.max(floor, f.hp - n)
+    return f.hp
+  }
+  const act1 = (who: 0 | 1, id: string) => {
+    const other = (1 - who) as 0 | 1, m: MoveRec = MOVE_LIST[id], f = at(who), d = at(other)
+    if (f.hp <= 0 || d.hp <= 0 || b.worn) return
+    if (flinched[who]) { beats.push({ b: 'skip', who, why: 'flinch' }); return }
+    if (f.status === 'slp') {
+      if (f.sleep > 0) { f.sleep--; beats.push({ b: 'skip', who, why: 'slp' }); return }
+      f.status = null
+      beats.push({ b: 'wake', who })
+    }
+    if (f.status === 'par' && r3(b, `par${who}`) < 0.2) { beats.push({ b: 'skip', who, why: 'par' }); return }
+    beats.push({ b: 'move', who, move: id })
+    if (m.uses !== undefined) f.used[id] = (f.used[id] ?? 0) + 1
+    if (m.kind === 'guard') { guard[who] = true; beats.push({ b: 'guard', who }); return }
+    if (m.kind === 'heal') { const n = Math.min(f.max - f.hp, Math.round(f.max / 2)); f.hp += n; beats.push({ b: 'heal', who, hp: f.hp, n }); return }
+    if (m.kind === 'setup') { f.steps = f.steps.map((s, i) => clampStep(s + (m.me?.[i] ?? 0))) as Fighter['steps']; beats.push({ b: 'steps', who, by: m.me ?? [0, 0, 0] }); return }
+    if (guard[other]) {
+      beats.push({ b: 'block', who: other, heavy: m.kind === 'heavy' })
+      if (m.kind === 'heavy') b.open[who] = true
+      return
+    }
+    const sure = who === 0 && m.kind === 'status' && b.setup.edges.includes('guitar')
+    if (!sure && m.acc !== undefined && r3(b, `acc${who}`) * 100 >= m.acc) { beats.push({ b: 'miss', who }); return }
+    if (m.p) {
+      const e = expected(b, who, id), crit = r3(b, `crit${who}`) < 1 / 16
+      let dmg = Math.round(e.dmg * (0.9 + r3(b, `roll${who}`) * 0.2) * (crit ? 1.5 : 1))
+      if (e.eff > 0) dmg = Math.max(1, dmg)
+      if (other === 0 && b.shield && dmg > 0) { dmg = Math.ceil(dmg / 2); b.shield = false }
+      const open = b.open[other]
+      b.open[other] = false
+      const before = d.hp, hp = hurt(other, dmg)
+      beats.push({ b: 'hit', who: other, dmg: before - hp, hp, eff: e.eff, crit, open })
+      if (m.drain && before > hp) { const n = Math.min(f.max - f.hp, Math.round((before - hp) * m.drain)); if (n > 0) { f.hp += n; beats.push({ b: 'heal', who, hp: f.hp, n }) } }
+      if (m.me) { f.steps = f.steps.map((s, i) => clampStep(s + m.me![i])) as Fighter['steps']; beats.push({ b: 'steps', who, by: m.me }) }
+      if (e.eff === 0) return
+      if (other === 1 && b.setup.kind === 'wild' && hp <= 1) { b.worn = true; beats.push({ b: 'worn' }); return }
+      if (hp <= 0) return
+      if (m.flinch && r3(b, `flinch${who}`) * 100 < m.flinch) flinched[other] = true
+    }
+    if (m.foe && (m.kind === 'status' || r3(b, `drop${who}`) < 0.5)) { d.steps = d.steps.map((s, i) => clampStep(s + m.foe![i])) as Fighter['steps']; beats.push({ b: 'steps', who: other, by: m.foe }) }
+    if (m.st && !d.status && r3(b, `st${who}`) * 100 < (m.ch ?? 100)) {
+      d.status = m.st
+      if (m.st === 'slp') d.sleep = 1 + Math.floor(r3(b, `slp${who}`) * 2)
+      beats.push({ b: 'status', who: other, st: m.st })
+    }
+  }
+
+  const plan = b.plan
+  const rank = (who: 0 | 1, id: string) => (MOVE_LIST[id].kind === 'guard' ? 2 : MOVE_LIST[id].first ? 1 : 0) * 1e6 + speedOf(at(who))
+  if (move) {
+    const mine = rank(0, move), theirs = rank(1, plan)
+    if (mine >= theirs) { act1(0, move); act1(1, plan) } else { act1(1, plan); act1(0, move) }
+  } else act1(1, plan)
+  b.lastHeavy = MOVE_LIST[plan].kind === 'heavy'
+  b.guardedLast = guard
+
+  // burns and poison, then whoever fell
+  if (!b.worn) for (const who of [0, 1] as const) {
+    const f = at(who)
+    if (f.hp > 0 && (f.status === 'burn' || f.status === 'psn')) {
+      const before = f.hp, hp = hurt(who, Math.max(1, Math.round(f.max / (f.status === 'psn' ? 10 : 14))))
+      beats.push({ b: 'chip', who, dmg: before - hp, hp, st: f.status })
+      if (who === 1 && b.setup.kind === 'wild' && hp <= 1) { b.worn = true; beats.push({ b: 'worn' }) }
+    }
+  }
+  if (foe().hp <= 0) {
+    beats.push({ b: 'faint', who: 1, i: b.fi })
+    if (b.fi + 1 >= b.foes.length) { end('won'); return { next: b, beats, ok: true } }
+    b.fi++
+    b.open[1] = false
+    b.lastHeavy = false
+    beats.push({ b: 'send', who: 1, i: b.fi })
+  }
+  if (me().hp <= 0) {
+    beats.push({ b: 'faint', who: 0, i: b.ti })
+    if (!b.team.some((f) => f.hp > 0)) { end('lost'); return { next: b, beats, ok: true } }
+    // the foe is worn out too: there is nobody left to fight, only a ball to throw
+    b.mustSwitch = !b.worn
+  }
+  b.turn++
+  if (b.setup.kind === 'wild' && !b.worn) {
+    b.stays--
+    if (b.stays <= 0) { end('fled'); return { next: b, beats, ok: true } }
+  }
+  b.plan = decide(b)
+  return { next: b, beats, ok: true }
+}
+
+/** The whole battle from its choices. A choice that cannot be made is passed over. Ending with nothing decided counts as leaving. */
+export function replay(setup: Setup, acts: readonly string[]): Battle {
+  let b = begin(setup)
+  for (const a of acts) b = step(b, a).next
+  return b.over ? b : { ...b, over: 'left' }
+}
+export const statusName = (s: Status): string => STATUS_NAME[s]

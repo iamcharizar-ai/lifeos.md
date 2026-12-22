@@ -55,3 +55,19 @@ export function weakDomains(type: string): Tag[] {
     .slice(0, 2)
     .map(([d]) => d)
 }
+
+// ── the whole chart (version 24) ───────────────────────────────────────────
+// Until version 24 only "super effective" was needed. Battles also need what a type resists and what does nothing to it.
+/** attacker → the types that take half from it, and the types it does nothing to */
+const WEAKLY: Record<string, string[]> = {
+  Normal: ['Rock', 'Steel'], Fire: ['Fire', 'Water', 'Rock', 'Dragon'], Water: ['Water', 'Grass', 'Dragon'], Electric: ['Electric', 'Grass', 'Dragon'],
+  Grass: ['Fire', 'Grass', 'Poison', 'Flying', 'Bug', 'Dragon', 'Steel'], Ice: ['Fire', 'Water', 'Ice', 'Steel'], Fighting: ['Poison', 'Flying', 'Psychic', 'Bug', 'Fairy'],
+  Poison: ['Poison', 'Ground', 'Rock', 'Ghost'], Ground: ['Grass', 'Bug'], Flying: ['Electric', 'Rock', 'Steel'], Psychic: ['Psychic', 'Steel'],
+  Bug: ['Fire', 'Fighting', 'Poison', 'Flying', 'Ghost', 'Steel', 'Fairy'], Rock: ['Fighting', 'Ground', 'Steel'], Ghost: ['Dark'], Dragon: ['Steel'],
+  Dark: ['Fighting', 'Dark', 'Fairy'], Steel: ['Fire', 'Water', 'Electric', 'Steel'], Fairy: ['Fire', 'Poison', 'Steel'],
+}
+const NOTHING: Record<string, string[]> = { Normal: ['Ghost'], Electric: ['Ground'], Fighting: ['Ghost'], Poison: ['Steel'], Ground: ['Flying'], Psychic: ['Dark'], Ghost: ['Normal'], Dragon: ['Fairy'] }
+export const ALL_TYPES: readonly string[] = Object.keys(BEATS)
+/** What a hit of this type is multiplied by against these types: 0, a quarter, a half, 1, 2 or 4. */
+export const effect = (attack: string, defender: readonly (string | undefined)[]): number =>
+  defender.reduce((n, d) => (d === undefined ? n : n * ((NOTHING[attack] ?? []).includes(d) ? 0 : (BEATS[attack] ?? []).includes(d) ? 2 : (WEAKLY[attack] ?? []).includes(d) ? 0.5 : 1)), 1)

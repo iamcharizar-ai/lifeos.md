@@ -12,6 +12,9 @@
 import { maxChoices, prizes, summonForm, type MaxChoice } from './special.ts'
 import { chosen, chargeOf, weeklyMoves, MOVES, type Technique } from './techniques.ts'
 import type { DayFacts, HabitFact } from './facts.ts'
+import { edgesOf, leadsOf, PLACE_IDS, placeOpen, readTrip, setupOf, shinyAt, sumTrips, TRIP_BANK, TRIP_WELCOME, tripsOf, v24On, xpWon, type TripLog, type Trips } from './trips.ts'
+import { replay } from './battle.ts'
+import { knows } from './moves.ts'
 import { STAR_ENDURE_MIN, STAR_FOCUS, STAR_FRIENDS, STAR_MAX, STAR_PICKUP, STAR_SHARE, nextStarAt, starOptions, starsFor, SIG_CAP, SIG_CHARM, SIG_FLOW, SIG_FORAGE, SIG_INSIGHT, SIG_POWER, TRAINER_LEVELS, didWork, dreamHearts, sigStrength, signatureOf, trainerLevel, PERKS_V21, hasPerkV21, type PerkV21 } from './bond.ts'
 import { addDays } from './facts.ts'
 import { LEAGUES, lineup, type Leader } from './gyms.ts'
@@ -92,6 +95,10 @@ export interface Mon {
   thrown?: string
   /** vitamins given to it (version 13): each one makes that domain's work strike harder, for good */
   vits?: Partial<Record<MarkTag, number>>
+  /** version 24: the moves it takes into battle, when chosen by hand; what you call it; and how many trips it has been on */
+  kit?: string[]
+  nick?: string
+  trips?: number
 }
 
 export type Moment =
@@ -458,6 +465,8 @@ export interface Game {
   row: RowDay[]
   /** version 23: today's place on the row: whether today is already a good day, the stone it carries, and the stone that would join if today counts */
   ring: { counts: boolean; stone: RowStone | null; next: RowStone | null }
+  /** version 24: expeditions (core/trips.ts): how many wait, what earned today's, where you have been, and every one made */
+  trips: Trips
   /** version 23: who is a Mega today (before version 23, every Pokemon with a registered Mega) */
   megas: RowStone[]
   /** version 22: each pillar's track: pips toward its prize, whether a prize waits in Collect, tracks filled for life, and for the Gym the routines of Strong's split done so far */
@@ -577,6 +586,8 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
   let dayHabits: HabitFact[] = []
   let sigToday: Game['sigToday'] = { insight: 0, charm: 0, forage: null, dream: 0 }
   const heartsOf = (m: Mon): number => (m.together ?? 0) + (m.fed ?? 0)
+  // ── version 24: expeditions ──
+  const trips = { begun: false, bank: 0, n: 0, from: {} as Trips['from'], at: {} as Trips['at'], log: [] as TripLog[] }
   const bpEarn = (n: number) => { if (v22On(teamDay)) return; wallet.bp += n; wallet.bpToday += n } // version 22: no Battle Points
   const inv: Record<string, number> = {}
   const sold = new Set<string>()
@@ -1000,7 +1011,14 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
   }
   /** The wild Pokemon is caught: into the Box, and the next one appears tomorrow. */
   const catchWild = (w: Wild, day: string, shiny: boolean, ball: Ball, how: 'perfect' | 'worn' | 'ball', thrown?: string): Mon => {
-    const mon = make(w.form, 'catch', day, shiny)
+    const mon = keep(w.form, day, shiny, ball, how, thrown).mon
+    caughtToday = { ...w, hp: 0, shiny, caught: true }
+    wild = null
+    return mon
+  }
+  /** A Pokemon caught, wherever it stood (by the camp, or on a trip): into the Box, or hearts for the one of its line you have. */
+  const keep = (form: string, day: string, shiny: boolean, ball: Ball, how: 'perfect' | 'worn' | 'ball', thrown?: string): { mon: Mon; twin: Mon | null } => {
+    const mon = make(form, 'catch', day, shiny)
     mon.ball = ball
     const twin = twinOf(mon, day)
     if (!twin) queue.push(mon)
@@ -1009,11 +1027,73 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     earn(0, GEMS.catch + (shiny ? GEMS.shiny : 0))
     weekCatch[weekOf(day)] = (weekCatch[weekOf(day)] ?? 0) + 1
     moments.push({ kind: 'catch', day, uid: mon.uid, form: mon.form, shiny, n: catches, how, ...(twin ? { dupe: twin.uid } : {}), ...(thrown ? { thrown } : {}) })
-    caughtToday = { ...w, hp: 0, shiny, caught: true }
-    wild = null
     if (shiny) bump('shiny')
     if (rec(mon.form).r === 'L') bump('legend')
-    return mon
+    return { mon, twin }
+  }
+  /**
+   * Version 24: a trip, as the ledger recorded it. The battle is run again here from its choices, and this is the only place it pays.
+   * A trip already made stands even if a habit behind it is unticked later: the count goes below nothing and the next ones pay it back.
+   */
+  const goTrip = (to: string | undefined, day: string) => {
+    const t = readTrip(to)
+    if (!t || t.n !== trips.n) return
+    const all = [partner, ...queue, ...graduates]
+    const squad = t.squad.map((e) => all.find((m) => m.uid === e.uid))
+    if (squad.some((m) => !m) || new Set(t.squad.map((e) => e.uid)).size !== t.squad.length) return
+    // which kind of way it was depends only on its number and its place, so any world gives the same answer
+    const lead = t.way === 'here' ? null : leadsOf(t.place, t.n, { regions, badges: 0, own: () => false, best: 1 })[t.way]
+    const kind = lead?.kind ?? 'here'
+    if (kind !== 'find' && t.foes.length === 0) return
+    trips.n++
+    trips.bank--
+    trips.at[t.place] = (trips.at[t.place] ?? 0) + 1
+    bump('trips')
+    const line: TripLog = { day, n: t.n, place: t.place, kind, how: 'found', squad: t.squad.map((e) => e.uid), fought: [], xp: 0 }
+    trips.log.push(line)
+    for (const m of squad) m!.trips = (m!.trips ?? 0) + 1
+    if (kind === 'find') {
+      if (lead!.item) { inv[lead!.item] = (inv[lead!.item] ?? 0) + (lead!.n ?? 1); line.item = lead!.item; line.count = lead!.n ?? 1 }
+      if (lead!.coins) { earn(lead!.coins, 0); line.coins = lead!.coins }
+      return
+    }
+    const end = replay(setupOf(t, kind === 'trainer'), t.acts)
+    const foe = end.foes[0], won = end.over === 'won' || end.over === 'caught'
+    line.how = end.over ?? 'left'
+    line.form = foe.form
+    line.lv = foe.lv
+    line.fought = end.team.filter((f) => f.fought).map((f) => f.uid)
+    for (const f of end.foes) see(f.form, day, false, false)
+    // three plain balls come with the trip; anything better, and every berry, comes out of the Bag
+    for (const id of end.spent) if (id !== 'poke-ball') inv[id] = Math.max(0, (inv[id] ?? 0) - 1)
+    if (kind === 'trainer') { if (won) { line.coins = 60 + Math.max(...end.foes.map((f) => f.lv)) * 4; earn(line.coins, 0); bump('trainers') } }
+    else if (kind === 'here') {
+      const w: Wild | null = wild
+      if (w && !w.caught && w.form === foe.form) {
+        if (end.over === 'caught') { const mon = catchWild(w, day, w.shiny, ballClass(end.thrown ?? 'poke-ball'), 'ball', end.thrown ?? undefined); mon.thrown = end.thrown ?? undefined; line.uid = mon.uid }
+        // it stays by the camp: what the fight took off it stays off
+        else w.hp = Math.max(1, Math.round(w.hp - Math.max(0, (t.hp ?? 1) - foe.hp / foe.max) * w.max))
+      }
+    } else {
+      const shiny = shinyAt(t.place, t.n, t.way as number)
+      if (shiny) line.shiny = true
+      if (end.over === 'caught') {
+        const { mon, twin } = keep(foe.form, day, shiny, ballClass(end.thrown ?? 'poke-ball'), 'ball', end.thrown ?? undefined)
+        mon.thrown = end.thrown ?? undefined
+        if (end.thrown && BALLS[end.thrown]?.hearts) mon.fed = (mon.fed ?? 0) + BALLS[end.thrown].hearts!
+        line.uid = (twin ?? mon).uid
+      }
+    }
+    // training: whoever stood in the fight learns the most, the rest of the squad half; a fight not finished teaches half
+    line.xp = Math.round(xpWon(end.foes) * (won ? 1 : 0.5))
+    for (const m of squad as Mon[]) {
+      const fought = line.fought.includes(m.uid), xp = fought ? line.xp : Math.round(line.xp / 2)
+      if (won && fought) m.fed = (m.fed ?? 0) + Math.max(0, Math.min(1, HEART_CAP - heartsOf(m)))
+      if (m.uid === partner.uid) gain(xp, day)
+      // the last level is the partner's to reach: anyone else stops just short of it
+      else if (!m.graduated) m.xp = Math.max(m.xp, Math.min(xpForLevel(graduateAt(stagesOf(m))) - 1, m.xp + xp))
+    }
+    noteHearts(day)
   }
 
   /** What a feat hands over. The Key Stone also starts the Mega road. */
@@ -1071,6 +1151,38 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
           return
         }
         inv[item] = (inv[item] ?? 0) + 1
+        return
+      }
+      // ── version 24 ──
+      case 'grow': {
+        // a Pokemon trained on trips has the level to evolve: it does when you say so (the partner still does it by itself)
+        const m = [...queue, ...graduates].find((x) => x.uid === u.uid)
+        if (!v24On(day) || !m || !u.to) return
+        const at = evolveAt(stagesOf(m), rec(m.form).s)
+        if (at === null || levelOf(m.xp) < at || !rec(m.form).e?.includes(u.to)) return
+        moments.push({ kind: 'evolve', day, uid: m.uid, from: m.form, form: u.to })
+        m.form = u.to
+        m.path.push(u.to)
+        delete m.pick
+        delete m.megas
+        delete m.show
+        see(u.to, day, m.shiny)
+        earn(0, GEMS.evolve)
+        return
+      }
+      case 'kit': {
+        const m = [partner, ...queue, ...graduates].find((x) => x.uid === u.uid)
+        if (!v24On(day) || !m) return
+        const all = knows(m.form, levelOf(m.xp)), kit = [...new Set((u.to ?? '').split(','))].filter((id) => all.includes(id)).slice(0, 4)
+        if (kit.length) m.kit = kit
+        return
+      }
+      case 'nick': {
+        const m = [partner, ...queue, ...graduates].find((x) => x.uid === u.uid)
+        if (!v24On(day) || !m) return
+        const name = (u.to ?? '').replace(/\s+/g, ' ').trim().slice(0, 14)
+        if (name) m.nick = name
+        else delete m.nick
         return
       }
       case 'aim': {
@@ -1712,6 +1824,13 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
       result.garden = { waterMl:f.body.waterMl, meal:f.body.foodLogged===1 }
     }
     days.push(result)
+    if (v24On(f.day)) {
+      // what was left overnight is kept up to TRIP_BANK; a day's own trips are never cut
+      trips.bank = Math.min(TRIP_BANK, trips.begun ? trips.bank : TRIP_WELCOME)
+      trips.begun = true
+      trips.from = tripsOf(f)
+      trips.bank += sumTrips(trips.from)
+    }
     // version 22: every pillar done drops a berry of its own kind (the Pokemon that like it best take it for 5 hearts); chores at three-quarters drop Tamato
     if (v22 && p22) {
       const drops = [...p22.effort.map((t) => BERRY_OF[t]), ...(p22.sleep ? [BERRY_OF.sleep] : []), ...(choreShare >= MAX_DAY_CHORES ? [BERRY_OF.routine] : [])]
@@ -2124,6 +2243,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     evalFeats(f.day)
     for (const u of f.uses ?? []) {
       if (u.what === 'technique') continue
+      if (u.what === 'trip') { if (v24On(f.day)) { goTrip(u.to, f.day); payQuests(); evalFeats(f.day) } continue }
       // Only the first valid choice survives a replay or a second device.
       if (u.what === 'harvest') {
         const garden=result.garden
@@ -2432,6 +2552,11 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     scenes: Boolean(last && scenesOn(last.day)),
     row,
     ring,
+    trips: {
+      on: Boolean(last && v24On(last.day)), bank: Math.max(0, trips.bank), n: trips.n, from: trips.from, at: trips.at, open: PLACE_IDS.filter((b) => placeOpen(b, inv, trips.at)),
+      best: Math.max(...[partner, ...queue, ...graduates].map((m) => levelOf(m.xp))), badges: moments.filter((m) => m.kind === 'gym' && isGym(m.league, m.slot)).length,
+      edges: edgesOf(facts[facts.length - 1]), log: trips.log,
+    },
     megas: megasToday,
     partyPower: powerV22(leaderNow?.type ?? ''),
     lab: { strength: labStrength(), members: labMembers().length, rank: research.rank, points: research.points, need: labCost(research.rank), today: research.today, next: [1, 2, 3].map((k) => labReward(research.rank + k).title) },
