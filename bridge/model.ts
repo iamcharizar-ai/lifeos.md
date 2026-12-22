@@ -43,11 +43,12 @@ export interface VitalsDay {
   weightKg?: number
   /** water logged in Google Health that day, millilitres (what Life OS's Water tile fills from) */
   waterMl?: number
+  foodLogged?: number
 }
 
 export const NUMERIC: (keyof VitalsDay)[] = [
   'sleepMin', 'awakeMin', 'deepMin', 'remMin', 'lightMin', 'steps', 'distanceM', 'kcal', 'zoneMin',
-  'restingHr', 'hrv', 'spo2', 'respRate', 'tempDev', 'vo2max', 'weightKg', 'waterMl',
+  'restingHr', 'hrv', 'spo2', 'respRate', 'tempDev', 'vo2max', 'weightKg', 'waterMl', 'foodLogged',
 ]
 const TEXT: (keyof VitalsDay)[] = ['bed', 'wake']
 

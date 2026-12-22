@@ -156,6 +156,12 @@ export type Moment =
 
 export interface DayResult {
   technique?: Technique
+  garden?: {
+    waterMl?: number
+    meal: boolean
+    berry?: string
+    picnic?: {form:string; hearts:number}
+  }
   maxPrize?: MaxChoice
   frontierKey?: string
   day: string
@@ -1702,6 +1708,9 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     if (v21 && !v22 && E > 0) earn(0, DAY_GEMS[tier] + FIRST_PILLAR.gems)
     const result: DayResult = { day: f.day, base: Math.round(base), mult, xp, pillars, pillarTotal, done, total, counts, perfect, share, ticked, ball, hit: 0, strike: 0, pay }
     if (technique) result.technique = technique
+    if (v23On(f.day) && (f.body?.waterMl !== undefined || f.body?.foodLogged !== undefined)) {
+      result.garden = { waterMl:f.body.waterMl, meal:f.body.foodLogged===1 }
+    }
     days.push(result)
     // version 22: every pillar done drops a berry of its own kind (the Pokemon that like it best take it for 5 hearts); chores at three-quarters drop Tamato
     if (v22 && p22) {
@@ -2115,6 +2124,26 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     evalFeats(f.day)
     for (const u of f.uses ?? []) {
       if (u.what === 'technique') continue
+      // Only the first valid choice survives a replay or a second device.
+      if (u.what === 'harvest') {
+        const garden=result.garden
+        if (!garden || !(Number(garden.waterMl)>0) || garden.berry || !u.to || !Object.values(BERRY_OF).includes(u.to)) continue
+        garden.berry=u.to
+        inv[u.to]=(inv[u.to]??0)+1
+        continue
+      }
+      if (u.what === 'picnic') {
+        const garden=result.garden
+        if (!garden?.meal || garden.picnic) continue
+        const guest=[partner,...queue,...graduates].find(m=>m.uid===u.uid)
+        if (!guest) continue
+        const hearts=Math.min(2, Math.max(0,HEART_CAP-heartsOf(guest)))
+        if(!hearts) continue
+        guest.fed=(guest.fed??0)+hearts
+        garden.picnic={form:guest.form,hearts}
+        noteHearts(f.day)
+        continue
+      }
       if (u.what === 'maxcast') {
         if (!v23On(f.day) || tier!==4 || result.maxPrize || u.uid!==partner.uid) continue
         const prize = maxChoices(partner.form).find(p=>p.name===u.to)

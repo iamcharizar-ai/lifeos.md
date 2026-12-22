@@ -14,7 +14,8 @@ Fitbit Air -> Google Health -> api/health-webhook (Google calls it)  -> ledger (
 
 - the **sleep score** (`sleepScore`): a measured night ends the day in Life OS and fills the Sleep pillar (80 fills it, 90 pays a second Bell in the Pokedex); the boss's sleep task and the sky's weather read it
 - **steps** (`steps`): in the Pokedex, 10,000 pays an Iron mark and a walking feat, and steps warm the Mystery Egg. In Life OS they fill the **Steps** tile (below).
-- **water** (`waterMl`, from Google Health's `hydration-log`): fills the **Water** tile. Nothing in the game reads it directly.
+- **water** (`waterMl`, from Google Health's `hydration-log`): fills the **Water** tile. A positive reading opens one berry harvest that day, regardless of volume. The existing Water tile still follows its configured threshold.
+- **food** (`foodLogged`, from `nutrition-log`) records only whether logged food contributed any energy. The daily picnic gives up to two friendship hearts. Food names and energy intake stay out of the shared events. A missing reading stays unknown. A reported zero clears eligibility. Steps notifications and the app refresh also refresh nutrition. Google Health is the only place to log food and water.
 - **recovery** (`recovery`), once a week of mornings has HRV and resting heart rate
 
 ## Steps and Water tiles

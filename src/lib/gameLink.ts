@@ -31,7 +31,7 @@ export interface GameLink {
   started: string[]
   /** day → what Strong logged (workouts, records, routines): from version 21 a Gym day is a logged workout, read by the shared core */
   marks: Record<string, DayMarks>
-  /** day → millilitres of water logged in Google Health. Read only here (the Water tile): the game sees the habit through its tick */
+  /** day → millilitres of water logged in Google Health. Mirrors the game’s hydration reading for the Water tile */
   water: Record<string, number>
 }
 
@@ -42,7 +42,7 @@ const keyOf = (e: Stored): string => `${e.device ?? ''}|${e.at}|${e.type}|${JSON
 const relevant = (e: Stored): boolean =>
   e.type === USE_EVENT || e.type === LIST_EVENT || e.type === DAY_START_EVENT || e.type === CARD_EVENT || e.type === BOSS_DAY_EVENT ||
   // a workout from Strong (it carries the whole session as `gear`), and a deleted one
-  (e.type === 'workout' && typeof e.payload?.gear === 'string') || e.type === 'workout_delete' || (e.type === BODY_EVENT && ['sleepScore', 'steps', 'recovery', 'sleepMin', 'bed', 'wake', 'waterMl'].some((k) => k in (e.payload ?? {})))
+  (e.type === 'workout' && typeof e.payload?.gear === 'string') || e.type === 'workout_delete' || (e.type === BODY_EVENT && ['sleepScore', 'steps', 'recovery', 'sleepMin', 'bed', 'wake', 'waterMl', 'foodLogged'].some((k) => k in (e.payload ?? {})))
 
 function load(): Stored[] {
   try {

@@ -22,6 +22,8 @@ export type TickMap = Record<string, Record<string, string>>
 
 /** What the band measured for a day. Only the Vitals sync writes these, so their presence means the band is in use. */
 export interface BodyFacts {
+  waterMl?: number
+  foodLogged?: number
   /** 0-100, for the sleep that ended on the morning of this day */
   sleepScore?: number
   steps?: number

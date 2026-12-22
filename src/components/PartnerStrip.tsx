@@ -89,6 +89,16 @@ export function PartnerStrip({ game }: { game: Game }) {
           </a>
         )}
       </div>
+      {game.v23 && <div className="garden-summary">
+        <div><strong>Berry garden</strong>
+          <span>{today.garden?.berry?'Picked':(today.garden?.waterMl??0)>0?'Ready to pick':'Waiting for water'}</span></div>
+        <div><strong>Picnic</strong>
+          <span>{today.garden?.picnic?'Shared':today.garden?.meal?'Ready to share':'Waiting for food'}</span></div>
+        {POKEDEX_URL && <a href={POKEDEX_URL+'/#garden'} target="_blank" rel="noreferrer">Open ↗</a>}
+        <details><summary>Log in Google Health</summary>
+          <p>Health → Nutrition → Add → Hydration or Food. The first water entry and first food entry with energy unlock one reward each. If neither updates, check Nutrition read access.</p>
+        </details>
+      </div>}
     </section>
   )
 }

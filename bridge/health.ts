@@ -11,8 +11,8 @@ import type { Kind, Simple, SimpleSet } from './map.ts'
 export const HEALTH_BASE = 'https://health.googleapis.com/v4'
 /**
  * Read-only, and only the families the bridge reads. All are "restricted" scopes. Nutrition is there for the water log:
- * until the sign-in has been given it (ghealth auth login again, then a new GOOGLE_REFRESH_TOKEN), only `hydration`
- * fails to read and everything else still syncs.
+ * until the sign-in has been given it (ghealth auth login again, then a new GOOGLE_REFRESH_TOKEN), the hydration and nutrition reads
+ * fail and everything else still syncs.
  */
 export const SCOPES = [
   'https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly',
@@ -36,6 +36,7 @@ export const SOURCES: Record<Kind, Source> = {
   distance: { type: 'distance', how: 'rollup' },
   calories: { type: 'total-calories', how: 'rollup', maxDays: 14 },
   zoneMinutes: { type: 'active-zone-minutes', how: 'rollup' },
+  nutrition: { type: 'nutrition-log', how: 'rollup', maxDays: 14 },
   hydration: { type: 'hydration-log', how: 'rollup' },
   sleep: { type: 'sleep', how: 'list', field: 'sleep.interval.civil_end_time' },
   restingHr: { type: 'daily-resting-heart-rate', how: 'list', field: 'daily_resting_heart_rate.date' },
@@ -129,6 +130,12 @@ export function simplify(kind: Kind, raw: unknown): Simple {
         if (kind === 'steps') return { date, countSum: obj(o.steps).countSum }
         if (kind === 'distance') return { date, millimetersSum: obj(o.distance).millimetersSum }
         if (kind === 'calories') return { date, kcalSum: obj(o.totalCalories).kcalSum }
+        if (kind === 'nutrition') {
+          // Keep only a daily flag. Intake is independent of energy expenditure.
+          const energy = obj(obj(o.nutritionLog).energy).kcalSum
+          const n = typeof energy==='number' || (typeof energy==='string' && energy.trim()) ? Number(energy) : NaN
+          return {date, foodLogged: Number.isFinite(n) && n>=0 ? Number(n>0) : undefined}
+        }
         if (kind === 'hydration') return { date, millilitersSum: waterOf(o) }
         const z = obj(o.activeZoneMinutes)
         const parts = [z.sumInFatBurnHeartZone, z.sumInCardioHeartZone, z.sumInPeakHeartZone].map((x) => Number(x)).filter((x) => Number.isFinite(x))

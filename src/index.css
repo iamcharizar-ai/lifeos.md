@@ -472,6 +472,13 @@ body {
 /* lean: sprite on the left, XP bar and the week's pace on the right */
 .dex-card.is-lean { grid-template-columns: auto 1fr; align-items: center; gap: 4px 14px; padding: 10px 16px 10px 10px; }
 .dex-card.is-lean .dex-hero { width: 76px; height: 76px; }
+.garden-summary { grid-column:1/-1; display:grid; grid-template-columns:1fr 1fr auto; gap:6px; align-items:center; padding-top:9px; margin-top:4px; border-top:1px solid currentColor; font-size:12px; }
+.garden-summary strong,.garden-summary span {display:block}
+.garden-summary strong {font-size:13px}
+.garden-summary a {color:inherit;text-decoration:underline; font-weight:bold;padding:9px 3px}
+.garden-summary details {grid-column:1/-1}
+.garden-summary summary {font-weight:bold;cursor:pointer}
+.garden-summary p {line-height:1.5;margin-top:4px}
 .dex-move { justify-self: start; font-size: 13px; font-weight: 700; color: inherit; text-underline-offset: 3px; }
 .dex-lean-body { display: grid; gap: 10px; min-width: 0; }
 .dex-lean-row { display: flex; align-items: center; gap: 10px; min-width: 0; }

@@ -14,6 +14,7 @@ const RAW: Record<string, unknown> = {
   'total-calories': { rollupDataPoints: [{ civilStartTime: civil('2026-03-28'), totalCalories: { kcalSum: 2411.6 } }] },
   'active-zone-minutes': { rollupDataPoints: [{ civilStartTime: civil('2026-03-28'), activeZoneMinutes: { sumInFatBurnHeartZone: '20', sumInCardioHeartZone: '12', sumInPeakHeartZone: '2' } }] },
   // as the live API sends it (seen 22 Nov 2026): the number sits two levels down
+  'nutrition-log': {rollupDataPoints:[{civilStartTime:civil('2026-03-28'),nutritionLog:{energy:{kcalSum:840}}}]},
   'hydration-log': { rollupDataPoints: [{ civilStartTime: civil('2026-03-28'), hydrationLog: { amountConsumed: { millilitersSum: 3250 } } }] },
   sleep: {
     dataPoints: [
@@ -37,6 +38,17 @@ const fake = (raw = RAW, calls: { url: string; method: string; body?: string; au
   return { ok, status: ok ? 200 : 403, json: async () => raw[t], text: async () => 'scope not granted' }
 }
 
+test('nutrition imports daily presence only and ignores unknown data',()=>{
+  const day='2026-03-28'
+  const from=(energy:unknown)=>toVitals({nutrition:simplify('nutrition',{rollupDataPoints:[
+    {civilStartTime:civil(day),nutritionLog:{energy:{kcalSum:energy},foodName:'private'}}
+  ]})})
+  assert.deepEqual(from('350'),{[day]:{foodLogged:1}})
+  assert.deepEqual(from(0),{[day]:{foodLogged:0}})
+  for (const bad of [undefined,null,'',-1,NaN]) assert.deepEqual(from(bad),{})
+  assert.deepEqual(toVitals({nutrition:{dataPoints:[{date:day,kcalSum:455}]}}),from(455))
+})
+
 test('requests: closed-open civil ranges, the filter each type takes, and the 14-day cap', () => {
   const r = requestFor('steps', '2026-03-22', '2026-03-28')
   assert.equal(r.method, 'POST')
@@ -50,17 +62,17 @@ test('requests: closed-open civil ranges, the filter each type takes, and the 14
   // calories may only be asked for 14 days at a time: a longer sync reads the newest 14
   assert.deepEqual(JSON.parse(requestFor('calories', '2026-01-01', '2026-03-28').body!).range.start.date, D('2026-03-15'))
   assert.equal(addDays('2026-02-28', 1), '2026-03-01')
-  assert.equal(KINDS.length, 13)
+  assert.equal(KINDS.length, 14)
 })
 
 test('raw API answers become one day of readings', async () => {
   const calls: { url: string; method: string; body?: string; auth: string }[] = []
   const res = await readHealth('tok', '2026-03-27', '2026-03-28', fake(RAW, calls))
   assert.deepEqual(res.failed, {})
-  assert.equal(calls.length, 13)
+  assert.equal(calls.length, 14)
   assert.ok(calls.every((c) => c.auth === 'Bearer tok'))
   assert.deepEqual(toVitals(res.data)['2026-03-28'], {
-    steps: 9037, distanceM: 6543, kcal: 2412, zoneMin: 34, waterMl: 3250,
+    steps: 9037, distanceM: 6543, kcal: 2412, zoneMin: 34, waterMl: 3250, foodLogged: 1,
     bed: '2026-03-27T23:12', wake: '2026-03-28T06:40', sleepMin: 418, awakeMin: 30, deepMin: 80, remMin: 95, lightMin: 243,
     restingHr: 58, hrv: 47.3, spo2: 96.4, respRate: 14.6, tempDev: -0.25, vo2max: 44.8, weightKg: 72.05,
   })
