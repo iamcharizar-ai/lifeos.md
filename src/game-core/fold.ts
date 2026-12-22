@@ -13,9 +13,10 @@ import { maxChoices, prizes, summonForm, type MaxChoice } from './special.ts'
 import { chosen, chargeOf, weeklyMoves, MOVES, type Technique } from './techniques.ts'
 import type { DayFacts, HabitFact } from './facts.ts'
 import { edgesOf, joinLevel, leadsOf, PLACE_IDS, placeOpen, readTrip, ROUTES, setupOf, shinyAt, SCOUT, stoneAt, sumTrips, TRIP_BANK, TRIP_GAP, TRIP_WELCOME, tripsOf, WIND_BANK, WIND_WELCOME, windOf, xpWon, type TripLog, type TripRecord, type Trips } from './trips.ts'
-import { replay, TRIP_BALLS, type Battle } from './battle.ts'
+import { replay, TRIP_BALLS, type Battle, type Entrant } from './battle.ts'
 import { knows } from './moves.ts'
-import { ARENA_COINS, ARENA_PRIZES, ARENAS, arenaFoes, arenaSquadOk, freshArena, isArenaTrip, readArenaNumber, ROUNDS, tradeIn } from './arena.ts'
+import { ARENA_COINS, ARENA_IDS, ARENA_PRIZES, ARENAS, arenaFoes, arenaSquadOk, freshArena, HALL_GOLD, isArenaTrip, potOf, prepared, prizeOf, quietRoom, readArenaNumber, roams, roomOf, ROUNDS, hallTier, tradeIn, wornBy, wornSame, type ArenaId, type ArenaKey, type ArenaState } from './arena.ts'
+import { PACK_MAX, POT_KEPT, type RoomKind } from './halls.ts'
 import { isLairTrip, keyForms, LAIR_LEAST, noQuests, PLACE_GEMS, placeDone, placeState, readLairNumber, REGION_GEMS, startQuest } from './quests.ts'
 import { giantOf, isRaidTrip, raidFoe, raidPrize, readRaidNumber, weekOfRaid, type RaidState } from './raid.ts'
 import { BELL_HEARTS, COIN_MULT, EGG_XP, readPreset, type Preset } from './gear.ts'
@@ -848,7 +849,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
   const raid: RaidState = { week: 0, stars: 0, tries: 0, known: [] }
   const placesDone: Partial<Record<Biome, string>> = {}
   /** version 24: the Battle Tower and the Battle Factory */
-  const arena = { tower: freshArena(), factory: freshArena(), dome: freshArena() }
+  const arena = Object.fromEntries(ARENA_IDS.map((id) => [id, freshArena()])) as Record<ArenaId, ArenaState>
   const lg = { index: 0, slot: 0, hp: LEADER_HP, max: LEADER_HP, beaten: 0, slipped: 0, lap: 0, /** version 24: challenges made to this leader, and work done past the last one */ tries: 0, carry: 0 }
   /** what kind of leader stands in a slot: a gym, the Elite Four, or the Champion */
   const kindAt = (league: number, slot: number): 'gym' | 'elite' | 'champion' => {
@@ -1162,16 +1163,28 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
    */
   /** the hearts a ball comes with (a Friend Ball's), for whoever came home in it */
   const ballHearts = (m: Mon, ball: string | null) => { const n = ball ? BALLS[ball]?.hearts ?? 0 : 0; if (n) m.fed = (m.fed ?? 0) + Math.max(0, Math.min(n, HEART_CAP - heartsOf(m))) }
+  /** A run has come this far: the prizes for it, once each, and what a run won to its end leaves in the hall. */
+  const farther = (k: ArenaKey, s: ArenaState, wins: number, day: string) => {
+    for (const p of ARENA_PRIZES) if (wins >= p.at && s.best < p.at) hold(`arena:${k.id}:${p.at}`, day, `${ARENAS[k.id].name}: ${p.at} in a row`, 0, p.gems, prizeOf(k.id, p))
+    s.best = Math.max(s.best, wins)
+    if (wins < ROUNDS) return
+    s.clears++
+    if (s.clears === 2) hold(`arena:${k.id}:gold`, day, `${ARENAS[k.id].name}: gold`, 0, HALL_GOLD, [['comet-shard', 1]])
+  }
+  const runOver = (s: ArenaState) => { s.run++; s.round = 0; s.squad = null; s.offer = []; delete s.used; delete s.pack; delete s.pot }
+  const isMine = (e: Entrant): boolean => !e.lit && [partner, ...queue, ...graduates].some((m) => m.uid === e.uid && (m.form === e.form || m.megas?.includes(e.form)) && (e.megas ?? []).every((f) => m.megas?.includes(f)))
   /**
-   * A fight in the Tower or the Factory. It must be the run and the round that is next. The first one costs the trip; a loss, or walking out, ends the run.
-   * Nobody learns or is hurt: everyone fights at one level, and a rented Pokemon is not anybody's.
+   * A fight in a Frontier hall. It must be the run and the round that is next. The first one costs the trip; a loss, or walking out, ends the run.
+   * Nobody learns or is hurt outside: everyone fights at one level, and a rented Pokemon is not anybody's.
    */
   const goArena = (t: TripRecord, day: string) => {
     const k = readArenaNumber(t.n), s = k && arena[k.id]
-    if (!k || !s || t.way !== 0 || t.pace || k.run !== s.run || k.round !== s.round) return
-    const foes = arenaFoes(k)
+    if (!k || !s || t.pace || k.run !== s.run || k.round !== s.round) return
+    if (roams(k.id)) { goHall(t, k, s, day); return }
+    if (t.way !== 0 || t.use) return
+    const foes = arenaFoes(k, hallTier(s))
     if (t.foes.length !== foes.length || t.foes.some((f, i) => f.form !== foes[i].form || f.lv !== foes[i].lv)) return
-    if (!arenaSquadOk(k.id, s, t.squad, (e) => [partner, ...queue, ...graduates].some((m) => m.uid === e.uid && (m.form === e.form || m.megas?.includes(e.form)) && (e.megas ?? []).every((f) => m.megas?.includes(f))) && !e.lit)) return
+    if (t.squad.some((e) => e.hp !== undefined || e.st) || !arenaSquadOk(k.id, s, t.squad, isMine)) return
     if (k.round === 0) trips.bank--
     const end = replay(setupOf(t, true), t.acts, () => 0), foe = end.foes[end.fi], won = end.over === 'won'
     const line: TripLog = { day, n: t.n, place: t.place, kind: 'trainer', how: end.over ?? 'left', squad: [], form: foe.form, lv: foe.lv, fought: [], xp: 0, arena: k }
@@ -1179,12 +1192,38 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     trips.log.push(line)
     if (won) { line.coins = ARENA_COINS; earn(ARENA_COINS, 0) }
     const wins = k.round + (won ? 1 : 0)
-    for (const p of ARENA_PRIZES) if (wins >= p.at && s.best < p.at) hold(`arena:${k.id}:${p.at}`, day, `${ARENAS[k.id].name}: ${p.at} in a row`, 0, p.gems, p.items)
-    s.best = Math.max(s.best, wins)
+    farther(k, s, wins, day)
     if (won && wins < ROUNDS && k.id === 'dome') { s.used = { ...s.used }; for (const e of t.squad) s.used[e.uid] = (s.used[e.uid] ?? 0) + 1 }
     if (won && wins < ROUNDS) { s.round = wins; s.squad = t.squad; s.offer = k.id === 'factory' ? foes.map((f) => tradeIn(f, k)) : []; return }
-    if (won) s.clears++
-    s.run++; s.round = 0; s.squad = null; s.offer = []; delete s.used
+    runOver(s)
+  }
+  /** The Pike and the Pyramid: a room, of which a fight may be one. What it did to the three goes with them into the next. */
+  const goHall = (t: TripRecord, k: ArenaKey, s: ArenaState, day: string) => {
+    if (typeof t.way !== 'number' || (t.use?.length && (k.id !== 'pyramid' || !s.squad))) return
+    const line = (how: TripLog['how'], more: Partial<TripLog['arena']> & object = {}): TripLog => { const l: TripLog = { day, n: t.n, place: t.place, kind: 'trainer', how, squad: [], fought: [], xp: 0, arena: { ...k, ...more } }; trips.log.push(l); return l }
+    const pays = (l: TripLog, n: number) => { if (n > 0) { l.coins = n; earn(n, 0) } }
+    // climbing out: everything found there stays, the pot comes with you
+    if (t.acts[0] === 'out') { if (k.id === 'pyramid' && s.round > 0 && t.foes.length === 0) { pays(line('left', { out: s.pot ?? 0 }), s.pot ?? 0); runOver(s) } return }
+    const now = s.squad ? prepared(s, t.use) : { squad: t.squad, pack: [] }, room = roomOf(k, t.way, hallTier(s))
+    if (!now || !room || !wornSame(t.squad, s.squad ? now.squad : null) || (!s.squad && !arenaSquadOk('tower', s, t.squad, isMine)) || t.squad.every((e) => e.hp === 0)) return
+    if (t.foes.length !== room.foes.length || t.foes.some((f, i) => f.form !== room.foes[i].form || f.lv !== room.foes[i].lv)) return
+    if (k.round === 0) trips.bank--
+    if (!room.foes.length) {
+      const q = quietRoom(room.kind as RoomKind, t.squad, k)
+      pays(line('found', { room: room.kind, halls: q.halls }), q.coins)
+      s.squad = q.squad; s.round = k.round + q.halls
+      farther(k, s, s.round, day)
+      return
+    }
+    const end = replay(setupOf(t, true), t.acts, () => 0), foe = end.foes[end.fi], won = end.over === 'won', pot = (s.pot ?? 0) + (won ? potOf(room.kind) : 0)
+    for (const f of end.foes.slice(0, end.fi + 1)) see(f.form, day, false, false)
+    const l = line(end.over ?? 'left', { room: room.kind, ...(won && room.finds.length ? { finds: room.finds } : {}) }), top = k.round === ROUNDS - 1
+    l.form = foe.form; l.lv = foe.lv
+    if (k.id === 'pike') { if (won) pays(l, ARENA_COINS) } else if (!won || top) { const out = won ? pot : Math.floor(pot * POT_KEPT); l.arena!.out = out; pays(l, out) }
+    farther(k, s, k.round + (won ? 1 : 0), day)
+    if (!won || top) { runOver(s); return }
+    s.round = k.round + 1; s.squad = wornBy(t.squad, end.team)
+    if (k.id === 'pyramid') { s.pack = [...now.pack, ...room.finds].slice(0, PACK_MAX); s.pot = pot }
   }
   /** A legend in its lair (quests.ts). It is the search's own legend, once its signs are found; what is taken off it stays off, and only a ball ends it. */
   const goLair = (t: TripRecord, squad: Mon[], day: string) => {
