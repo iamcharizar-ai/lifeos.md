@@ -17,6 +17,7 @@ import { replay, TRIP_BALLS, type Battle, type Entrant } from './battle.ts'
 import { knows } from './moves.ts'
 import { ARENA_COINS, ARENA_IDS, ARENA_PRIZES, ARENAS, arenaFoes, arenaSquadOk, freshArena, HALL_GOLD, isArenaTrip, potOf, prepared, prizeOf, quietRoom, readArenaNumber, roams, roomOf, ROUNDS, hallTier, tradeIn, wornBy, wornSame, type ArenaId, type ArenaKey, type ArenaState } from './arena.ts'
 import { PACK_MAX, POT_KEPT, type RoomKind } from './halls.ts'
+import { askFor, favourId, favourStep, FRIEND_AT, nightFind, TOWN_IDS, TOWNS, type Favour, type Night, type TownId, type TownState } from './towns.ts'
 import { isLairTrip, keyForms, LAIR_LEAST, noQuests, PLACE_GEMS, placeDone, placeState, readLairNumber, REGION_GEMS, startQuest } from './quests.ts'
 import { giantOf, isRaidTrip, raidFoe, raidPrize, readRaidNumber, weekOfRaid, type RaidState } from './raid.ts'
 import { BELL_HEARTS, COIN_MULT, EGG_XP, readPreset, type Preset } from './gear.ts'
@@ -609,6 +610,9 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
   const heartsOf = (m: Mon): number => (m.together ?? 0) + (m.fed ?? 0)
   // ── version 24: expeditions ──
   const trips = { begun: false, bank: 0, n: 0, from: {} as Trips['from'], at: {} as Trips['at'], reach: {} as Trips['at'], log: [] as TripLog[] }
+  /** the journey: what the three towns ask for, and what the last night left */
+  const towns = Object.fromEntries(TOWN_IDS.map((id) => [id, { done: 0, now: null }])) as Record<TownId, TownState>
+  let night: Night | null = null
   /** version 24: second winds (core/trips.ts): what is left, today's, and the days that gave one */
   const wind = { bank: 0, today: 0, days: [] as string[] }
   const bpEarn = (n: number) => { if (v22On(teamDay)) return; wallet.bp += n; wallet.bpToday += n } // version 22: no Battle Points
@@ -1272,6 +1276,18 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     }
     learn(line, squad, end, day)
   }
+  /** A favour is done: thanks in Collect, once, and the next is asked in the morning. The fifth in a town is remembered. */
+  const favourDone = (f: Favour, day: string) => {
+    const t = towns[f.town]
+    t.done++; t.last = day; t.now = null
+    hold(`favour:${favourId(f)}`, day, `${TOWNS[f.town].who.name}, with thanks`, f.coins, 0, f.items)
+    if (t.done === FRIEND_AT) { t.gift = day; hold(`town:${f.town}`, day, `${TOWNS[f.town].name} will not forget it`, 0, 10, [['rare-candy', 3]]) }
+  }
+  const favourTrip = (l: TripLog, squad: Mon[], day: string) => {
+    if (!l.place) return
+    const types = squad.filter((m) => l.fought.includes(m.uid)).flatMap((m) => [rec(m.form).t, rec(m.form).t2 ?? ''])
+    for (const id of TOWN_IDS) { const f = towns[id].now; if (!f) continue; f.have = Math.min(f.need, f.have + favourStep(f, { place: l.place, kind: l.kind, won: l.how === 'won' || l.how === 'caught', types })); if (f.kind !== 'give' && f.have >= f.need) favourDone(f, day) }
+  }
   /** What a place asks (quests.ts): walked, a trainer beaten, half of who lives there met. The last of the three pays, once. */
   const askPlace = (b: Biome, day: string) => {
     if (placesDone[b]) return
@@ -1315,6 +1331,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
       if (lead!.item) { inv[lead!.item] = (inv[lead!.item] ?? 0) + (lead!.n ?? 1); line.item = lead!.item; line.count = lead!.n ?? 1 }
       if (lead!.coins) { earn(lead!.coins, 0); line.coins = lead!.coins }
       askPlace(t.place, day)
+      favourTrip(line, squad, day)
       return
     }
     const end = replay(setupOf(t, kind === 'trainer'), t.acts, (id) => (id === 'poke-ball' ? TRIP_BALLS : inv[id] ?? 0))
@@ -1347,6 +1364,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
       }
     }
     learn(line, squad, end, day)
+    favourTrip(line, squad, day)
     if (kind !== 'here') askPlace(t.place, day)
   }
 
@@ -1428,6 +1446,15 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
         if (quests.now || !inv[item] || !u.to || !keyForms(item).includes(u.to)) return
         inv[item]--
         quests.now = startQuest(quests.begun++, item, u.to, day)
+        return
+      }
+      case 'favour': {
+        // berries handed over in a town: only what is asked for, only when there are enough
+        const f = v24On(day) ? TOWN_IDS.map((id) => towns[id].now).find((x) => x && favourId(x) === u.to) : undefined
+        if (!f || f.kind !== 'give' || (inv[f.item!] ?? 0) < f.need) return
+        inv[f.item!] -= f.need
+        f.have = f.need
+        favourDone(f, day)
         return
       }
       case 'preset': {
@@ -2147,6 +2174,16 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
       // what was left overnight is kept up to TRIP_BANK; a day's own trips are never cut
       trips.bank = Math.min(TRIP_BANK, trips.begun ? trips.bank : TRIP_WELCOME)
       wind.bank = trips.begun ? Math.min(WIND_BANK, wind.bank) : WIND_WELCOME
+      // what the night left. It asks nothing of how you slept; a good night only adds to it
+      if (trips.begun) {
+        const reach = PLACE_IDS.filter((b) => placeOpen(b, inv, trips.reach))
+        night = nightFind(f.day, reach.flatMap((place) => placeFolk(place).filter((id) => (SPECIES[id].g ?? 9) <= regions && !dex[id]).map((form) => ({ form, place }))), f.body?.sleepScore ?? null)
+        if (night.form) see(night.form, f.day, false, false)
+        if (night.item) inv[night.item] = (inv[night.item] ?? 0) + (night.n ?? 1)
+        if (night.kind === 'coins') earn(night.n ?? 0, 0)
+        if (night.well) inv[night.well] = (inv[night.well] ?? 0) + 1
+      }
+      for (const id of TOWN_IDS) towns[id].now ??= askFor(id, towns[id].done, PLACE_IDS.filter((b) => placeOpen(b, inv, trips.reach)), f.day)
       trips.begun = true
       trips.from = tripsOf(f)
       trips.bank += sumTrips(trips.from)
@@ -2840,7 +2877,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
       arena,
       on: Boolean(last && v24On(last.day)), bank: Math.max(0, trips.bank), n: trips.n, from: trips.from, at: trips.at, reach: trips.reach, wind: { bank: Math.max(0, wind.bank), today: wind.today, week: wind.days.length }, open: PLACE_IDS.filter((b) => placeOpen(b, inv, trips.reach)),
       best: Math.max(...[partner, ...queue, ...graduates].map((m) => levelOf(m.xp))), badges: badgesNow(),
-      edges: edgesOf(facts[facts.length - 1]), log: trips.log, quests, done: placesDone, raid: last && weekOfRaid(last.day) !== raid.week ? { ...raid, week: weekOfRaid(last.day), stars: 0, tries: 0 } : raid,
+      edges: edgesOf(facts[facts.length - 1]), log: trips.log, quests, towns, night, done: placesDone, raid: last && weekOfRaid(last.day) !== raid.week ? { ...raid, week: weekOfRaid(last.day), stars: 0, tries: 0 } : raid,
     },
     megas: megasToday,
     presets: presets.map((p) => ({ ...p, uids: p.uids.filter((id) => uids.has(id)) })),
