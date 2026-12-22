@@ -124,6 +124,13 @@ export const inNursery = (id: string): boolean => isEgg(id) || Boolean(FOSSILS[i
 export const NURSERY_IDS: string[] = [...EGG_IDS, ...Object.keys(FOSSILS)]
 export const itemName = (id: string): string => (id === 'coin' ? 'Coins' : id === NURSERY_PLACE ? 'Second Nursery place' : itemNameLegacy(id))
 
+/** So many of an item, said properly: 1 Oran Berry, 3 Oran Berries, 2 Quick Balls. A name that is a thing of its own (Leftovers, Everstone) is counted with an ×. */
+export const manyOf = (n: number, id: string): string => {
+  const name = itemName(id)
+  if (n === 1) return `1 ${name}`
+  return / Berry$/.test(name) ? `${n} ${name.slice(0, -1)}ies` : /(Ball|Shard|Stone|Egg|Candy|Fossil)$/.test(name) ? `${n} ${name.replace(/y$/, 'ie')}s` : `${n} × ${name}`
+}
+
 /** Does this item stay in the game from version 22? (Everything else is paid back: convertV22.) */
 export function keptV22(id: string): boolean {
   return BALLS_V22.includes(id) || id in FRIEND_BERRY || id in HELD_V22 || (SHARDS as readonly string[]).includes(id) || id === COMET_SHARD || id === 'key-stone' || isEgg(id) || id in FOSSILS
