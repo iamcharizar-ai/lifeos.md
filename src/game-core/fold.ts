@@ -3038,4 +3038,9 @@ export function spritePath(form: string, shiny = false): string {
   return `/sprites/${still ? 'static' : 'ani'}${shiny ? '-shiny' : ''}/${form}.${still ? 'png' : 'gif'}`
 }
 
-export const nameOf = (form: string): string => SPECIES[form]?.n ?? form
+const HOME_OF: Record<string, string> = { Alola: 'Alolan', Galar: 'Galarian', Hisui: 'Hisuian', Paldea: 'Paldean' }
+/** What a form is called, as a player says it: "Mega Charizard X", "Alolan Raichu". */
+export const nameOf = (form: string): string => {
+  const n = SPECIES[form]?.n ?? form, m = SPECIES[form] && /^(.+)-(Mega|Gmax|Alola|Galar|Hisui|Paldea)(?:-([XYZ]))?$/.exec(n)
+  return m ? `${m[2] === 'Mega' ? 'Mega' : m[2] === 'Gmax' ? 'Gigantamax' : HOME_OF[m[2]]} ${m[1]}${m[3] ? ` ${m[3]}` : ''}` : n
+}
