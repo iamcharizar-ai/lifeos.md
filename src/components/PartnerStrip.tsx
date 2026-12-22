@@ -7,6 +7,7 @@ import { nameOf, type Game, type Moment } from '../game-core/fold.ts'
 import { MOMENTUM_OLD_STEPS, MOMENTUM_WINDOW } from '../game-core/rules.ts'
 import { POKEDEX_URL, freshMoments, momentKey, momentText, spriteUrl } from '../lib/game'
 import { newsKey } from '../game-core/events.ts'
+import { goTo, nextUp } from '../lib/nextUp'
 
 /** A sprite from the Pokedex site; a plain block with the initial if it cannot load. */
 function Sprite({ form, shiny, size, dim }: { form: string; shiny?: boolean; size: number; dim?: boolean }) {
@@ -36,7 +37,7 @@ function Sprite({ form, shiny, size, dim }: { form: string; shiny?: boolean; siz
  * Everything else (wallet, foes, rewards) lives on the Pokedex site.
  */
 export function PartnerStrip({ game }: { game: Game }) {
-  const { partner, today, momentum } = game
+  const { partner, today, momentum } = game, next = nextUp(game)
   const pct = Math.max(0, Math.min(1, game.into / game.need))
   // the bar has two parts: what was banked before today, and what today added on top
   const before = Math.max(0, Math.min(pct, game.intoBeforeToday / game.need))
@@ -81,7 +82,8 @@ export function PartnerStrip({ game }: { game: Game }) {
           </span>
           <b className={`dex-mult ${momentum.mult > 1 ? 'is-hot' : ''}`}>×{momentum.mult}</b>
         </div>
-        {POKEDEX_URL && !!game.moveCharge && (
+        {next && POKEDEX_URL && <a href={goTo(POKEDEX_URL, next.go)} className="dex-move" target="_blank" rel="noreferrer">{next.say} ↗</a>}
+        {POKEDEX_URL && !game.trips.on && !!game.moveCharge && (
           <a href={POKEDEX_URL} className="dex-move" target="_blank" rel="noreferrer">
             {today.technique
               ? moveNames[today.technique.move]+' · '+(today.technique.move==='focus'?'+'+today.technique.amount+' XP':'−'+today.technique.amount+' HP')
@@ -89,7 +91,7 @@ export function PartnerStrip({ game }: { game: Game }) {
           </a>
         )}
       </div>
-      {game.v23 && <div className="garden-summary">
+      {game.v23 && !game.trips.on && <div className="garden-summary">
         <div><strong>Berry garden</strong>
           <span>{today.garden?.berry?'Picked':(today.garden?.waterMl??0)>0?'Ready to pick':'Waiting for water'}</span></div>
         <div><strong>Picnic</strong>
