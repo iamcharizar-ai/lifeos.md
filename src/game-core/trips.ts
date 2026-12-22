@@ -49,8 +49,8 @@ export const WIND_WEEK = 3
 /** The first morning has one, so the choice is met before it is earned. */
 export const WIND_WELCOME = 1
 export const windOf = (f: Pick<DayFacts, 'body'>, daysThisWeek: number): number => (ranOn(f) === true && daysThisWeek < WIND_WEEK ? 1 : 0)
-/** How much stronger the far side is. */
-export const FAR_LEVELS = 3
+/** How many levels stronger the far side is: one for a new trainer, three from level 30 (tools/trip-odds.mjs: three beat a new one nearly every time). */
+export const farLevels = (best: number): number => 1 + Math.min(2, Math.floor(best / 15))
 
 export const sumTrips = (s: Partial<Record<TripSource, number>>): number => Object.values(s).reduce((n, x) => n + (x ?? 0), 0)
 /** What today's work gives every battle fought today (battle.ts EDGES). */
@@ -124,7 +124,7 @@ export function leadsOf(place: Biome, n: number, w: TripWorld, far = false): Lea
   const r = rng(`trip:${n}:${place}`)
   const folk = placeFolk(place).filter((id) => (SPECIES[id].g ?? 9) <= w.regions)
   const pool = folk.length ? folk : placeFolk(FREE_PLACE).filter((id) => (SPECIES[id].g ?? 9) <= w.regions)
-  const lv = levelAt(place, w) + (far ? FAR_LEVELS : 0)
+  const lv = levelAt(place, w) + (far ? farLevels(w.best) : 0)
   const pick = (want: Rarity[], not: string[]): string => {
     const of = pool.filter((id) => want.includes((SPECIES[id].r ?? 'C') as Rarity) && !not.includes(id))
     const from = of.length ? of : pool.filter((id) => !not.includes(id)).length ? pool.filter((id) => !not.includes(id)) : pool
