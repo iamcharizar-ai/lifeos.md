@@ -16,6 +16,8 @@ import { nameOf, type Game } from '../game-core/fold.ts'
 import { SLEEP_HABIT, TAGS, tierXp, type Tag } from '../game-core/rules.ts'
 import { ArborHead, ArborSkills, GuitarTile, PillarTile, SleepTile, StrongTile, type LinkedCtx } from '../components/LinkedTiles'
 import { VitalTile } from '../components/VitalTile'
+import { WeighCard } from '../components/WeighCard'
+import type { Weigh } from '../lib/weighDay'
 import { TrackMark, trackMarkFor, type TrackMarkData } from '../components/TrackMark'
 import { MonthReviews, SundayPanel, type WeeklyCtx } from '../components/WeeklyPanels'
 import { linkOf, useStrongLinked } from '../lib/arborLink'
@@ -603,6 +605,7 @@ export function HabitsScreen({
   actions,
   linked,
   weekly,
+  weigh,
 }: {
   /** whole registry, in order */
   habits: Habit[]
@@ -615,6 +618,8 @@ export function HabitsScreen({
   linked: LinkedCtx
   /** month-end review + Sunday reset — the not-every-day blocks */
   weekly: WeeklyCtx
+  /** the weekly weigh-in, when it is due (lib/weighDay.ts) */
+  weigh: { last: Weigh | null } | null
 }) {
   const [openId, setOpenId] = useState<string | null>(null)
   const [shelfOpen, setShelfOpen] = useState(false)
@@ -703,6 +708,8 @@ export function HabitsScreen({
 
   return (
     <div className="space-y-4">
+      {weigh && !arranging && <WeighCard today={today} last={weigh.last} />}
+
       <PartnerStrip game={game} />
 
       {weekly.reviews.length>0 && <details className="neo-card px-3">

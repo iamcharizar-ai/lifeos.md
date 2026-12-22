@@ -41,6 +41,7 @@ import { practicedOn } from './arbor-core/model.ts'
 import { GUITAR_HABIT, applyShedEvents, sessionToday, useShed } from './lib/guitarLink'
 import { SKILL_BY_ID } from './arbor-core/skills.ts'
 import { useGame } from './lib/game'
+import { useSavedWeigh, weighDue } from './lib/weighDay'
 import { applyGameEvents, getGameLink, sleepMeasured, sleepState, useGameLink } from './lib/gameLink'
 import { useHealthCheck, useVitalsRefresh } from './lib/healthCheck'
 import { listAdds, toldOf, toldPayload } from './game-core/events.ts'
@@ -268,6 +269,9 @@ export default function App() {
   }, [settled, session, shed, ticks, today, cloud])
 
   const link = useGameLink()
+  // the weekly weigh-in: the newer of the ledger's weight and one just saved here
+  const savedWeigh = useSavedWeigh()
+  const weighed = savedWeigh && (!link.weigh || savedWeigh.day >= link.weigh.day) ? savedWeigh : link.weigh
   // while Sleep waits for today's reading, ask whether Google has the night (and fetch it if it does)
   const sleepCheck = useHealthCheck(sleepState(link, today) === 'waiting')
   // keep Steps and Water current while one of them is on the checklist and the app is open
@@ -505,6 +509,7 @@ export default function App() {
             actions={actions}
             linked={{ workout: workouts[today], gymNext: nextGymDay(workouts, today).name, arbor, plan, onSkill, guitar: { shed, session }, sleep: { state: sleepState(link, today), night: link.nights[today], check: sleepCheck }, vitals: { steps: link.body[today]?.steps, waterMl: link.water[today] } }}
             weekly={weekly}
+            weigh={settled && weighDue(today, weighed) ? { last: weighed } : null}
           />
         )}
         {tab === 'monthly' && (

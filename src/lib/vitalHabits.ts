@@ -12,6 +12,8 @@ export const WATER_HABIT = 'water-goal'
 /** The day's goals. Steps is Google Health's usual 10,000 (the API does not hand the goal over); water is 4 litres. */
 export const STEPS_GOAL = 10_000
 export const WATER_GOAL_ML = 4_000
+/** The one size the Water tile's button logs. */
+export const BOTTLE_ML = 500
 
 export type VitalKind = 'steps' | 'water'
 

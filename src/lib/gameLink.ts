@@ -13,6 +13,7 @@ import { SLEEP_HABIT } from '../game-core/rules.ts'
 import { DAY_START_EVENT } from '../game-core/day.ts'
 import { strongMarks } from '../game-core/strong.ts'
 import type { DayMarks } from '../game-core/facts.ts'
+import { lastWeigh, type Weigh } from './weighDay.ts'
 
 type Stored = GameEvent & { device?: string; inserted_at?: string }
 
@@ -33,6 +34,8 @@ export interface GameLink {
   marks: Record<string, DayMarks>
   /** day → millilitres of water logged in Google Health. Read only here (the Water tile): the game sees the habit through its tick */
   water: Record<string, number>
+  /** the latest weight the ledger holds. Read only here (the weekly weigh-in card) */
+  weigh: Weigh | null
 }
 
 const KEY = 'lifeos.gamelink.v1'
@@ -42,7 +45,7 @@ const keyOf = (e: Stored): string => `${e.device ?? ''}|${e.at}|${e.type}|${JSON
 const relevant = (e: Stored): boolean =>
   e.type === USE_EVENT || e.type === LIST_EVENT || e.type === DAY_START_EVENT || e.type === CARD_EVENT || e.type === BOSS_DAY_EVENT ||
   // a workout from Strong (it carries the whole session as `gear`), and a deleted one
-  (e.type === 'workout' && typeof e.payload?.gear === 'string') || e.type === 'workout_delete' || (e.type === BODY_EVENT && ['sleepScore', 'steps', 'recovery', 'sleepMin', 'bed', 'wake', 'waterMl'].some((k) => k in (e.payload ?? {})))
+  (e.type === 'workout' && typeof e.payload?.gear === 'string') || e.type === 'workout_delete' || (e.type === BODY_EVENT && ['sleepScore', 'steps', 'recovery', 'sleepMin', 'bed', 'wake', 'waterMl', 'weightKg'].some((k) => k in (e.payload ?? {})))
 
 function load(): Stored[] {
   try {
@@ -70,7 +73,7 @@ const seen = new Set(events.map(keyOf))
 const derive = (): GameLink => {
   const sorted = inOrder(events)
   const body = bodyOf(sorted)
-  return { water: waterOf(sorted), body, uses: usesOf(sorted), lists: listsOf(sorted), band: bandFrom({ habits: [], ticks: {}, today: '', body }), nights: sleepOf(sorted), boss: bossOf(sorted), started: [...new Set(sorted.filter((e) => e.type === DAY_START_EVENT).map((e) => e.day))], marks: strongMarks(sorted) }
+  return { weigh: lastWeigh(sorted), water: waterOf(sorted), body, uses: usesOf(sorted), lists: listsOf(sorted), band: bandFrom({ habits: [], ticks: {}, today: '', body }), nights: sleepOf(sorted), boss: bossOf(sorted), started: [...new Set(sorted.filter((e) => e.type === DAY_START_EVENT).map((e) => e.day))], marks: strongMarks(sorted) }
 }
 let state: GameLink = derive()
 
