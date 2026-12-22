@@ -143,13 +143,17 @@ function timeOf(e) {
 	}
 	return k;
 }
-/** A copy sorted oldest first. Ties keep their incoming order. */
+/**
+* A copy sorted oldest first. Rows sent together (an outbox emptied in one go) share the server's stamp: among those the device's own clock decides, then the
+* row's id. That is the order a whole pull arrives in; without it a phone that was open, and took them as they came, had another. Rows with no id keep the order
+* they came in.
+*/
 function inOrder(events) {
 	return events.map((e, i) => ({
 		e,
 		i,
 		t: timeOf(e).t
-	})).sort((a, b) => a.t - b.t || a.i - b.i).map((x) => x.e);
+	})).sort((a, b) => a.t - b.t || (a.e.id && b.e.id ? a.e.at < b.e.at ? -1 : a.e.at > b.e.at ? 1 : a.e.id < b.e.id ? -1 : a.e.id > b.e.id ? 1 : 0 : 0) || a.i - b.i).map((x) => x.e);
 }
 /**
 * Sorted, with each `at` replaced by the time the event is ordered by, so the
@@ -634,6 +638,8 @@ const POWER_TRAINER = .02;
 const BOSS_POWER = .6;
 const trainerLevelV22 = (hearts) => Math.floor(hearts / 100);
 const LAB_SHINY = 1.5;
+/** Written by the Pokedex when something is chosen by hand (who is next, a branch, who leads, which form shows): `{ item, uid, what, to? }`. */
+const USE_EVENT = "item_use";
 const BODY_FIELDS = [
 	"sleepScore",
 	"steps",
@@ -978,7 +984,7 @@ const SHARDS = [
 ];
 /** Paid once per month-end review. It stands in for any colour when a Mega Stone is forged, and only a review gives it. */
 const COMET_SHARD = "comet-shard";
-const TYPES = [
+const TYPES$1 = [
 	"Bug",
 	"Dark",
 	"Dragon",
@@ -998,7 +1004,7 @@ const TYPES = [
 	"Water"
 ];
 const tmId = (type) => `tm-${type.toLowerCase()}`;
-const tmType = (id) => id.startsWith("tm-") ? TYPES.find((t) => tmId(t) === id) ?? null : null;
+const tmType = (id) => id.startsWith("tm-") ? TYPES$1.find((t) => tmId(t) === id) ?? null : null;
 const BALLS = {
 	"poke-ball": { hp: 20 },
 	"great-ball": { hp: 50 },
@@ -1381,7 +1387,7 @@ ITEMS$1["lucky-egg"] = {
 	kind: "unique",
 	text: "Catches made by wearing a wild Pokemon down are shiny one time in 25 instead of 50. Bought once."
 };
-for (const t of TYPES) ITEMS$1[tmId(t)] = {
+for (const t of TYPES$1) ITEMS$1[tmId(t)] = {
 	name: `TM ${t}`,
 	kind: "tm",
 	text: tmText(t)
@@ -1513,7 +1519,7 @@ const RARE_SHELF = [
 ];
 /** Bought once, kept for good. */
 const ONCE$1 = /* @__PURE__ */ new Set([
-	...TYPES.map(tmId),
+	...TYPES$1.map(tmId),
 	"theme-beach",
 	"theme-cave",
 	"theme-night",
@@ -3734,6 +3740,10 @@ function ribbonOptions(n, inv) {
 	const two = pool.filter((_, i) => i !== skip);
 	return [two[0], two[1]];
 }
+//#endregion
+//#region src/game-core/legacy/boss.ts
+const CARD_EVENT = "boss_card";
+const BOSS_DAY_EVENT = "boss_day";
 /** How much a line's rarity is worth in a fight. */
 const RARITY_POWER = {
 	C: 1,
@@ -4030,6 +4040,7 @@ function factsFor(input, day, band = bandFrom(input)) {
 			const plan = input.arbor?.plans[day]?.morning ?? [];
 			const log = input.arbor?.practice[day] ?? {};
 			if (plan.length) frac = plan.filter((id) => log[id]?.done && inTime(log[id].at, day)).length / plan.length;
+			if (Object.values(input.arbor?.lessons?.[day] ?? {}).some((l) => l.done && inTime(l.at, day))) frac = 1;
 		}
 		if (!done && h.id === "woodshed-guitar") {
 			const plan = input.shed?.plans[day]?.items ?? [];
@@ -4104,11 +4115,22 @@ function factsFor(input, day, band = bandFrom(input)) {
 function buildFacts(input) {
 	const out = [];
 	const band = bandFrom(input);
+	let rested = 0;
+	const save = input.save, mine = (d) => !save || save.spans.some((s) => d >= s.from && (s.to === null || d < s.to));
 	for (let day = GAME_START; day <= input.today; day = addDays(day, 1)) {
+		if (!mine(day)) {
+			if (out.length) rested++;
+			continue;
+		}
 		const f = factsFor(input, day, band);
+		if (rested) {
+			f.rested = rested;
+			rested = 0;
+		}
 		out.push(input.journey && day >= input.journey ? {
 			...f,
-			journey: true
+			journey: true,
+			...save?.starter ? { fresh: save.starter } : {}
 		} : f);
 	}
 	return out;
@@ -15284,10 +15306,15 @@ const CAVE_SET = /* @__PURE__ */ new Set([
 ]);
 /** The place a Pokemon is met in (the cave-dwellers in the Cave, the rest by type). An unknown form is met in the Meadow. */
 function biomeOfForm(form) {
+	const known = AT.get(form);
+	if (known) return known;
 	const r = SPECIES[form];
 	if (!r) return "meadow";
-	return CAVE_SET.has(r.b ?? form) ? "cave" : biomeOf(r.t, r.t2);
+	const b = CAVE_SET.has(r.b ?? form) ? "cave" : biomeOf(r.t, r.t2);
+	AT.set(form, b);
+	return b;
 }
+const AT = /* @__PURE__ */ new Map();
 /** The Meadow is the place everyone starts in: it is never bought and never taken away. */
 const FREE_PLACE = "meadow";
 /** Every place, in the order the Shop shows the ones for sale: the larger the crowd it lets in, the dearer. */
@@ -15371,8 +15398,12 @@ const placeOfScene = (item) => {
 };
 /** The first-stage Pokemon that can turn up in a place (Legendaries are met wherever they come, so none belongs to a place), by Pokedex number. */
 function placeFolk(b) {
-	return Object.entries(SPECIES).filter(([id, r]) => r.s === 1 && !r.f && r.r && r.r !== "L" && biomeOfForm(id) === b).sort((a, c) => a[1].d - c[1].d).map(([id]) => id);
+	let f = FOLK.get(b);
+	if (!f) FOLK.set(b, f = Object.freeze(Object.entries(SPECIES).filter(([id, r]) => r.s === 1 && !r.f && r.r && r.r !== "L" && biomeOfForm(id) === b).sort((a, c) => a[1].d - c[1].d).map(([id]) => id)));
+	return f;
 }
+/** Every morning of a game asks for all of them, so each list is worked out once. */
+const FOLK = /* @__PURE__ */ new Map();
 //#endregion
 //#region src/game-core/legacy/frontier.ts
 const FACILITIES = [
@@ -16230,52 +16261,6 @@ function chosen(f, previous) {
 	return technique(f.day, chargeOf(f), move, previous);
 }
 //#endregion
-//#region src/game-core/basestats.ts
-const TABLE = new Map("bulbasaur:45.65.57.45 ivysaur:60.80.72.60 venusaur:80.100.92.80 venusaur-mega:80.122.122.80 venusaur-gmax:80.100.92.80 charmander:39.60.47.65 charmeleon:58.80.62.80 charizard:78.109.82.100 charizard-megax:78.130.98.100 charizard-megay:78.159.97.100 charizard-gmax:78.109.82.100 squirtle:44.50.65.43 wartortle:59.65.80.58 blastoise:79.85.103.78 blastoise-mega:79.135.118.78 blastoise-gmax:79.85.103.78 caterpie:45.30.28.45 metapod:50.25.40.30 butterfree:60.90.65.70 butterfree-gmax:60.90.65.70 weedle:40.35.25.50 kakuna:45.25.38.35 beedrill:65.90.60.75 beedrill-mega:65.150.60.145 pidgey:40.45.38.56 pidgeotto:63.60.53.71 pidgeot:83.80.73.101 pidgeot-mega:83.135.80.121 rattata:30.56.35.72 rattata-alola:30.56.35.72 raticate:55.81.65.97 raticate-alola:75.71.75.77 spearow:40.60.31.70 fearow:65.90.63.100 ekans:35.60.49.55 arbok:60.95.74.80 pikachu:35.55.45.90 pikachu-gmax:35.55.45.90 raichu:60.90.68.110 sandshrew:50.75.58.40 sandshrew-alola:50.75.63.40 sandslash:75.100.83.65 sandslash-alola:75.100.93.65 nidoranf:55.47.46.41 nidorina:70.62.61.56 nidoqueen:90.92.86.76 nidoranm:46.57.40.50 nidorino:61.72.56.65 nidoking:81.102.76.85 clefairy:70.60.57.35 clefable:95.95.82.60 clefable-mega:95.135.102.70 vulpix:38.50.53.65 vulpix-alola:38.50.53.65 ninetales:73.81.88.100 ninetales-alola:73.81.88.109 jigglypuff:115.45.23.20 wigglytuff:140.85.48.45 zubat:40.45.38.55 golbat:75.80.73.90 oddish:45.75.60.30 gloom:60.85.73.40 vileplume:75.110.88.50 paras:35.70.55.25 parasect:60.95.80.30 venonat:60.55.53.45 venomoth:70.90.68.90 diglett:10.55.35.95 diglett-alola:10.55.38.90 dugtrio:35.100.60.120 dugtrio-alola:35.100.65.110 meowth:40.45.38.90 meowth-alola:40.50.38.90 meowth-galar:50.65.48.40 meowth-gmax:40.45.38.90 persian:65.70.63.115 persian-alola:65.75.63.115 psyduck:50.65.49.55 golduck:80.95.79.85 mankey:40.80.40.70 primeape:65.105.65.95 growlithe:55.70.48.60 growlithe-hisui:60.75.48.55 arcanine:90.110.80.95 arcanine-hisui:95.115.80.90 poliwag:40.50.40.90 poliwhirl:65.65.58.90 poliwrath:90.95.93.70 abra:25.105.35.90 kadabra:40.120.50.105 alakazam:55.135.70.120 alakazam-mega:55.175.85.150 machop:70.80.43.35 machoke:80.100.65.45 machamp:90.130.83.55 machamp-gmax:90.130.83.55 bellsprout:50.75.33.40 weepinbell:65.90.48.55 victreebel:80.105.68.70 victreebel-mega:80.135.90.70 tentacool:40.50.68.70 tentacruel:80.80.93.100 geodude:40.80.65.20 geodude-alola:40.80.65.20 graveler:55.95.80.35 graveler-alola:55.95.80.35 golem:80.120.98.45 golem-alola:80.120.98.45 ponyta:50.85.60.90 ponyta-galar:50.85.60.90 rapidash:65.100.75.105 rapidash-galar:65.100.75.105 slowpoke:90.65.53.15 slowpoke-galar:90.65.53.15 slowbro:95.100.95.30 slowbro-galar:95.100.83.30 slowbro-mega:95.130.130.30 magnemite:25.95.63.45 magneton:50.120.83.70 farfetchd:52.90.59.60 farfetchd-galar:52.95.59.55 doduo:35.85.40.75 dodrio:60.110.65.110 seel:65.45.63.45 dewgong:90.70.88.70 grimer:80.80.50.25 grimer-alola:80.80.50.25 muk:105.105.88.50 muk-alola:105.105.88.50 shellder:30.65.63.40 cloyster:50.95.113.70 gastly:30.100.33.80 haunter:45.115.50.95 gengar:60.130.68.110 gengar-mega:60.170.88.130 gengar-gmax:60.130.68.110 onix:35.45.103.70 drowzee:60.48.68.42 hypno:85.73.93.67 krabby:30.105.58.50 kingler:55.130.83.75 kingler-gmax:55.130.83.75 voltorb:40.55.53.100 voltorb-hisui:40.55.53.100 electrode:60.80.75.150 electrode-hisui:60.80.75.150 exeggcute:60.60.63.40 exeggutor:95.125.80.55 cubone:50.50.73.35 marowak:60.80.95.45 hitmonlee:50.120.82.87 hitmonchan:50.105.95.76 lickitung:90.60.75.30 koffing:40.65.70.35 weezing:65.90.95.60 rhyhorn:80.85.63.25 rhydon:105.130.83.40 chansey:250.35.55.50 tangela:65.100.78.60 kangaskhan:105.95.80.90 kangaskhan-mega:105.125.100.100 horsea:30.70.48.60 seadra:55.95.70.85 goldeen:45.67.55.63 seaking:80.92.73.68 staryu:30.70.55.85 starmie:60.100.85.115 starmie-mega:60.130.105.120 mrmime:40.100.93.90 scyther:70.110.80.105 jynx:65.115.65.95 electabuzz:65.95.71.105 magmar:65.100.71.93 pinsir:65.125.85.85 pinsir-mega:65.155.105.105 tauros:75.100.83.110 magikarp:20.15.38.80 gyarados:95.125.90.81 gyarados-mega:95.155.120.81 lapras:130.85.88.60 lapras-gmax:130.85.88.60 ditto:48.48.48.48 eevee:55.55.58.55 eevee-gmax:55.55.58.55 vaporeon:130.110.78.65 jolteon:65.110.78.130 flareon:65.130.85.65 porygon:65.85.73.40 omanyte:35.90.78.35 omastar:70.115.98.55 kabuto:30.80.68.55 kabutops:60.115.88.80 aerodactyl:80.105.70.130 aerodactyl-mega:80.135.90.150 snorlax:160.110.88.30 snorlax-gmax:160.110.88.30 articuno:90.95.113.85 articuno-galar:90.125.93.95 zapdos:90.125.88.100 zapdos-galar:90.125.90.100 moltres:90.125.88.90 moltres-galar:90.100.108.90 dratini:41.64.48.50 dragonair:61.84.68.70 dragonite:91.134.98.80 dragonite-mega:91.145.120.100 mewtwo:106.154.90.130 mewtwo-megax:106.190.100.130 mewtwo-megay:106.194.95.140 mew:100.100.100.100 chikorita:45.49.65.45 bayleef:60.63.80.60 meganium:80.83.100.80 meganium-mega:80.143.115.80 cyndaquil:39.60.47.65 quilava:58.80.62.80 typhlosion:78.109.82.100 totodile:50.65.56.43 croconaw:65.80.72.58 feraligatr:85.105.92.78 feraligatr-mega:85.160.109.78 sentret:35.46.40.20 furret:85.76.60.90 hoothoot:60.36.43.50 noctowl:100.86.73.70 ledyba:40.40.55.55 ledian:55.55.80.85 spinarak:40.60.40.30 ariados:70.90.70.40 crobat:85.90.80.130 chinchou:75.56.47.67 lanturn:125.76.67.67 pichu:20.40.25.60 cleffa:50.45.42.15 igglybuff:90.40.18.15 togepi:35.40.65.20 togetic:55.80.95.40 natu:40.70.45.70 xatu:65.95.70.95 mareep:55.65.43.35 flaaffy:70.80.58.45 ampharos:90.115.88.55 ampharos-mega:90.165.108.45 bellossom:75.90.98.50 marill:70.20.50.40 azumarill:100.60.80.50 sudowoodo:70.100.90.30 politoed:90.90.88.70 hoppip:35.35.48.50 skiploom:55.45.58.80 jumpluff:75.55.83.110 aipom:55.70.55.85 sunkern:30.30.30.30 sunflora:75.105.70.30 yanma:65.75.45.95 wooper:55.45.35.15 wooper-paldea:55.45.35.15 quagsire:95.85.75.35 espeon:65.130.78.110 umbreon:95.65.120.65 murkrow:60.85.42.91 slowking:95.100.95.30 slowking-galar:95.110.95.30 misdreavus:60.85.73.85 unown:48.72.48.48 wobbuffet:190.33.58.33 girafarig:70.90.65.85 pineco:50.65.63.15 forretress:75.90.100.40 dunsparce:100.70.68.45 gligar:65.75.85.85 steelix:75.85.133.30 steelix-mega:75.125.163.30 snubbull:60.80.45.30 granbull:90.120.68.45 qwilfish:65.95.70.85 qwilfish-hisui:65.95.70.85 scizor:70.130.90.65 scizor-mega:70.150.120.75 shuckle:20.10.230.5 heracross:80.125.85.85 heracross-mega:80.185.110.75 sneasel:55.95.65.115 sneasel-hisui:55.95.65.115 teddiursa:60.80.50.40 ursaring:90.130.75.55 slugma:40.70.40.20 magcargo:60.90.100.30 swinub:50.50.35.50 piloswine:100.100.70.50 corsola:65.65.95.35 corsola-galar:60.65.100.30 remoraid:35.65.35.65 octillery:75.105.75.45 delibird:45.65.45.75 mantine:85.80.105.70 skarmory:65.80.105.70 skarmory-mega:65.140.105.110 houndour:45.80.40.65 houndoom:75.110.65.95 houndoom-mega:75.140.90.115 kingdra:75.95.95.85 phanpy:90.60.50.40 donphan:90.120.90.50 porygon2:85.105.93.60 stantler:73.95.64.85 smeargle:55.20.40.75 tyrogue:35.35.35.35 hitmontop:50.95.103.70 smoochum:45.85.40.65 elekid:45.65.46.95 magby:45.75.46.83 miltank:95.80.88.100 blissey:255.75.73.55 raikou:90.115.88.115 entei:115.115.80.100 suicune:100.90.115.85 larvitar:50.64.50.41 pupitar:70.84.70.51 tyranitar:100.134.105.61 tyranitar-mega:100.164.135.71 lugia:106.90.142.110 hooh:106.130.122.90 celebi:100.100.100.100 treecko:40.65.45.70 grovyle:50.85.55.95 sceptile:70.105.75.120 sceptile-mega:70.145.80.145 torchic:45.70.45.45 combusken:60.85.60.55 blaziken:80.120.70.80 blaziken-mega:80.160.80.100 mudkip:50.70.50.40 marshtomp:70.85.70.50 swampert:100.110.90.60 swampert-mega:100.150.110.70 poochyena:35.55.33.35 mightyena:70.90.65.70 zigzagoon:38.30.41.60 zigzagoon-galar:38.30.41.60 linoone:78.70.61.100 linoone-galar:78.70.61.100 wurmple:45.45.33.20 silcoon:50.35.40.15 beautifly:60.100.50.65 cascoon:50.35.40.15 dustox:60.50.80.65 lotad:40.40.40.30 lombre:60.60.60.50 ludicolo:80.90.85.70 seedot:40.40.40.30 nuzleaf:70.70.40.60 shiftry:90.100.60.80 taillow:40.55.30.85 swellow:60.85.55.125 wingull:40.55.30.85 pelipper:60.95.85.65 ralts:28.45.30.40 kirlia:38.65.45.50 gardevoir:68.125.90.80 gardevoir-mega:68.165.100.100 surskit:40.50.42.65 masquerain:70.100.72.80 shroomish:60.40.60.35 breloom:60.130.70.70 slakoth:60.60.48.30 vigoroth:80.80.68.90 slaking:150.160.83.100 nincada:31.45.60.40 ninjask:61.90.48.160 shedinja:1.90.38.40 whismur:64.51.23.28 loudred:84.71.43.48 exploud:104.91.68.68 makuhita:72.60.30.25 hariyama:144.120.60.50 azurill:50.20.40.20 nosepass:30.45.113.30 skitty:50.45.40.50 delcatty:70.65.60.90 sableye:50.75.70.50 sableye-mega:50.85.120.20 mawile:50.85.70.50 mawile-mega:50.105.110.50 aron:50.70.70.30 lairon:60.90.95.40 aggron:70.110.120.50 aggron-mega:70.140.155.50 meditite:30.40.55.60 medicham:60.60.75.80 medicham-mega:60.100.85.100 electrike:40.65.40.65 manectric:70.105.60.105 manectric-mega:70.135.80.135 plusle:60.85.58.95 minun:60.75.68.95 volbeat:65.73.80.85 illumise:65.73.80.85 roselia:50.100.63.65 gulpin:70.43.53.40 swalot:100.73.83.55 carvanha:45.90.20.65 sharpedo:70.120.40.95 sharpedo-mega:70.140.68.105 wailmer:130.70.35.60 wailord:170.90.45.60 numel:60.65.43.35 camerupt:70.105.73.40 camerupt-mega:70.145.103.20 torkoal:70.85.105.20 spoink:60.70.58.60 grumpig:80.90.88.80 spinda:60.60.60.60 trapinch:45.100.45.10 vibrava:50.70.50.70 flygon:80.100.80.100 cacnea:50.85.40.35 cacturne:70.115.60.55 swablu:45.40.68.50 altaria:75.70.98.80 altaria-mega:75.110.108.80 zangoose:73.115.60.90 seviper:73.100.60.65 lunatone:90.95.75.70 solrock:90.95.75.70 barboach:50.48.42.60 whiscash:110.78.72.60 corphish:43.80.50.35 crawdaunt:63.120.70.55 baltoy:40.40.63.55 claydol:60.70.113.75 lileep:66.61.82.23 cradily:86.81.102.43 anorith:45.95.50.75 armaldo:75.125.90.45 feebas:20.15.38.80 milotic:95.100.102.81 castform:70.70.70.70 kecleon:60.90.95.40 shuppet:44.75.34.45 banette:64.115.64.65 banette-mega:64.165.79.75 duskull:20.40.90.25 dusclops:40.70.130.25 tropius:99.72.85.51 chimecho:75.95.85.65 chimecho-mega:75.135.115.65 absol:65.130.60.75 absol-mega:65.150.60.115 wynaut:95.23.48.23 snorunt:50.50.50.50 glalie:80.80.80.80 glalie-mega:80.120.80.100 spheal:70.55.50.25 sealeo:90.75.70.45 walrein:110.95.90.65 clamperl:35.74.70.32 huntail:55.104.90.52 gorebyss:55.114.90.52 relicanth:100.90.98.55 luvdisc:43.40.60.97 bagon:45.75.45.50 shelgon:65.95.75.50 salamence:95.135.80.100 salamence-mega:95.145.110.120 beldum:40.55.70.30 metang:60.75.90.50 metagross:80.135.110.70 metagross-mega:80.145.130.110 regirock:80.100.150.50 regice:80.100.150.50 registeel:80.75.150.50 latias:80.110.110.110 latias-mega:80.140.135.110 latios:80.130.95.110 latios-mega:80.160.110.110 kyogre:100.150.115.90 groudon:100.150.115.90 rayquaza:105.150.90.95 rayquaza-mega:105.180.100.115 jirachi:100.100.100.100 deoxys:50.150.50.150 turtwig:55.68.60.31 grotle:75.89.75.36 torterra:95.109.95.56 chimchar:44.58.44.61 monferno:64.78.52.81 infernape:76.104.71.108 piplup:53.61.55.40 prinplup:64.81.72.50 empoleon:84.111.95.60 starly:40.55.30.60 staravia:55.75.45.80 staraptor:85.120.65.100 bidoof:59.45.40.31 bibarel:79.85.60.71 kricketot:37.25.41.25 kricketune:77.85.51.65 shinx:45.65.34.45 luxio:60.85.49.60 luxray:80.120.79.70 budew:40.50.53.55 roserade:60.125.85.90 cranidos:67.125.35.58 rampardos:97.165.55.58 shieldon:30.42.103.30 bastiodon:60.52.153.30 burmy:40.29.45.36 wormadam:60.79.95.36 mothim:70.94.50.66 combee:30.30.42.70 vespiquen:70.80.102.40 pachirisu:60.45.80.95 buizel:55.65.33.85 floatzel:85.105.53.115 cherubi:45.62.49.35 cherrim:70.87.74.85 shellos:76.57.55.34 gastrodon:111.92.75.39 ambipom:75.100.66.115 drifloon:90.60.39.70 drifblim:150.90.49.80 buneary:55.66.50.85 lopunny:65.76.90.105 lopunny-mega:65.136.95.135 mismagius:60.105.83.105 honchkrow:100.125.52.71 glameow:49.55.40.85 purugly:71.82.62.112 chingling:45.65.50.45 stunky:63.63.44.74 skuntank:103.93.64.84 bronzor:57.24.86.23 bronzong:67.89.116.33 bonsly:50.80.70.10 mimejr:20.70.68.60 happiny:100.15.35.30 chatot:76.92.44.91 spiritomb:50.92.108.35 gible:58.70.45.42 gabite:68.90.60.82 garchomp:108.130.90.102 garchomp-mega:108.170.105.92 munchlax:135.85.63.5 riolu:40.70.40.60 lucario:70.115.70.90 lucario-mega:70.145.79.112 hippopotas:68.72.60.32 hippowdon:108.112.95.47 skorupi:40.50.73.65 drapion:70.90.93.95 croagunk:48.61.40.50 toxicroak:83.106.65.85 carnivine:74.100.72.46 finneon:49.49.59.66 lumineon:69.69.81.91 mantyke:45.60.85.50 snover:60.62.55.40 abomasnow:90.92.80.60 abomasnow-mega:90.132.105.30 weavile:70.120.75.125 magnezone:70.130.103.60 lickilicky:110.85.95.50 rhyperior:115.140.93.40 tangrowth:100.110.88.50 electivire:75.123.76.95 magmortar:75.125.81.83 togekiss:85.120.105.80 yanmega:86.116.71.95 leafeon:65.110.98.95 glaceon:65.130.103.65 gliscor:75.95.100.95 mamoswine:110.130.70.80 porygonz:85.135.73.90 gallade:68.125.90.80 gallade-mega:68.165.105.110 probopass:60.75.148.40 dusknoir:45.100.135.45 froslass:70.80.70.110 froslass-mega:70.140.85.120 rotom:50.95.77.91 uxie:75.75.130.95 mesprit:80.105.105.80 azelf:75.125.70.115 dialga:100.150.110.90 palkia:90.150.110.100 heatran:91.130.106.77 regigigas:110.160.110.100 giratina:150.100.120.90 cresselia:120.75.115.85 phione:80.80.80.80 manaphy:100.100.100.100 darkrai:70.135.90.125 shaymin:100.100.100.100 arceus:120.120.120.120 victini:100.100.100.100 snivy:45.45.55.63 servine:60.60.75.83 serperior:75.75.95.113 tepig:65.63.45.45 pignite:90.93.55.55 emboar:110.123.65.65 emboar-mega:110.148.93.75 oshawott:55.63.45.45 dewott:75.83.60.60 samurott:95.108.78.70 patrat:45.55.39.42 watchog:60.85.69.77 lillipup:45.60.45.55 herdier:65.80.65.60 stoutland:85.110.90.80 purrloin:41.50.37.66 liepard:64.88.50.106 pansage:50.53.48.64 simisage:75.98.63.101 pansear:50.53.48.64 simisear:75.98.63.101 panpour:50.53.48.64 simipour:75.98.63.101 munna:76.67.50.24 musharna:116.107.90.29 pidove:50.55.40.43 tranquill:62.77.52.65 unfezant:80.115.68.93 blitzle:45.60.32.76 zebstrika:75.100.63.116 roggenrola:55.75.55.15 boldore:70.105.73.20 gigalith:85.135.105.25 woobat:65.55.43.72 swoobat:67.77.55.114 drilbur:60.85.43.68 excadrill:110.135.63.88 excadrill-mega:110.165.83.103 audino:103.60.86.50 audino-mega:103.80.126.50 timburr:75.80.45.35 gurdurr:85.105.68.40 conkeldurr:105.140.80.45 tympole:50.50.40.64 palpitoad:75.65.55.69 seismitoad:105.95.75.74 throh:120.100.85.45 sawk:75.125.75.85 sewaddle:45.53.65.42 swadloon:55.63.85.42 leavanny:75.103.80.92 venipede:30.45.49.57 whirlipede:40.55.89.47 scolipede:60.100.79.112 cottonee:40.37.55.66 whimsicott:60.77.80.116 petilil:45.70.50.30 lilligant:70.110.75.90 basculin:70.92.60.98 sandile:50.72.35.65 krokorok:60.82.45.74 krookodile:95.117.75.92 darumaka:70.90.45.50 darumaka-galar:70.90.45.50 darmanitan:105.140.55.95 darmanitan-galar:105.140.55.95 maractus:75.106.67.60 dwebble:50.65.60.55 crustle:70.105.100.45 scraggy:50.75.70.48 scrafty:65.90.115.58 sigilyph:72.103.80.97 yamask:38.55.75.30 yamask-galar:38.55.75.30 cofagrigus:58.95.125.30 tirtouga:54.78.74.22 carracosta:74.108.99.32 archen:55.112.45.70 archeops:75.140.65.110 trubbish:50.50.62.65 garbodor:80.95.82.75 garbodor-gmax:80.95.82.75 zorua:40.80.40.65 zorua-hisui:35.85.40.70 zoroark:60.120.60.105 zoroark-hisui:55.125.60.110 minccino:55.50.40.75 cinccino:75.95.60.115 gothita:45.55.58.45 gothorita:60.75.78.55 gothitelle:70.95.103.65 solosis:45.105.45.20 duosion:65.125.55.30 reuniclus:110.125.80.30 ducklett:62.44.50.55 swanna:75.87.63.98 vanillite:36.65.55.44 vanillish:51.80.70.59 vanilluxe:71.110.90.79 deerling:60.60.50.75 sawsbuck:80.100.70.95 emolga:55.75.60.103 karrablast:50.75.45.60 escavalier:70.135.105.20 foongus:69.55.50.15 amoonguss:114.85.75.30 frillish:55.65.68.40 jellicent:100.85.88.60 alomomola:165.75.63.65 joltik:50.57.50.65 galvantula:70.97.60.108 ferroseed:44.50.89.10 ferrothorn:74.94.124.20 klink:40.55.65.30 klang:60.80.90.50 klinklang:60.100.100.90 tynamo:35.55.40.60 eelektrik:65.85.70.40 eelektross:85.115.80.50 elgyem:55.85.55.30 beheeyem:75.125.85.40 litwick:50.65.55.20 lampent:60.95.60.55 chandelure:60.145.90.80 chandelure-mega:60.175.110.90 axew:46.87.50.57 fraxure:66.117.60.67 haxorus:76.147.80.97 cubchoo:55.70.40.40 beartic:95.130.80.50 cryogonal:80.95.93.105 shelmet:50.40.75.25 accelgor:80.100.50.145 stunfisk:109.81.92.32 stunfisk-galar:109.81.92.32 mienfoo:45.85.50.65 mienshao:65.125.60.105 druddigon:77.120.90.48 golett:59.74.50.35 golurk:89.124.80.55 golurk-mega:89.159.105.55 pawniard:45.85.55.60 bisharp:65.125.85.70 bouffalant:95.110.95.55 rufflet:70.83.50.60 braviary:100.123.75.80 vullaby:70.55.70.60 mandibuzz:110.65.100.80 heatmor:85.105.66.65 durant:58.109.80.109 deino:52.65.50.38 zweilous:72.85.70.58 hydreigon:92.125.90.98 larvesta:55.85.55.60 volcarona:85.135.85.100 cobalion:91.90.101.108 terrakion:91.129.90.108 virizion:91.90.101.108 tornadus:79.125.75.111 thundurus:79.125.75.111 reshiram:100.150.110.90 zekrom:100.150.110.90 landorus:89.125.85.101 kyurem:125.130.90.95 keldeo:91.129.90.108 meloetta:100.128.103.90 genesect:71.120.95.99 chespin:56.61.55.38 quilladin:61.78.77.57 chesnaught:88.107.99.64 chesnaught-mega:88.137.144.44 fennekin:40.62.50.60 braixen:59.90.64.73 delphox:75.114.86.104 delphox-mega:75.159.99.134 froakie:41.62.42.71 frogadier:54.83.54.97 greninja:72.103.69.122 greninja-mega:72.133.79.142 bunnelby:38.36.37.57 diggersby:85.56.77.78 fletchling:45.50.41.62 fletchinder:62.73.54.84 talonflame:78.81.70.126 scatterbug:38.35.33.35 spewpa:45.27.45.29 vivillon:80.90.50.89 litleo:62.73.56.72 pyroar:86.109.69.106 flabebe:44.61.59.42 floette:54.75.73.52 floette-mega:74.155.118.102 florges:78.112.111.75 skiddo:66.65.53.52 gogoat:123.100.72.68 pancham:67.82.55.43 pangoro:95.124.75.58 furfrou:75.80.75.102 espurr:62.63.57.68 meowstic:74.83.79.104 honedge:45.80.69.28 doublade:59.110.100.35 aegislash:60.50.140.60 spritzee:78.63.63.23 aromatisse:101.99.81.29 swirlix:62.59.62.49 slurpuff:82.85.81.72 inkay:53.54.50.45 malamar:86.92.82.73 binacle:42.52.62.50 barbaracle:72.105.101.68 skrelp:50.60.60.30 dragalge:65.97.107.44 clauncher:50.58.63.44 clawitzer:71.120.89.59 helioptile:44.61.38.70 heliolisk:62.109.73.109 tyrunt:58.89.61.48 tyrantrum:82.121.89.71 amaura:77.67.57.46 aurorus:123.99.82.58 sylveon:95.110.98.60 hawlucha:78.92.69.118 hawlucha-mega:78.137.97.118 dedenne:67.81.62.101 carbink:50.50.150.50 goomy:45.55.55.40 sliggoo:68.83.83.60 goodra:90.110.110.80 klefki:57.80.89.75 phantump:43.70.54.38 trevenant:85.110.79.56 pumpkaboo:49.66.63.51 gourgeist:65.90.99.84 bergmite:55.69.60.28 avalugg:95.117.115.28 noibat:40.45.38.55 noivern:85.97.80.123 xerneas:126.131.97.99 yveltal:126.131.97.99 zygarde:108.100.108.95 diancie:50.100.150.50 diancie-mega:50.160.110.110 hoopa:80.150.95.70 volcanion:80.130.105.70 rowlet:68.55.53.42 dartrix:78.75.73.52 decidueye:78.107.88.70 litten:45.65.40.70 torracat:65.85.50.90 incineroar:95.115.90.60 popplio:50.66.55.40 brionne:60.91.75.50 primarina:80.126.95.60 pikipek:35.75.30.65 trumbeak:55.85.50.75 toucannon:80.120.75.60 yungoos:48.70.30.45 gumshoos:88.110.60.45 grubbin:47.62.45.46 charjabug:57.82.85.36 vikavolt:77.145.83.43 crabrawler:47.82.52.63 crabominable:97.132.72.43 crabominable-mega:97.157.115.33 oricorio:75.98.70.93 cutiefly:40.55.40.84 ribombee:60.95.65.124 rockruff:45.65.40.60 lycanroc:75.115.65.112 wishiwashi:45.25.23.40 mareanie:50.53.57.45 toxapex:50.63.147.35 mudbray:70.100.63.45 mudsdale:100.125.93.35 dewpider:38.40.62.27 araquanid:68.70.112.42 fomantis:40.55.35.35 lurantis:70.105.90.45 morelull:40.65.65.15 shiinotic:60.90.90.30 salandit:48.71.40.77 salazzle:68.111.60.117 stufful:70.75.50.50 bewear:120.125.70.60 bounsweet:42.30.38.32 steenee:52.40.48.62 tsareena:72.120.98.72 comfey:51.82.100.100 oranguru:90.90.95.60 passimian:100.120.75.80 wimpod:25.35.35.80 golisopod:75.125.115.40 sandygast:55.70.63.15 palossand:85.100.93.35 pyukumuku:55.60.130.5 typenull:95.95.95.59 silvally:95.95.95.95 minior:60.100.60.120 komala:65.115.80.65 turtonator:60.91.110.36 togedemaru:65.98.68.96 mimikyu:55.90.93.96 bruxish:68.105.70.92 drampa:78.135.88.36 drampa-mega:78.160.113.36 dhelmise:70.131.95.40 jangmoo:45.55.55.45 hakamoo:55.75.80.65 kommoo:75.110.115.85 tapukoko:70.115.80.130 tapulele:70.130.95.95 tapubulu:70.130.105.75 tapufini:70.95.123.85 cosmog:43.29.31.37 cosmoem:43.29.131.37 solgaleo:137.137.98.97 lunala:137.137.98.97 nihilego:109.127.89.103 buzzwole:107.139.96.79 pheromosa:71.137.37.151 xurkitree:83.173.71.83 celesteela:97.107.102.61 kartana:59.181.81.109 guzzlord:223.101.53.43 necrozma:97.127.95.79 magearna:80.130.115.65 marshadow:90.125.85.125 poipole:67.73.67.73 naganadel:73.127.73.121 stakataka:61.131.156.13 blacephalon:53.151.66.107 zeraora:88.112.78.143 meltan:46.65.50.34 melmetal:135.143.104.34 melmetal-gmax:135.143.104.34 grookey:50.65.45.65 thwackey:70.85.65.80 rillaboom:100.125.80.85 rillaboom-gmax:100.125.80.85 scorbunny:50.71.40.69 raboot:65.86.60.94 cinderace:80.116.75.119 cinderace-gmax:80.116.75.119 sobble:50.70.40.70 drizzile:65.95.55.90 inteleon:70.125.65.120 inteleon-gmax:70.125.65.120 skwovet:70.55.45.25 greedent:120.95.85.20 rookidee:38.47.35.57 corvisquire:68.67.55.77 corviknight:98.87.95.67 corviknight-gmax:98.87.95.67 blipbug:25.25.33.45 dottler:50.50.85.30 orbeetle:60.80.115.90 orbeetle-gmax:60.80.115.90 nickit:40.47.40.50 thievul:70.87.75.90 gossifleur:40.40.60.10 eldegoss:60.80.105.60 wooloo:42.40.50.48 dubwool:72.80.95.88 chewtle:50.64.44.44 drednaw:90.115.79.74 drednaw-gmax:90.115.79.74 yamper:59.45.50.26 boltund:69.90.60.121 rolycoly:30.40.50.30 carkol:80.60.80.50 coalossal:110.80.105.30 coalossal-gmax:110.80.105.30 applin:40.40.60.20 flapple:70.110.70.70 flapple-gmax:70.110.70.70 appletun:110.100.80.30 appletun-gmax:110.100.80.30 silicobra:52.57.63.46 sandaconda:72.107.98.71 sandaconda-gmax:72.107.98.71 cramorant:70.85.75.85 arrokuda:41.63.35.66 barraskewda:61.123.55.136 toxel:40.54.35.40 toxtricity:75.114.70.75 toxtricity-gmax:75.114.70.75 sizzlipede:50.65.48.45 centiskorch:100.115.78.65 centiskorch-gmax:100.115.78.65 clobbopus:50.68.55.32 grapploct:80.118.85.42 sinistea:40.74.50.50 polteageist:60.134.90.70 hatenna:42.56.49.39 hattrem:57.86.69.49 hatterene:57.136.99.29 hatterene-gmax:57.136.99.29 impidimp:45.55.35.50 morgrem:65.75.50.70 grimmsnarl:95.120.70.60 grimmsnarl-gmax:95.120.70.60 obstagoon:93.90.91.95 perrserker:70.110.80.50 cursola:60.145.90.30 sirfetchd:62.135.89.65 runerigus:58.95.125.30 milcery:45.50.51.34 alcremie:65.110.98.64 alcremie-gmax:65.110.98.64 falinks:65.100.80.75 pincurchin:48.101.90.15 snom:30.45.33.20 frosmoth:70.125.75.65 stonjourner:100.125.78.70 eiscue:75.80.100.50 indeedee:60.105.75.95 morpeko:58.95.58.97 cufant:72.80.49.40 copperajah:122.130.69.30 copperajah-gmax:122.130.69.30 dracozolt:90.100.80.75 arctozolt:90.100.85.55 dracovish:90.90.90.75 arctovish:90.90.95.55 duraludon:70.120.83.85 duraludon-gmax:70.120.83.85 dreepy:28.60.30.82 drakloak:68.80.50.102 dragapult:88.120.75.142 zacian:92.120.115.138 zamazenta:92.120.115.138 eternatus:140.145.95.130 kubfu:60.90.55.72 urshifu:100.130.80.97 urshifu-gmax:100.130.80.97 zarude:105.120.100.105 regieleki:80.100.50.200 regidrago:200.100.50.80 glastrier:100.145.120.30 spectrier:100.145.70.130 calyrex:100.80.80.80 wyrdeer:103.105.74.65 kleavor:70.135.83.85 ursaluna:130.140.93.50 basculegion:120.112.70.78 sneasler:80.130.70.120 overqwil:85.115.80.85 enamorus:74.135.75.106 sprigatito:40.61.50.65 floragato:61.80.63.83 meowscarada:76.110.70.123 fuecoco:67.63.50.36 crocalor:81.90.68.49 skeledirge:104.110.88.66 quaxly:55.65.45.50 quaxwell:70.85.63.65 quaquaval:85.120.78.85 lechonk:54.45.43.35 oinkologne:110.100.78.65 tarountula:35.41.43.20 spidops:60.79.89.35 nymble:33.46.33.45 lokix:71.102.67.92 pawmi:45.50.23.60 pawmo:60.75.40.85 pawmot:70.115.65.105 tandemaus:50.50.45.75 maushold:74.75.73.111 fidough:37.55.63.65 dachsbun:57.80.98.95 smoliv:41.58.48.30 dolliv:52.78.69.33 arboliva:78.125.100.39 squawkabilly:82.96.51.92 nacli:55.55.55.25 naclstack:60.60.83.35 garganacl:100.100.110.35 charcadet:40.50.40.35 armarouge:85.125.90.75 ceruledge:75.125.90.85 tadbulb:61.59.38.45 bellibolt:109.103.87.45 wattrel:40.55.38.70 kilowattrel:70.105.60.125 maschiff:60.78.56.51 mabosstiff:80.120.80.85 shroodle:40.65.35.75 grafaiai:63.95.69.110 bramblin:40.65.33.60 brambleghast:55.115.70.90 toedscool:40.50.68.70 toedscruel:80.80.93.100 klawf:70.100.85.75 capsakid:50.62.40.50 scovillain:65.108.65.75 scovillain-mega:65.138.85.75 rellor:41.50.59.30 rabsca:75.115.93.45 flittle:30.55.30.75 espathra:95.101.60.105 tinkatink:50.45.55.58 tinkatuff:65.55.69.78 tinkaton:85.75.91.94 wiglett:10.55.25.95 wugtrio:35.100.60.120 bombirdier:70.103.85.82 finizen:70.45.40.75 palafin:100.70.67.100 varoom:45.70.54.47 revavroom:80.119.79.90 cyclizar:70.95.65.121 orthworm:70.85.100.65 glimmet:48.105.51.60 glimmora:83.130.86.86 glimmora-mega:83.150.101.101 greavard:50.61.58.34 houndstone:72.101.99.68 flamigo:82.115.69.90 cetoddle:108.68.43.43 cetitan:170.113.60.73 veluza:90.102.69.70 dondozo:150.100.90.35 tatsugiri:68.120.78.82 annihilape:110.115.85.90 clodsire:130.75.80.20 farigiraf:120.110.70.60 dudunsparce:125.100.78.55 kingambit:100.135.103.50 greattusk:115.131.92.87 screamtail:115.65.107.111 brutebonnet:111.127.99.55 fluttermane:55.135.95.135 slitherwing:85.135.92.81 sandyshocks:85.121.91.101 irontreads:90.112.95.106 ironbundle:56.124.87.136 ironhands:154.140.88.50 ironjugulis:94.122.83.108 ironmoth:80.140.85.110 ironthorns:100.134.97.72 frigibax:65.75.45.55 arctibax:90.95.66.62 baxcalibur:115.145.89.87 gimmighoul:45.75.70.10 gholdengo:87.133.93.84 wochien:85.95.118.70 chienpao:80.120.73.135 tinglu:155.110.103.45 chiyu:55.135.100.100 roaringmoon:105.139.86.119 ironvaliant:74.130.75.116 koraidon:100.135.108.135 miraidon:100.135.108.135 walkingwake:99.125.87.109 ironleaves:90.130.98.104 dipplin:80.95.95.40 poltchageist:40.74.50.50 sinistcha:71.121.93.70 okidogi:88.128.101.80 munkidori:88.130.78.106 fezandipiti:88.91.104.99 ogerpon:80.120.90.110 archaludon:90.125.98.85 hydrapple:106.120.95.44 gougingfire:105.115.107.91 ragingbolt:125.137.90.75 ironboulder:90.120.94.124 ironcrown:90.122.104.98 terapagos:90.65.85.60 pecharunt:88.88.124.88".split(" ").map((r) => {
-	const [id, v] = r.split(":");
-	return [id, v.split(".").map(Number)];
-}));
-const baseOf = (form) => TABLE.get(form) ?? [
-	60,
-	60,
-	60,
-	60
-];
-//#endregion
-//#region src/game-core/gear.ts
-const GEAR = {
-	"expert-belt": { battle: "Super effective hits land a fifth harder." },
-	"lucky-punch": { battle: "One hit in five is critical, not one in sixteen." },
-	"rocky-helmet": { battle: "Whoever hits it loses a tenth of their HP." },
-	"old-charm": { battle: "Shakes off the first burn, poison, paralysis or sleep." },
-	everstone: { battle: "A third tougher while it can still evolve." },
-	"lucky-egg": { battle: "Learns half as much again from every fight." },
-	"soothe-bell": { battle: "Three hearts for a win it fought in, not one." },
-	"amulet-coin": { battle: "Trainers pay half as much again." }
-};
-Object.keys(GEAR);
-const isGear = (id) => Boolean(id) && typeof id === "string" && id in GEAR;
-const BELT = 1.2;
-const PUNCH = 1 / 5;
-const HELMET = 1 / 10;
-const STONE_DEF = 4 / 3;
-const EGG_XP = 1.5;
-const COIN_MULT = 1.5;
-/** A saved team, from the ledger, or null when it is not one. `uids`: the one that leads first, three for a trip, up to six. None at all clears its place. */
-function readPreset(raw) {
-	try {
-		const p = JSON.parse(raw ?? "");
-		if (!Number.isInteger(p.i) || p.i < 0 || p.i >= 5 || typeof p.name !== "string" || !Array.isArray(p.uids) || p.uids.length > 6 || !p.uids.every((u) => typeof u === "string")) return null;
-		return {
-			i: p.i,
-			name: p.name.trim().slice(0, 14) || `Team ${p.i + 1}`,
-			uids: [...new Set(p.uids)]
-		};
-	} catch {
-		return null;
-	}
-}
-//#endregion
 //#region src/game-core/moves.ts
 const light = (n, t, text, o = {}) => ({
 	n,
@@ -16787,6 +16772,450 @@ function kitOf(form, lv, chosen) {
 	return chosen && kept.length ? kept.slice(0, 4) : defaultKit(form, lv);
 }
 //#endregion
+//#region src/game-core/trials.ts
+const TRIAL_N = 4e10;
+const TRIES$3 = 1e4;
+const types = (form) => {
+	const s = SPECIES[form];
+	return s ? [s.t, ...s.t2 ? [s.t2] : []] : [];
+};
+const each = (one) => ({
+	one,
+	ok: (three, w) => three.every((m) => one(m, w))
+});
+const TRIALS = {
+	kin: {
+		name: "Family",
+		who: {
+			name: "Brock",
+			art: "brock"
+		},
+		place: "canyon",
+		foes: [
+			"golem",
+			"cradily",
+			"aerodactyl"
+		],
+		up: 14,
+		ask: "Three that share a type.",
+		ok: (t) => types(t[0].form).some((x) => t.every((m) => types(m.form).includes(x)))
+	},
+	small: {
+		name: "Small ones",
+		who: {
+			name: "Misty",
+			art: "misty"
+		},
+		place: "shore",
+		foes: [
+			"poliwhirl",
+			"staryu",
+			"seadra"
+		],
+		up: 14,
+		ask: "Three that still have growing to do.",
+		...each((m) => Boolean(SPECIES[m.form]?.e?.length))
+	},
+	motley: {
+		name: "Odd company",
+		who: {
+			name: "Lt. Surge",
+			art: "ltsurge"
+		},
+		place: "plain",
+		foes: [
+			"electrode",
+			"lanturn",
+			"raichu"
+		],
+		up: 12,
+		ask: "Three with no type in common.",
+		ok: (t) => {
+			const all = t.flatMap((m) => types(m.form));
+			return new Set(all).size === all.length;
+		}
+	},
+	friends: {
+		name: "Old friends",
+		who: {
+			name: "Erika",
+			art: "erika"
+		},
+		place: "flowers",
+		foes: [
+			"victreebel",
+			"ludicolo",
+			"vileplume"
+		],
+		up: 10,
+		ask: `Three with 60 hearts or more.`,
+		...each((m) => m.hearts >= 60)
+	},
+	neighbours: {
+		name: "Neighbours",
+		who: {
+			name: "Koga",
+			art: "koga"
+		},
+		place: "marsh",
+		foes: [
+			"muk",
+			"crobat",
+			"toxicroak"
+		],
+		up: 10,
+		ask: "Three whose kind live in the same place.",
+		ok: (t) => t.every((m) => biomeOfForm(m.base) === biomeOfForm(t[0].base))
+	},
+	plain: {
+		name: "No easy answer",
+		who: {
+			name: "Sabrina",
+			art: "sabrina"
+		},
+		place: "ruins",
+		foes: [
+			"slowbro",
+			"gardevoir",
+			"alakazam"
+		],
+		up: 8,
+		ask: "Nobody whose own type beats Psychic.",
+		...each((m) => types(m.form).every((x) => effect(x, ["Psychic"]) <= 1))
+	},
+	wind: {
+		name: "Into the wind",
+		who: {
+			name: "Blaine",
+			art: "blaine"
+		},
+		place: "volcano",
+		foes: [
+			"torkoal",
+			"houndoom",
+			"arcanine"
+		],
+		up: 4,
+		ask: "Three that Fire does not spare: nobody who resists it.",
+		...each((m) => effect("Fire", types(m.form)) >= 1)
+	},
+	fresh: {
+		name: "New faces",
+		who: {
+			name: "Giovanni",
+			art: "giovanni"
+		},
+		place: "steel",
+		foes: [
+			"persian",
+			"nidoking",
+			"rhyperior"
+		],
+		up: 14,
+		ask: "Three who have not won a challenge yet.",
+		...each((m, w) => !w.winners.has(m.uid))
+	},
+	raised: {
+		name: "Raised by hand",
+		who: {
+			name: "Lorelei",
+			art: "lorelei-gen3"
+		},
+		place: "snow",
+		foes: [
+			"froslass",
+			"cloyster",
+			"lapras"
+		],
+		up: 12,
+		ask: "Three that hatched, or came back from a fossil.",
+		...each((m) => m.origin === "egg" || m.origin === "fossil")
+	},
+	council: {
+		name: "The council",
+		who: {
+			name: "Blue",
+			art: "blue"
+		},
+		place: "cliff",
+		foes: [
+			"gyarados",
+			"alakazam",
+			"charizard"
+		],
+		up: 4,
+		ask: "Three who have each won a challenge.",
+		...each((m, w) => w.winners.has(m.uid))
+	}
+};
+const TRIAL_IDS = Object.keys(TRIALS);
+const noTrials = () => ({
+	tries: 0,
+	won: {}
+});
+const winnersOf = (s) => new Set(Object.values(s.won).flatMap((w) => w.by));
+const isTrialTrip = (n) => n >= 4e10 && n < 5e10;
+function readTrialNumber(n) {
+	const id = isTrialTrip(n) ? TRIAL_IDS[Math.floor((n - TRIAL_N) / TRIES$3)] : void 0;
+	return id ? {
+		id,
+		tries: (n - TRIAL_N) % TRIES$3
+	} : null;
+}
+/** They stand above fifty: a good answer to what they ask is worth more than that, a careless one is not. */
+const trialFoes = (id, up = TRIALS[id].up) => TRIALS[id].foes.map((form, i) => ({
+	uid: `t${i}`,
+	form,
+	lv: 50 + up,
+	kit: kitOf(form, 50 + up)
+}));
+/** For one won; the fifth and the tenth bring a shard that fits any Mega besides. */
+const trialPrize = (nth) => ({
+	coins: 300,
+	gems: nth === 10 ? 40 : 12,
+	items: nth === 5 || nth === 10 ? [["comet-shard", 1]] : []
+});
+//#endregion
+//#region src/game-core/basestats.ts
+const TABLE = new Map("bulbasaur:45.65.57.45 ivysaur:60.80.72.60 venusaur:80.100.92.80 venusaur-mega:80.122.122.80 venusaur-gmax:80.100.92.80 charmander:39.60.47.65 charmeleon:58.80.62.80 charizard:78.109.82.100 charizard-megax:78.130.98.100 charizard-megay:78.159.97.100 charizard-gmax:78.109.82.100 squirtle:44.50.65.43 wartortle:59.65.80.58 blastoise:79.85.103.78 blastoise-mega:79.135.118.78 blastoise-gmax:79.85.103.78 caterpie:45.30.28.45 metapod:50.25.40.30 butterfree:60.90.65.70 butterfree-gmax:60.90.65.70 weedle:40.35.25.50 kakuna:45.25.38.35 beedrill:65.90.60.75 beedrill-mega:65.150.60.145 pidgey:40.45.38.56 pidgeotto:63.60.53.71 pidgeot:83.80.73.101 pidgeot-mega:83.135.80.121 rattata:30.56.35.72 rattata-alola:30.56.35.72 raticate:55.81.65.97 raticate-alola:75.71.75.77 spearow:40.60.31.70 fearow:65.90.63.100 ekans:35.60.49.55 arbok:60.95.74.80 pikachu:35.55.45.90 pikachu-gmax:35.55.45.90 raichu:60.90.68.110 sandshrew:50.75.58.40 sandshrew-alola:50.75.63.40 sandslash:75.100.83.65 sandslash-alola:75.100.93.65 nidoranf:55.47.46.41 nidorina:70.62.61.56 nidoqueen:90.92.86.76 nidoranm:46.57.40.50 nidorino:61.72.56.65 nidoking:81.102.76.85 clefairy:70.60.57.35 clefable:95.95.82.60 clefable-mega:95.135.102.70 vulpix:38.50.53.65 vulpix-alola:38.50.53.65 ninetales:73.81.88.100 ninetales-alola:73.81.88.109 jigglypuff:115.45.23.20 wigglytuff:140.85.48.45 zubat:40.45.38.55 golbat:75.80.73.90 oddish:45.75.60.30 gloom:60.85.73.40 vileplume:75.110.88.50 paras:35.70.55.25 parasect:60.95.80.30 venonat:60.55.53.45 venomoth:70.90.68.90 diglett:10.55.35.95 diglett-alola:10.55.38.90 dugtrio:35.100.60.120 dugtrio-alola:35.100.65.110 meowth:40.45.38.90 meowth-alola:40.50.38.90 meowth-galar:50.65.48.40 meowth-gmax:40.45.38.90 persian:65.70.63.115 persian-alola:65.75.63.115 psyduck:50.65.49.55 golduck:80.95.79.85 mankey:40.80.40.70 primeape:65.105.65.95 growlithe:55.70.48.60 growlithe-hisui:60.75.48.55 arcanine:90.110.80.95 arcanine-hisui:95.115.80.90 poliwag:40.50.40.90 poliwhirl:65.65.58.90 poliwrath:90.95.93.70 abra:25.105.35.90 kadabra:40.120.50.105 alakazam:55.135.70.120 alakazam-mega:55.175.85.150 machop:70.80.43.35 machoke:80.100.65.45 machamp:90.130.83.55 machamp-gmax:90.130.83.55 bellsprout:50.75.33.40 weepinbell:65.90.48.55 victreebel:80.105.68.70 victreebel-mega:80.135.90.70 tentacool:40.50.68.70 tentacruel:80.80.93.100 geodude:40.80.65.20 geodude-alola:40.80.65.20 graveler:55.95.80.35 graveler-alola:55.95.80.35 golem:80.120.98.45 golem-alola:80.120.98.45 ponyta:50.85.60.90 ponyta-galar:50.85.60.90 rapidash:65.100.75.105 rapidash-galar:65.100.75.105 slowpoke:90.65.53.15 slowpoke-galar:90.65.53.15 slowbro:95.100.95.30 slowbro-galar:95.100.83.30 slowbro-mega:95.130.130.30 magnemite:25.95.63.45 magneton:50.120.83.70 farfetchd:52.90.59.60 farfetchd-galar:52.95.59.55 doduo:35.85.40.75 dodrio:60.110.65.110 seel:65.45.63.45 dewgong:90.70.88.70 grimer:80.80.50.25 grimer-alola:80.80.50.25 muk:105.105.88.50 muk-alola:105.105.88.50 shellder:30.65.63.40 cloyster:50.95.113.70 gastly:30.100.33.80 haunter:45.115.50.95 gengar:60.130.68.110 gengar-mega:60.170.88.130 gengar-gmax:60.130.68.110 onix:35.45.103.70 drowzee:60.48.68.42 hypno:85.73.93.67 krabby:30.105.58.50 kingler:55.130.83.75 kingler-gmax:55.130.83.75 voltorb:40.55.53.100 voltorb-hisui:40.55.53.100 electrode:60.80.75.150 electrode-hisui:60.80.75.150 exeggcute:60.60.63.40 exeggutor:95.125.80.55 cubone:50.50.73.35 marowak:60.80.95.45 hitmonlee:50.120.82.87 hitmonchan:50.105.95.76 lickitung:90.60.75.30 koffing:40.65.70.35 weezing:65.90.95.60 rhyhorn:80.85.63.25 rhydon:105.130.83.40 chansey:250.35.55.50 tangela:65.100.78.60 kangaskhan:105.95.80.90 kangaskhan-mega:105.125.100.100 horsea:30.70.48.60 seadra:55.95.70.85 goldeen:45.67.55.63 seaking:80.92.73.68 staryu:30.70.55.85 starmie:60.100.85.115 starmie-mega:60.130.105.120 mrmime:40.100.93.90 scyther:70.110.80.105 jynx:65.115.65.95 electabuzz:65.95.71.105 magmar:65.100.71.93 pinsir:65.125.85.85 pinsir-mega:65.155.105.105 tauros:75.100.83.110 magikarp:20.15.38.80 gyarados:95.125.90.81 gyarados-mega:95.155.120.81 lapras:130.85.88.60 lapras-gmax:130.85.88.60 ditto:48.48.48.48 eevee:55.55.58.55 eevee-gmax:55.55.58.55 vaporeon:130.110.78.65 jolteon:65.110.78.130 flareon:65.130.85.65 porygon:65.85.73.40 omanyte:35.90.78.35 omastar:70.115.98.55 kabuto:30.80.68.55 kabutops:60.115.88.80 aerodactyl:80.105.70.130 aerodactyl-mega:80.135.90.150 snorlax:160.110.88.30 snorlax-gmax:160.110.88.30 articuno:90.95.113.85 articuno-galar:90.125.93.95 zapdos:90.125.88.100 zapdos-galar:90.125.90.100 moltres:90.125.88.90 moltres-galar:90.100.108.90 dratini:41.64.48.50 dragonair:61.84.68.70 dragonite:91.134.98.80 dragonite-mega:91.145.120.100 mewtwo:106.154.90.130 mewtwo-megax:106.190.100.130 mewtwo-megay:106.194.95.140 mew:100.100.100.100 chikorita:45.49.65.45 bayleef:60.63.80.60 meganium:80.83.100.80 meganium-mega:80.143.115.80 cyndaquil:39.60.47.65 quilava:58.80.62.80 typhlosion:78.109.82.100 totodile:50.65.56.43 croconaw:65.80.72.58 feraligatr:85.105.92.78 feraligatr-mega:85.160.109.78 sentret:35.46.40.20 furret:85.76.60.90 hoothoot:60.36.43.50 noctowl:100.86.73.70 ledyba:40.40.55.55 ledian:55.55.80.85 spinarak:40.60.40.30 ariados:70.90.70.40 crobat:85.90.80.130 chinchou:75.56.47.67 lanturn:125.76.67.67 pichu:20.40.25.60 cleffa:50.45.42.15 igglybuff:90.40.18.15 togepi:35.40.65.20 togetic:55.80.95.40 natu:40.70.45.70 xatu:65.95.70.95 mareep:55.65.43.35 flaaffy:70.80.58.45 ampharos:90.115.88.55 ampharos-mega:90.165.108.45 bellossom:75.90.98.50 marill:70.20.50.40 azumarill:100.60.80.50 sudowoodo:70.100.90.30 politoed:90.90.88.70 hoppip:35.35.48.50 skiploom:55.45.58.80 jumpluff:75.55.83.110 aipom:55.70.55.85 sunkern:30.30.30.30 sunflora:75.105.70.30 yanma:65.75.45.95 wooper:55.45.35.15 wooper-paldea:55.45.35.15 quagsire:95.85.75.35 espeon:65.130.78.110 umbreon:95.65.120.65 murkrow:60.85.42.91 slowking:95.100.95.30 slowking-galar:95.110.95.30 misdreavus:60.85.73.85 unown:48.72.48.48 wobbuffet:190.33.58.33 girafarig:70.90.65.85 pineco:50.65.63.15 forretress:75.90.100.40 dunsparce:100.70.68.45 gligar:65.75.85.85 steelix:75.85.133.30 steelix-mega:75.125.163.30 snubbull:60.80.45.30 granbull:90.120.68.45 qwilfish:65.95.70.85 qwilfish-hisui:65.95.70.85 scizor:70.130.90.65 scizor-mega:70.150.120.75 shuckle:20.10.230.5 heracross:80.125.85.85 heracross-mega:80.185.110.75 sneasel:55.95.65.115 sneasel-hisui:55.95.65.115 teddiursa:60.80.50.40 ursaring:90.130.75.55 slugma:40.70.40.20 magcargo:60.90.100.30 swinub:50.50.35.50 piloswine:100.100.70.50 corsola:65.65.95.35 corsola-galar:60.65.100.30 remoraid:35.65.35.65 octillery:75.105.75.45 delibird:45.65.45.75 mantine:85.80.105.70 skarmory:65.80.105.70 skarmory-mega:65.140.105.110 houndour:45.80.40.65 houndoom:75.110.65.95 houndoom-mega:75.140.90.115 kingdra:75.95.95.85 phanpy:90.60.50.40 donphan:90.120.90.50 porygon2:85.105.93.60 stantler:73.95.64.85 smeargle:55.20.40.75 tyrogue:35.35.35.35 hitmontop:50.95.103.70 smoochum:45.85.40.65 elekid:45.65.46.95 magby:45.75.46.83 miltank:95.80.88.100 blissey:255.75.73.55 raikou:90.115.88.115 entei:115.115.80.100 suicune:100.90.115.85 larvitar:50.64.50.41 pupitar:70.84.70.51 tyranitar:100.134.105.61 tyranitar-mega:100.164.135.71 lugia:106.90.142.110 hooh:106.130.122.90 celebi:100.100.100.100 treecko:40.65.45.70 grovyle:50.85.55.95 sceptile:70.105.75.120 sceptile-mega:70.145.80.145 torchic:45.70.45.45 combusken:60.85.60.55 blaziken:80.120.70.80 blaziken-mega:80.160.80.100 mudkip:50.70.50.40 marshtomp:70.85.70.50 swampert:100.110.90.60 swampert-mega:100.150.110.70 poochyena:35.55.33.35 mightyena:70.90.65.70 zigzagoon:38.30.41.60 zigzagoon-galar:38.30.41.60 linoone:78.70.61.100 linoone-galar:78.70.61.100 wurmple:45.45.33.20 silcoon:50.35.40.15 beautifly:60.100.50.65 cascoon:50.35.40.15 dustox:60.50.80.65 lotad:40.40.40.30 lombre:60.60.60.50 ludicolo:80.90.85.70 seedot:40.40.40.30 nuzleaf:70.70.40.60 shiftry:90.100.60.80 taillow:40.55.30.85 swellow:60.85.55.125 wingull:40.55.30.85 pelipper:60.95.85.65 ralts:28.45.30.40 kirlia:38.65.45.50 gardevoir:68.125.90.80 gardevoir-mega:68.165.100.100 surskit:40.50.42.65 masquerain:70.100.72.80 shroomish:60.40.60.35 breloom:60.130.70.70 slakoth:60.60.48.30 vigoroth:80.80.68.90 slaking:150.160.83.100 nincada:31.45.60.40 ninjask:61.90.48.160 shedinja:1.90.38.40 whismur:64.51.23.28 loudred:84.71.43.48 exploud:104.91.68.68 makuhita:72.60.30.25 hariyama:144.120.60.50 azurill:50.20.40.20 nosepass:30.45.113.30 skitty:50.45.40.50 delcatty:70.65.60.90 sableye:50.75.70.50 sableye-mega:50.85.120.20 mawile:50.85.70.50 mawile-mega:50.105.110.50 aron:50.70.70.30 lairon:60.90.95.40 aggron:70.110.120.50 aggron-mega:70.140.155.50 meditite:30.40.55.60 medicham:60.60.75.80 medicham-mega:60.100.85.100 electrike:40.65.40.65 manectric:70.105.60.105 manectric-mega:70.135.80.135 plusle:60.85.58.95 minun:60.75.68.95 volbeat:65.73.80.85 illumise:65.73.80.85 roselia:50.100.63.65 gulpin:70.43.53.40 swalot:100.73.83.55 carvanha:45.90.20.65 sharpedo:70.120.40.95 sharpedo-mega:70.140.68.105 wailmer:130.70.35.60 wailord:170.90.45.60 numel:60.65.43.35 camerupt:70.105.73.40 camerupt-mega:70.145.103.20 torkoal:70.85.105.20 spoink:60.70.58.60 grumpig:80.90.88.80 spinda:60.60.60.60 trapinch:45.100.45.10 vibrava:50.70.50.70 flygon:80.100.80.100 cacnea:50.85.40.35 cacturne:70.115.60.55 swablu:45.40.68.50 altaria:75.70.98.80 altaria-mega:75.110.108.80 zangoose:73.115.60.90 seviper:73.100.60.65 lunatone:90.95.75.70 solrock:90.95.75.70 barboach:50.48.42.60 whiscash:110.78.72.60 corphish:43.80.50.35 crawdaunt:63.120.70.55 baltoy:40.40.63.55 claydol:60.70.113.75 lileep:66.61.82.23 cradily:86.81.102.43 anorith:45.95.50.75 armaldo:75.125.90.45 feebas:20.15.38.80 milotic:95.100.102.81 castform:70.70.70.70 kecleon:60.90.95.40 shuppet:44.75.34.45 banette:64.115.64.65 banette-mega:64.165.79.75 duskull:20.40.90.25 dusclops:40.70.130.25 tropius:99.72.85.51 chimecho:75.95.85.65 chimecho-mega:75.135.115.65 absol:65.130.60.75 absol-mega:65.150.60.115 wynaut:95.23.48.23 snorunt:50.50.50.50 glalie:80.80.80.80 glalie-mega:80.120.80.100 spheal:70.55.50.25 sealeo:90.75.70.45 walrein:110.95.90.65 clamperl:35.74.70.32 huntail:55.104.90.52 gorebyss:55.114.90.52 relicanth:100.90.98.55 luvdisc:43.40.60.97 bagon:45.75.45.50 shelgon:65.95.75.50 salamence:95.135.80.100 salamence-mega:95.145.110.120 beldum:40.55.70.30 metang:60.75.90.50 metagross:80.135.110.70 metagross-mega:80.145.130.110 regirock:80.100.150.50 regice:80.100.150.50 registeel:80.75.150.50 latias:80.110.110.110 latias-mega:80.140.135.110 latios:80.130.95.110 latios-mega:80.160.110.110 kyogre:100.150.115.90 groudon:100.150.115.90 rayquaza:105.150.90.95 rayquaza-mega:105.180.100.115 jirachi:100.100.100.100 deoxys:50.150.50.150 turtwig:55.68.60.31 grotle:75.89.75.36 torterra:95.109.95.56 chimchar:44.58.44.61 monferno:64.78.52.81 infernape:76.104.71.108 piplup:53.61.55.40 prinplup:64.81.72.50 empoleon:84.111.95.60 starly:40.55.30.60 staravia:55.75.45.80 staraptor:85.120.65.100 bidoof:59.45.40.31 bibarel:79.85.60.71 kricketot:37.25.41.25 kricketune:77.85.51.65 shinx:45.65.34.45 luxio:60.85.49.60 luxray:80.120.79.70 budew:40.50.53.55 roserade:60.125.85.90 cranidos:67.125.35.58 rampardos:97.165.55.58 shieldon:30.42.103.30 bastiodon:60.52.153.30 burmy:40.29.45.36 wormadam:60.79.95.36 mothim:70.94.50.66 combee:30.30.42.70 vespiquen:70.80.102.40 pachirisu:60.45.80.95 buizel:55.65.33.85 floatzel:85.105.53.115 cherubi:45.62.49.35 cherrim:70.87.74.85 shellos:76.57.55.34 gastrodon:111.92.75.39 ambipom:75.100.66.115 drifloon:90.60.39.70 drifblim:150.90.49.80 buneary:55.66.50.85 lopunny:65.76.90.105 lopunny-mega:65.136.95.135 mismagius:60.105.83.105 honchkrow:100.125.52.71 glameow:49.55.40.85 purugly:71.82.62.112 chingling:45.65.50.45 stunky:63.63.44.74 skuntank:103.93.64.84 bronzor:57.24.86.23 bronzong:67.89.116.33 bonsly:50.80.70.10 mimejr:20.70.68.60 happiny:100.15.35.30 chatot:76.92.44.91 spiritomb:50.92.108.35 gible:58.70.45.42 gabite:68.90.60.82 garchomp:108.130.90.102 garchomp-mega:108.170.105.92 munchlax:135.85.63.5 riolu:40.70.40.60 lucario:70.115.70.90 lucario-mega:70.145.79.112 hippopotas:68.72.60.32 hippowdon:108.112.95.47 skorupi:40.50.73.65 drapion:70.90.93.95 croagunk:48.61.40.50 toxicroak:83.106.65.85 carnivine:74.100.72.46 finneon:49.49.59.66 lumineon:69.69.81.91 mantyke:45.60.85.50 snover:60.62.55.40 abomasnow:90.92.80.60 abomasnow-mega:90.132.105.30 weavile:70.120.75.125 magnezone:70.130.103.60 lickilicky:110.85.95.50 rhyperior:115.140.93.40 tangrowth:100.110.88.50 electivire:75.123.76.95 magmortar:75.125.81.83 togekiss:85.120.105.80 yanmega:86.116.71.95 leafeon:65.110.98.95 glaceon:65.130.103.65 gliscor:75.95.100.95 mamoswine:110.130.70.80 porygonz:85.135.73.90 gallade:68.125.90.80 gallade-mega:68.165.105.110 probopass:60.75.148.40 dusknoir:45.100.135.45 froslass:70.80.70.110 froslass-mega:70.140.85.120 rotom:50.95.77.91 uxie:75.75.130.95 mesprit:80.105.105.80 azelf:75.125.70.115 dialga:100.150.110.90 palkia:90.150.110.100 heatran:91.130.106.77 regigigas:110.160.110.100 giratina:150.100.120.90 cresselia:120.75.115.85 phione:80.80.80.80 manaphy:100.100.100.100 darkrai:70.135.90.125 shaymin:100.100.100.100 arceus:120.120.120.120 victini:100.100.100.100 snivy:45.45.55.63 servine:60.60.75.83 serperior:75.75.95.113 tepig:65.63.45.45 pignite:90.93.55.55 emboar:110.123.65.65 emboar-mega:110.148.93.75 oshawott:55.63.45.45 dewott:75.83.60.60 samurott:95.108.78.70 patrat:45.55.39.42 watchog:60.85.69.77 lillipup:45.60.45.55 herdier:65.80.65.60 stoutland:85.110.90.80 purrloin:41.50.37.66 liepard:64.88.50.106 pansage:50.53.48.64 simisage:75.98.63.101 pansear:50.53.48.64 simisear:75.98.63.101 panpour:50.53.48.64 simipour:75.98.63.101 munna:76.67.50.24 musharna:116.107.90.29 pidove:50.55.40.43 tranquill:62.77.52.65 unfezant:80.115.68.93 blitzle:45.60.32.76 zebstrika:75.100.63.116 roggenrola:55.75.55.15 boldore:70.105.73.20 gigalith:85.135.105.25 woobat:65.55.43.72 swoobat:67.77.55.114 drilbur:60.85.43.68 excadrill:110.135.63.88 excadrill-mega:110.165.83.103 audino:103.60.86.50 audino-mega:103.80.126.50 timburr:75.80.45.35 gurdurr:85.105.68.40 conkeldurr:105.140.80.45 tympole:50.50.40.64 palpitoad:75.65.55.69 seismitoad:105.95.75.74 throh:120.100.85.45 sawk:75.125.75.85 sewaddle:45.53.65.42 swadloon:55.63.85.42 leavanny:75.103.80.92 venipede:30.45.49.57 whirlipede:40.55.89.47 scolipede:60.100.79.112 cottonee:40.37.55.66 whimsicott:60.77.80.116 petilil:45.70.50.30 lilligant:70.110.75.90 basculin:70.92.60.98 sandile:50.72.35.65 krokorok:60.82.45.74 krookodile:95.117.75.92 darumaka:70.90.45.50 darumaka-galar:70.90.45.50 darmanitan:105.140.55.95 darmanitan-galar:105.140.55.95 maractus:75.106.67.60 dwebble:50.65.60.55 crustle:70.105.100.45 scraggy:50.75.70.48 scrafty:65.90.115.58 sigilyph:72.103.80.97 yamask:38.55.75.30 yamask-galar:38.55.75.30 cofagrigus:58.95.125.30 tirtouga:54.78.74.22 carracosta:74.108.99.32 archen:55.112.45.70 archeops:75.140.65.110 trubbish:50.50.62.65 garbodor:80.95.82.75 garbodor-gmax:80.95.82.75 zorua:40.80.40.65 zorua-hisui:35.85.40.70 zoroark:60.120.60.105 zoroark-hisui:55.125.60.110 minccino:55.50.40.75 cinccino:75.95.60.115 gothita:45.55.58.45 gothorita:60.75.78.55 gothitelle:70.95.103.65 solosis:45.105.45.20 duosion:65.125.55.30 reuniclus:110.125.80.30 ducklett:62.44.50.55 swanna:75.87.63.98 vanillite:36.65.55.44 vanillish:51.80.70.59 vanilluxe:71.110.90.79 deerling:60.60.50.75 sawsbuck:80.100.70.95 emolga:55.75.60.103 karrablast:50.75.45.60 escavalier:70.135.105.20 foongus:69.55.50.15 amoonguss:114.85.75.30 frillish:55.65.68.40 jellicent:100.85.88.60 alomomola:165.75.63.65 joltik:50.57.50.65 galvantula:70.97.60.108 ferroseed:44.50.89.10 ferrothorn:74.94.124.20 klink:40.55.65.30 klang:60.80.90.50 klinklang:60.100.100.90 tynamo:35.55.40.60 eelektrik:65.85.70.40 eelektross:85.115.80.50 elgyem:55.85.55.30 beheeyem:75.125.85.40 litwick:50.65.55.20 lampent:60.95.60.55 chandelure:60.145.90.80 chandelure-mega:60.175.110.90 axew:46.87.50.57 fraxure:66.117.60.67 haxorus:76.147.80.97 cubchoo:55.70.40.40 beartic:95.130.80.50 cryogonal:80.95.93.105 shelmet:50.40.75.25 accelgor:80.100.50.145 stunfisk:109.81.92.32 stunfisk-galar:109.81.92.32 mienfoo:45.85.50.65 mienshao:65.125.60.105 druddigon:77.120.90.48 golett:59.74.50.35 golurk:89.124.80.55 golurk-mega:89.159.105.55 pawniard:45.85.55.60 bisharp:65.125.85.70 bouffalant:95.110.95.55 rufflet:70.83.50.60 braviary:100.123.75.80 vullaby:70.55.70.60 mandibuzz:110.65.100.80 heatmor:85.105.66.65 durant:58.109.80.109 deino:52.65.50.38 zweilous:72.85.70.58 hydreigon:92.125.90.98 larvesta:55.85.55.60 volcarona:85.135.85.100 cobalion:91.90.101.108 terrakion:91.129.90.108 virizion:91.90.101.108 tornadus:79.125.75.111 thundurus:79.125.75.111 reshiram:100.150.110.90 zekrom:100.150.110.90 landorus:89.125.85.101 kyurem:125.130.90.95 keldeo:91.129.90.108 meloetta:100.128.103.90 genesect:71.120.95.99 chespin:56.61.55.38 quilladin:61.78.77.57 chesnaught:88.107.99.64 chesnaught-mega:88.137.144.44 fennekin:40.62.50.60 braixen:59.90.64.73 delphox:75.114.86.104 delphox-mega:75.159.99.134 froakie:41.62.42.71 frogadier:54.83.54.97 greninja:72.103.69.122 greninja-mega:72.133.79.142 bunnelby:38.36.37.57 diggersby:85.56.77.78 fletchling:45.50.41.62 fletchinder:62.73.54.84 talonflame:78.81.70.126 scatterbug:38.35.33.35 spewpa:45.27.45.29 vivillon:80.90.50.89 litleo:62.73.56.72 pyroar:86.109.69.106 flabebe:44.61.59.42 floette:54.75.73.52 floette-mega:74.155.118.102 florges:78.112.111.75 skiddo:66.65.53.52 gogoat:123.100.72.68 pancham:67.82.55.43 pangoro:95.124.75.58 furfrou:75.80.75.102 espurr:62.63.57.68 meowstic:74.83.79.104 honedge:45.80.69.28 doublade:59.110.100.35 aegislash:60.50.140.60 spritzee:78.63.63.23 aromatisse:101.99.81.29 swirlix:62.59.62.49 slurpuff:82.85.81.72 inkay:53.54.50.45 malamar:86.92.82.73 binacle:42.52.62.50 barbaracle:72.105.101.68 skrelp:50.60.60.30 dragalge:65.97.107.44 clauncher:50.58.63.44 clawitzer:71.120.89.59 helioptile:44.61.38.70 heliolisk:62.109.73.109 tyrunt:58.89.61.48 tyrantrum:82.121.89.71 amaura:77.67.57.46 aurorus:123.99.82.58 sylveon:95.110.98.60 hawlucha:78.92.69.118 hawlucha-mega:78.137.97.118 dedenne:67.81.62.101 carbink:50.50.150.50 goomy:45.55.55.40 sliggoo:68.83.83.60 goodra:90.110.110.80 klefki:57.80.89.75 phantump:43.70.54.38 trevenant:85.110.79.56 pumpkaboo:49.66.63.51 gourgeist:65.90.99.84 bergmite:55.69.60.28 avalugg:95.117.115.28 noibat:40.45.38.55 noivern:85.97.80.123 xerneas:126.131.97.99 yveltal:126.131.97.99 zygarde:108.100.108.95 diancie:50.100.150.50 diancie-mega:50.160.110.110 hoopa:80.150.95.70 volcanion:80.130.105.70 rowlet:68.55.53.42 dartrix:78.75.73.52 decidueye:78.107.88.70 litten:45.65.40.70 torracat:65.85.50.90 incineroar:95.115.90.60 popplio:50.66.55.40 brionne:60.91.75.50 primarina:80.126.95.60 pikipek:35.75.30.65 trumbeak:55.85.50.75 toucannon:80.120.75.60 yungoos:48.70.30.45 gumshoos:88.110.60.45 grubbin:47.62.45.46 charjabug:57.82.85.36 vikavolt:77.145.83.43 crabrawler:47.82.52.63 crabominable:97.132.72.43 crabominable-mega:97.157.115.33 oricorio:75.98.70.93 cutiefly:40.55.40.84 ribombee:60.95.65.124 rockruff:45.65.40.60 lycanroc:75.115.65.112 wishiwashi:45.25.23.40 mareanie:50.53.57.45 toxapex:50.63.147.35 mudbray:70.100.63.45 mudsdale:100.125.93.35 dewpider:38.40.62.27 araquanid:68.70.112.42 fomantis:40.55.35.35 lurantis:70.105.90.45 morelull:40.65.65.15 shiinotic:60.90.90.30 salandit:48.71.40.77 salazzle:68.111.60.117 stufful:70.75.50.50 bewear:120.125.70.60 bounsweet:42.30.38.32 steenee:52.40.48.62 tsareena:72.120.98.72 comfey:51.82.100.100 oranguru:90.90.95.60 passimian:100.120.75.80 wimpod:25.35.35.80 golisopod:75.125.115.40 sandygast:55.70.63.15 palossand:85.100.93.35 pyukumuku:55.60.130.5 typenull:95.95.95.59 silvally:95.95.95.95 minior:60.100.60.120 komala:65.115.80.65 turtonator:60.91.110.36 togedemaru:65.98.68.96 mimikyu:55.90.93.96 bruxish:68.105.70.92 drampa:78.135.88.36 drampa-mega:78.160.113.36 dhelmise:70.131.95.40 jangmoo:45.55.55.45 hakamoo:55.75.80.65 kommoo:75.110.115.85 tapukoko:70.115.80.130 tapulele:70.130.95.95 tapubulu:70.130.105.75 tapufini:70.95.123.85 cosmog:43.29.31.37 cosmoem:43.29.131.37 solgaleo:137.137.98.97 lunala:137.137.98.97 nihilego:109.127.89.103 buzzwole:107.139.96.79 pheromosa:71.137.37.151 xurkitree:83.173.71.83 celesteela:97.107.102.61 kartana:59.181.81.109 guzzlord:223.101.53.43 necrozma:97.127.95.79 magearna:80.130.115.65 marshadow:90.125.85.125 poipole:67.73.67.73 naganadel:73.127.73.121 stakataka:61.131.156.13 blacephalon:53.151.66.107 zeraora:88.112.78.143 meltan:46.65.50.34 melmetal:135.143.104.34 melmetal-gmax:135.143.104.34 grookey:50.65.45.65 thwackey:70.85.65.80 rillaboom:100.125.80.85 rillaboom-gmax:100.125.80.85 scorbunny:50.71.40.69 raboot:65.86.60.94 cinderace:80.116.75.119 cinderace-gmax:80.116.75.119 sobble:50.70.40.70 drizzile:65.95.55.90 inteleon:70.125.65.120 inteleon-gmax:70.125.65.120 skwovet:70.55.45.25 greedent:120.95.85.20 rookidee:38.47.35.57 corvisquire:68.67.55.77 corviknight:98.87.95.67 corviknight-gmax:98.87.95.67 blipbug:25.25.33.45 dottler:50.50.85.30 orbeetle:60.80.115.90 orbeetle-gmax:60.80.115.90 nickit:40.47.40.50 thievul:70.87.75.90 gossifleur:40.40.60.10 eldegoss:60.80.105.60 wooloo:42.40.50.48 dubwool:72.80.95.88 chewtle:50.64.44.44 drednaw:90.115.79.74 drednaw-gmax:90.115.79.74 yamper:59.45.50.26 boltund:69.90.60.121 rolycoly:30.40.50.30 carkol:80.60.80.50 coalossal:110.80.105.30 coalossal-gmax:110.80.105.30 applin:40.40.60.20 flapple:70.110.70.70 flapple-gmax:70.110.70.70 appletun:110.100.80.30 appletun-gmax:110.100.80.30 silicobra:52.57.63.46 sandaconda:72.107.98.71 sandaconda-gmax:72.107.98.71 cramorant:70.85.75.85 arrokuda:41.63.35.66 barraskewda:61.123.55.136 toxel:40.54.35.40 toxtricity:75.114.70.75 toxtricity-gmax:75.114.70.75 sizzlipede:50.65.48.45 centiskorch:100.115.78.65 centiskorch-gmax:100.115.78.65 clobbopus:50.68.55.32 grapploct:80.118.85.42 sinistea:40.74.50.50 polteageist:60.134.90.70 hatenna:42.56.49.39 hattrem:57.86.69.49 hatterene:57.136.99.29 hatterene-gmax:57.136.99.29 impidimp:45.55.35.50 morgrem:65.75.50.70 grimmsnarl:95.120.70.60 grimmsnarl-gmax:95.120.70.60 obstagoon:93.90.91.95 perrserker:70.110.80.50 cursola:60.145.90.30 sirfetchd:62.135.89.65 runerigus:58.95.125.30 milcery:45.50.51.34 alcremie:65.110.98.64 alcremie-gmax:65.110.98.64 falinks:65.100.80.75 pincurchin:48.101.90.15 snom:30.45.33.20 frosmoth:70.125.75.65 stonjourner:100.125.78.70 eiscue:75.80.100.50 indeedee:60.105.75.95 morpeko:58.95.58.97 cufant:72.80.49.40 copperajah:122.130.69.30 copperajah-gmax:122.130.69.30 dracozolt:90.100.80.75 arctozolt:90.100.85.55 dracovish:90.90.90.75 arctovish:90.90.95.55 duraludon:70.120.83.85 duraludon-gmax:70.120.83.85 dreepy:28.60.30.82 drakloak:68.80.50.102 dragapult:88.120.75.142 zacian:92.120.115.138 zamazenta:92.120.115.138 eternatus:140.145.95.130 kubfu:60.90.55.72 urshifu:100.130.80.97 urshifu-gmax:100.130.80.97 zarude:105.120.100.105 regieleki:80.100.50.200 regidrago:200.100.50.80 glastrier:100.145.120.30 spectrier:100.145.70.130 calyrex:100.80.80.80 wyrdeer:103.105.74.65 kleavor:70.135.83.85 ursaluna:130.140.93.50 basculegion:120.112.70.78 sneasler:80.130.70.120 overqwil:85.115.80.85 enamorus:74.135.75.106 sprigatito:40.61.50.65 floragato:61.80.63.83 meowscarada:76.110.70.123 fuecoco:67.63.50.36 crocalor:81.90.68.49 skeledirge:104.110.88.66 quaxly:55.65.45.50 quaxwell:70.85.63.65 quaquaval:85.120.78.85 lechonk:54.45.43.35 oinkologne:110.100.78.65 tarountula:35.41.43.20 spidops:60.79.89.35 nymble:33.46.33.45 lokix:71.102.67.92 pawmi:45.50.23.60 pawmo:60.75.40.85 pawmot:70.115.65.105 tandemaus:50.50.45.75 maushold:74.75.73.111 fidough:37.55.63.65 dachsbun:57.80.98.95 smoliv:41.58.48.30 dolliv:52.78.69.33 arboliva:78.125.100.39 squawkabilly:82.96.51.92 nacli:55.55.55.25 naclstack:60.60.83.35 garganacl:100.100.110.35 charcadet:40.50.40.35 armarouge:85.125.90.75 ceruledge:75.125.90.85 tadbulb:61.59.38.45 bellibolt:109.103.87.45 wattrel:40.55.38.70 kilowattrel:70.105.60.125 maschiff:60.78.56.51 mabosstiff:80.120.80.85 shroodle:40.65.35.75 grafaiai:63.95.69.110 bramblin:40.65.33.60 brambleghast:55.115.70.90 toedscool:40.50.68.70 toedscruel:80.80.93.100 klawf:70.100.85.75 capsakid:50.62.40.50 scovillain:65.108.65.75 scovillain-mega:65.138.85.75 rellor:41.50.59.30 rabsca:75.115.93.45 flittle:30.55.30.75 espathra:95.101.60.105 tinkatink:50.45.55.58 tinkatuff:65.55.69.78 tinkaton:85.75.91.94 wiglett:10.55.25.95 wugtrio:35.100.60.120 bombirdier:70.103.85.82 finizen:70.45.40.75 palafin:100.70.67.100 varoom:45.70.54.47 revavroom:80.119.79.90 cyclizar:70.95.65.121 orthworm:70.85.100.65 glimmet:48.105.51.60 glimmora:83.130.86.86 glimmora-mega:83.150.101.101 greavard:50.61.58.34 houndstone:72.101.99.68 flamigo:82.115.69.90 cetoddle:108.68.43.43 cetitan:170.113.60.73 veluza:90.102.69.70 dondozo:150.100.90.35 tatsugiri:68.120.78.82 annihilape:110.115.85.90 clodsire:130.75.80.20 farigiraf:120.110.70.60 dudunsparce:125.100.78.55 kingambit:100.135.103.50 greattusk:115.131.92.87 screamtail:115.65.107.111 brutebonnet:111.127.99.55 fluttermane:55.135.95.135 slitherwing:85.135.92.81 sandyshocks:85.121.91.101 irontreads:90.112.95.106 ironbundle:56.124.87.136 ironhands:154.140.88.50 ironjugulis:94.122.83.108 ironmoth:80.140.85.110 ironthorns:100.134.97.72 frigibax:65.75.45.55 arctibax:90.95.66.62 baxcalibur:115.145.89.87 gimmighoul:45.75.70.10 gholdengo:87.133.93.84 wochien:85.95.118.70 chienpao:80.120.73.135 tinglu:155.110.103.45 chiyu:55.135.100.100 roaringmoon:105.139.86.119 ironvaliant:74.130.75.116 koraidon:100.135.108.135 miraidon:100.135.108.135 walkingwake:99.125.87.109 ironleaves:90.130.98.104 dipplin:80.95.95.40 poltchageist:40.74.50.50 sinistcha:71.121.93.70 okidogi:88.128.101.80 munkidori:88.130.78.106 fezandipiti:88.91.104.99 ogerpon:80.120.90.110 archaludon:90.125.98.85 hydrapple:106.120.95.44 gougingfire:105.115.107.91 ragingbolt:125.137.90.75 ironboulder:90.120.94.124 ironcrown:90.122.104.98 terapagos:90.65.85.60 pecharunt:88.88.124.88".split(" ").map((r) => {
+	const [id, v] = r.split(":");
+	return [id, v.split(".").map(Number)];
+}));
+const baseOf = (form) => TABLE.get(form) ?? [
+	60,
+	60,
+	60,
+	60
+];
+//#endregion
+//#region src/game-core/halls.ts
+const marks = (a, b) => a > b ? [2, 0] : a < b ? [0, 2] : [1, 1];
+const ASKS = [
+	"strike",
+	"guard",
+	"plot"
+];
+/** What each would do of its own accord, well and when hurt (under half): attack, protect itself, something cleverer. */
+const MOODS = {
+	fierce: {
+		name: "Fierce",
+		line: "Attacks, whatever you say. Hurt, it only attacks more.",
+		well: [
+			.85,
+			.05,
+			.1
+		],
+		hurt: [
+			.97,
+			.02,
+			.01
+		]
+	},
+	careful: {
+		name: "Careful",
+		line: "Looks after itself first, and more so when it is hurt.",
+		well: [
+			.4,
+			.45,
+			.15
+		],
+		hurt: [
+			.2,
+			.7,
+			.1
+		]
+	},
+	proud: {
+		name: "Proud",
+		line: "Shows off while it is well. Hurt, it fights in earnest.",
+		well: [
+			.45,
+			.05,
+			.5
+		],
+		hurt: [
+			.9,
+			.05,
+			.05
+		]
+	},
+	clever: {
+		name: "Clever",
+		line: "Would rather trick than hit, and takes care when hurt.",
+		well: [
+			.35,
+			.1,
+			.55
+		],
+		hurt: [
+			.4,
+			.4,
+			.2
+		]
+	},
+	steady: {
+		name: "Steady",
+		line: "Listens. Hurt or well, it does much as you ask.",
+		well: [
+			.34,
+			.33,
+			.33
+		],
+		hurt: [
+			.34,
+			.33,
+			.33
+		]
+	}
+};
+Object.keys(MOODS);
+/** How much of what you ask gets through. A steady one listens nearly always. */
+const heeds = (m) => m === "steady" ? .8 : .5;
+/** The chance of each answer to one asking. `can`: which of the three it has a move for. */
+function answers(m, hurt, ask, can) {
+	const own = MOODS[m][hurt ? "hurt" : "well"].map((p, i) => can[i] ? p : 0), sum = own.reduce((a, b) => a + b, 0) || 1, h = heeds(m);
+	return own.map((p, i) => p / sum * (1 - h) + (ASKS[i] === ask ? h : 0));
+}
+const HINTS = {
+	light: {
+		name: "A warm light",
+		line: "Rest, or a room of spores.",
+		could: ["rest", "ail"]
+	},
+	steps: {
+		name: "Footsteps",
+		line: "Somebody waiting: a pair, or one big one.",
+		could: ["one", "giant"]
+	},
+	draught: {
+		name: "A draught",
+		line: "A way past the next hall, or one big one breathing.",
+		could: ["skip", "giant"]
+	},
+	glint: {
+		name: "Something glints",
+		line: "Coins, or a room of spores.",
+		could: ["gift", "ail"]
+	}
+};
+/** What a rest gives back, and what the spores take. */
+const PIKE_REST = .5;
+const PIKE_AIL = 1 / 8;
+/** The three doors of a hall, always the same three for a run. There is always one with somebody behind it and one where there may be nobody. */
+function doorsOf$1(run, round) {
+	const r = rng(`pike:${run}:${round}`), pick = (h, p) => ({
+		hint: h,
+		kind: HINTS[h].could[r() < p ? 0 : 1]
+	});
+	const out = [
+		pick("steps", .6),
+		pick("light", .62),
+		r() < .5 && round < 5 ? pick("draught", .55) : pick("glint", .6)
+	];
+	for (let i = 2; i > 0; i--) {
+		const j = Math.floor(r() * (i + 1));
+		[out[i], out[j]] = [out[j], out[i]];
+	}
+	return out;
+}
+const ailOf = (run, round) => [
+	"psn",
+	"par",
+	"burn"
+][Math.floor(rng(`pike-ail:${run}:${round}`)() * 3)];
+const WAYS = {
+	lit: {
+		name: "By the torches",
+		line: "One waiting, and nothing left to find.",
+		foes: 1,
+		finds: 0,
+		pay: 25
+	},
+	dim: {
+		name: "Down the side hall",
+		line: "One of the strong ones, and something hidden.",
+		foes: 1,
+		finds: 1,
+		pay: 45
+	},
+	dark: {
+		name: "Into the dark",
+		line: "Two, unseen until you meet them, and two things hidden.",
+		foes: 2,
+		finds: 2,
+		pay: 80
+	}
+};
+const WAY_IDS = Object.keys(WAYS);
+/** What of the pot is left to you when your team falls. */
+const POT_KEPT = .5;
+const findsOn = (run, round, way) => {
+	const r = rng(`sand:${run}:${round}:${way}`);
+	return Array.from({ length: WAYS[way].finds }, () => {
+		const x = r();
+		return x < .5 ? "salve" : x < .75 ? "balm" : "tonic";
+	});
+};
+const tidy = (e) => {
+	const x = { ...e };
+	if (x.hp === void 0 || x.hp >= 1) delete x.hp;
+	if (!x.st || x.hp === 0) delete x.st;
+	return x;
+};
+/** Something used on one of them, or null when it would do nothing. */
+function applyFind(e, f) {
+	const hp = e.hp ?? 1;
+	if (f === "salve") return hp > 0 && hp < 1 ? tidy({
+		...e,
+		hp: Math.min(1, hp + .5)
+	}) : null;
+	if (f === "balm") return hp > 0 && (e.st || hp < 1) ? tidy({
+		...e,
+		st: void 0,
+		hp: Math.min(1, hp + .25)
+	}) : null;
+	if (f === "tonic") return hp === 0 ? tidy({
+		...e,
+		hp: .5,
+		st: void 0
+	}) : null;
+	return null;
+}
+//#endregion
+//#region src/game-core/gear.ts
+const GEAR = {
+	"expert-belt": { battle: "Super effective hits land a fifth harder." },
+	"lucky-punch": { battle: "One hit in five is critical, not one in sixteen." },
+	"rocky-helmet": { battle: "Whoever hits it loses a tenth of their HP." },
+	"old-charm": { battle: "Shakes off the first burn, poison, paralysis or sleep." },
+	everstone: { battle: "A third tougher while it can still evolve." },
+	"lucky-egg": { battle: "Learns half as much again from every fight." },
+	"soothe-bell": { battle: "Three hearts for a win it fought in, not one." },
+	"amulet-coin": { battle: "Trainers pay half as much again." }
+};
+Object.keys(GEAR);
+const isGear = (id) => Boolean(id) && typeof id === "string" && id in GEAR;
+const BELT = 1.2;
+const PUNCH = 1 / 5;
+const HELMET = 1 / 10;
+const STONE_DEF = 4 / 3;
+const EGG_XP = 1.5;
+const COIN_MULT = 1.5;
+/** A saved team, from the ledger, or null when it is not one. `uids`: the one that leads first, three for a trip, up to six. None at all clears its place. */
+function readPreset(raw) {
+	try {
+		const p = JSON.parse(raw ?? "");
+		if (!Number.isInteger(p.i) || p.i < 0 || p.i >= 5 || typeof p.name !== "string" || !Array.isArray(p.uids) || p.uids.length > 6 || !p.uids.every((u) => typeof u === "string")) return null;
+		return {
+			i: p.i,
+			name: p.name.trim().slice(0, 14) || `Team ${p.i + 1}`,
+			uids: [...new Set(p.uids)]
+		};
+	} catch {
+		return null;
+	}
+}
+//#endregion
 //#region src/game-core/dynamax.ts
 /** Where it raises a wall, by the share of strength left, and of how many pieces. */
 const WALLS = [{
@@ -16870,6 +17299,71 @@ const DROP = {
 		-1
 	]
 };
+/**
+* What each giant form does that growing alone cannot: this is why a Gigantamax is worth its own days in the den.
+*   linger  keeps burning, lashing or grinding for three turns, wall or no wall     break   takes four pieces off a wall
+*   mend    everyone you brought gets a sixth of their health back                  ail     its status always lands
+*   pierce  a wall does not soften it                                               sap     no heavy hit comes next turn
+*/
+const GMAX = {
+	venusaur: "linger",
+	charizard: "linger",
+	blastoise: "linger",
+	centiskorch: "linger",
+	sandaconda: "linger",
+	coalossal: "linger",
+	drednaw: "break",
+	copperajah: "break",
+	corviknight: "break",
+	machamp: "break",
+	garbodor: "ail",
+	butterfree: "ail",
+	pikachu: "ail",
+	toxtricity: "ail",
+	kingler: "sap",
+	hatterene: "sap",
+	snorlax: "mend",
+	lapras: "mend",
+	alcremie: "mend",
+	appletun: "mend",
+	eevee: "mend",
+	rillaboom: "pierce",
+	cinderace: "pierce",
+	inteleon: "pierce",
+	urshifu: "pierce",
+	gengar: "pierce",
+	orbeetle: "sap",
+	duraludon: "sap",
+	grimmsnarl: "sap",
+	flapple: "sap",
+	meowth: "break",
+	melmetal: "break"
+};
+const GMAX_TEXT = {
+	linger: "Keeps hurting it for three turns.",
+	break: "Takes four pieces off a wall.",
+	mend: "Everyone gets a sixth of their health back.",
+	ail: "Its status always lands.",
+	pierce: "A wall does not soften it.",
+	sap: "No heavy hit from it next turn."
+};
+const GMAX_MEND = 1 / 6;
+/** The status an ailing one gives. */
+const AILS = {
+	garbodor: "psn",
+	butterfree: "par",
+	pikachu: "par",
+	toxtricity: "par"
+};
+const plainOf = (gmax) => Object.keys(SIGNATURE).find((id) => gmax.startsWith(id)) ?? null;
+/** The one in the den uses its own signature by name: only the name, never the numbers. */
+const gmaxName = (m, form) => {
+	const id = m?.kind === "heavy" ? plainOf(form) : null, s = id && SPECIES[id];
+	return id && s && (m.t === s.t || m.t === s.t2) ? {
+		...m,
+		n: `G-Max ${SIGNATURE[id]}`
+	} : m;
+};
 const GUARD = {
 	n: "Max Guard",
 	t: "Normal",
@@ -16880,6 +17374,7 @@ const GUARD = {
 function maxMove(m, giga, type) {
 	if (!m.p) return GUARD;
 	const own = giga && SIGNATURE[giga] && (type === void 0 || type === m.t) ? SIGNATURE[giga] : null, kind = m.kind === "heavy" ? "heavy" : "light";
+	const g = own ? GMAX[giga] : void 0;
 	return {
 		n: own ? `G-Max ${own}` : `Max ${MAX[m.t] ?? "Strike"}`,
 		t: m.t,
@@ -16887,7 +17382,12 @@ function maxMove(m, giga, type) {
 		p: (kind === "heavy" ? 125 : 95) + (own ? 15 : 0) + (LIFT[m.t] || DROP[m.t] ? 0 : 10),
 		...LIFT[m.t] ? { me: LIFT[m.t] } : {},
 		...DROP[m.t] ? { foe: DROP[m.t] } : {},
-		text: "Takes two pieces off a wall."
+		text: g ? GMAX_TEXT[g] : "Takes two pieces off a wall.",
+		...g ? { g } : {},
+		...g === "ail" ? {
+			st: AILS[giga],
+			ch: 100
+		} : {}
 	};
 }
 const EDGE_IDS = Object.keys({
@@ -16922,6 +17422,12 @@ const EDGE_IDS = Object.keys({
 		text: "The first hit you take is halved."
 	}
 });
+/**
+* The first of all fights: one starter, nobody to change places with. A wild one's hits come to this much then, it stays this many turns longer, and a move it
+* would shrug off is an ordinary one: the first meadow is full of those who resist Water and Grass. So whoever you began with, wearing it down before throwing
+* is worth it (tools/first-catch.mjs). The ball itself is no surer than any other.
+*/
+const ALONE_HITS = .3;
 /** Home ground: how much harder the leader's own type hits. */
 const GROUND_MULT = 1.25;
 /** The last one, when it has no Mega form: this much more HP. */
@@ -16969,13 +17475,13 @@ const fighter = (e) => {
 		form: e.form,
 		lv: e.lv,
 		shiny: Boolean(e.shiny),
-		hp: st.max,
+		hp: e.hp === void 0 ? st.max : Math.max(e.hp > 0 ? 1 : 0, Math.min(st.max, Math.round(st.max * e.hp))),
 		...st,
 		types: [r?.t ?? "Normal", ...r?.t2 ? [r.t2] : []],
 		kit: kitOf(e.form, e.lv, e.kit),
 		used: {},
-		status: null,
-		sleep: 0,
+		status: e.hp === 0 ? null : e.st ?? null,
+		sleep: e.st === "slp" ? 1 : 0,
 		steps: [
 			0,
 			0,
@@ -16983,8 +17489,35 @@ const fighter = (e) => {
 		],
 		fought: false,
 		...e.gear ? { gear: e.gear } : {},
-		...e.giga ? { giga: e.giga } : {}
+		...e.giga ? { giga: e.giga } : {},
+		...e.megas?.length ? { megas: e.megas } : {},
+		...e.lit ? { lit: true } : {},
+		...e.mood ? { mood: e.mood } : {}
 	};
+};
+/** The same Pokemon in another form: its health, its moves and what it holds stay. */
+const reshape = (f, form) => {
+	const { atk, def, spe } = statsAt(form, f.lv), r = SPECIES[form];
+	Object.assign(f, {
+		form,
+		atk,
+		def,
+		spe,
+		types: [r?.t ?? "Normal", ...r?.t2 ? [r.t2] : []]
+	});
+};
+const toMega = (f, form) => {
+	f.base = f.form;
+	reshape(f, form);
+	f.mega = f.lit ? 99 : 3;
+	f.status = null;
+	f.sleep = 0;
+	f.steps = f.steps.map((s) => Math.max(0, s));
+};
+/** Can the one standing Mega Evolve now? */
+const canMega = (b) => {
+	const f = b.team[b.ti];
+	return !b.megaUsed && b.setup.rule?.id !== "mood" && !b.worn && !b.mustSwitch && !f.giant && !f.base && Boolean(f.megas?.length);
 };
 const stepped = (n, s) => s >= 0 ? n * (2 + s) / 2 : n * 2 / (2 - s);
 const speedOf = (f) => stepped(f.spe, f.steps[2]) * (f.status === "par" ? .5 : 1);
@@ -16992,6 +17525,7 @@ const r3 = (b, what) => rng(`${b.setup.seed}:${b.turn}:${b.spent.length}:${what}
 /** A move as it is now: a Dynamaxed Pokemon's are all Max Moves. */
 const moveNow = (b, who, id) => {
 	const f = who === 0 ? b.team[b.ti] : null;
+	if (who === 1 && b.raid) return gmaxName(MOVE_LIST[id], b.foes[b.fi].form);
 	return f?.giant ? maxMove(MOVE_LIST[id], f.giga ? f.giant : null, f.types[0]) : MOVE_LIST[id];
 };
 const usesLeft = (b, who, id) => {
@@ -17006,26 +17540,29 @@ function expected(b, who, id) {
 		dmg: 0,
 		eff: 1
 	};
-	const eff = effect(m.t, d.types);
+	const by = effect(m.t, d.types), eff = who === 0 && b.setup.alone && by > 0 ? Math.max(1, by) : by;
 	const raw = (2 * a.lv / 5 + 2) * m.p * (stepped(a.atk, a.steps[0]) / stepped(d.def, d.steps[1])) / 50 + 2;
 	return {
 		eff,
-		dmg: Math.max(eff > 0 ? 1 : 0, Math.round(raw * (a.types.includes(m.t) ? 1.5 : 1) * eff * (a.status === "burn" ? .75 : 1) * (b.open[who === 0 ? 1 : 0] ? 1.5 : 1) * (who === 1 && b.setup.rule?.id === "ground" && m.t === b.setup.rule.type ? GROUND_MULT : 1) * (eff > 1 && a.gear === "expert-belt" ? BELT : 1) * (who === 1 && b.setup.rule?.id === "awe" && a.hp * 2 <= a.max ? AWE.hits : 1) * (who === 0 && b.raid && b.raid.wall > 0 ? WALL_TAKES : 1)))
+		dmg: Math.max(eff > 0 ? 1 : 0, Math.round(raw * (a.types.includes(m.t) ? 1.5 : 1) * eff * (a.status === "burn" ? .75 : 1) * (b.open[who === 0 ? 1 : 0] ? 1.5 : 1) * (who === 1 && b.setup.rule?.id === "ground" && m.t === b.setup.rule.type ? GROUND_MULT : 1) * (eff > 1 && a.gear === "expert-belt" ? BELT : 1) * (who === 1 && b.setup.rule?.id === "awe" && a.hp * 2 <= a.max ? AWE.hits : 1) * (who === 1 && b.setup.alone ? ALONE_HITS : 1) * (who === 0 && b.raid && b.raid.wall > 0 && m.g !== "pierce" ? WALL_TAKES : 1)))
 	};
 }
 /** What the foe does next. It is decided before you choose, so you can see it coming. */
 function decide(b) {
 	const f = b.foes[b.fi], me = b.team[b.ti];
+	const short = b.setup.rule?.id === "judge";
 	const smart = b.setup.kind === "trainer" || b.setup.rarity === "R" || b.setup.rarity === "L";
 	const w = f.kit.filter((id) => usesLeft(b, 1, id) > 0).map((id) => {
 		const m = MOVE_LIST[id], e = expected(b, 1, id);
 		let n = 0;
 		if (m.kind === "light") n = 40;
-		else if (m.kind === "heavy") n = b.lastHeavy || b.turn < 2 ? 0 : 46;
+		else if (m.kind === "heavy") n = b.lastHeavy || b.turn < 2 && !short ? 0 : 46;
 		else if (m.kind === "guard") n = b.guardedLast[1] ? 0 : 8;
 		else if (m.kind === "heal") n = f.hp < f.max * .45 ? 40 : 0;
 		else if (m.kind === "status") n = m.st ? me.status ? 0 : 20 : 10;
 		else n = b.turn < 4 ? 16 : 5;
+		if (short && !m.p) n *= .25;
+		if (short && m.p) n *= Math.max(.2, Math.min(1, e.dmg / Math.max(1, me.hp) * 2));
 		if (m.p) n *= e.eff === 0 ? 0 : smart ? .35 + e.eff * .75 : .8 + e.eff * .2;
 		return [id, n];
 	}).filter(([, n]) => n > 0);
@@ -17049,13 +17586,14 @@ function begin(setup) {
 	}
 	const raid = setup.rule?.id === "raid";
 	if (raid) foes[0].hp = foes[0].max = Math.round(foes[0].max * 2);
-	team[0].fought = true;
+	const first = Math.max(0, team.findIndex((f) => f.hp > 0));
+	team[first].fought = true;
 	const b = {
 		setup,
 		foes,
 		fi: 0,
 		team,
-		ti: 0,
+		ti: first,
 		turn: 1,
 		plan: "",
 		lastHeavy: false,
@@ -17063,7 +17601,7 @@ function begin(setup) {
 		open: [false, false],
 		worn: false,
 		calm: 1,
-		stays: setup.kind === "wild" ? STAYS[setup.rarity ?? "C"] + (setup.edges.includes("steps") ? 2 : 0) : raid ? 15 + (setup.edges.includes("steps") ? 2 : 0) : 99,
+		stays: setup.kind === "wild" ? STAYS[setup.rarity ?? "C"] + (setup.edges.includes("steps") ? 2 : 0) + (setup.alone ? 1 : 0) : raid ? 15 + (setup.edges.includes("steps") ? 2 : 0) : 99,
 		freeSwitch: setup.edges.includes("arbor"),
 		shield: setup.edges.includes("sleep"),
 		spent: [],
@@ -17078,8 +17616,29 @@ function begin(setup) {
 		} } : {}
 	};
 	b.plan = decide(b);
+	if (setup.rule?.id === "judge") b.judge = pair(b);
 	return b;
 }
+const pair = (b) => ({
+	t: 0,
+	mind: [0, 0],
+	skill: [0, 0],
+	from: [b.team[b.ti].hp / b.team[b.ti].max, b.foes[b.fi].hp / b.foes[b.fi].max]
+});
+const askOf = (id) => {
+	const k = MOVE_LIST[id].kind;
+	return MOVE_LIST[id].p ? "strike" : k === "guard" || k === "heal" ? "guard" : "plot";
+};
+/** The Palace: which of the three it can do at all now. */
+const canAsk = (b) => {
+	const f = b.team[b.ti], open = (id) => usesLeft(b, 0, id) > 0 && !(MOVE_LIST[id].kind === "guard" && b.guardedLast[0]);
+	return ASKS.map((a) => f.kit.some((id) => askOf(id) === a && open(id)));
+};
+/** ...and the chance of each answer, were you to ask for `ask`. */
+const askOdds = (b, ask) => {
+	const f = b.team[b.ti];
+	return answers(f.mood ?? "steady", f.hp * 2 < f.max, ask, canAsk(b));
+};
 /** The chance (0 to 1) that this ball holds it now. The screen shows it before you throw. */
 function catchChance(b, ball) {
 	if (b.setup.kind !== "wild") return 0;
@@ -17100,6 +17659,27 @@ function catchChance(b, ball) {
 	return Math.min(.97, CATCH_BASE[b.setup.rarity ?? "C"] * (k[ball] ?? 1) * (1 + 2.2 * (1 - f.hp / f.max)) * (f.status === "slp" ? 1.8 : f.status ? 1.4 : 1) * b.calm * (b.setup.rule?.id !== "awe" ? 1 : f.hp * 2 <= f.max ? AWE.below : AWE.above));
 }
 const clampStep = (n) => Math.max(-3, Math.min(3, n));
+/** A battle to change without touching the one before it. Only what a turn writes to is copied: a year of trips is run again whenever the game is worked out. */
+const copyOf = (f) => ({
+	...f,
+	used: { ...f.used },
+	steps: [...f.steps]
+});
+const copy = (b) => ({
+	...b,
+	foes: b.foes.map(copyOf),
+	team: b.team.map(copyOf),
+	guardedLast: [...b.guardedLast],
+	open: [...b.open],
+	spent: [...b.spent],
+	...b.raid ? { raid: { ...b.raid } } : {},
+	...b.judge ? { judge: {
+		t: b.judge.t,
+		mind: [...b.judge.mind],
+		skill: [...b.judge.skill],
+		from: [...b.judge.from]
+	} } : {}
+});
 /** One choice, and everything that follows from it. `act`: m0-m3 a move, s0-s5 send that one, b:<ball> throw, e:<berry> offer, run. */
 function step(prev, act) {
 	const no = {
@@ -17108,7 +17688,7 @@ function step(prev, act) {
 		ok: false
 	};
 	if (prev.over) return no;
-	const b = structuredClone(prev);
+	const b = copy(prev);
 	const beats = [];
 	const me = () => b.team[b.ti], foe = () => b.foes[b.fi];
 	const at = (who) => who === 0 ? me() : foe();
@@ -17137,6 +17717,7 @@ function step(prev, act) {
 		});
 	};
 	if (act[0] === "s") {
+		if (b.setup.rule?.id === "judge") return no;
 		const i = Number(act.slice(1));
 		if (!b.team[i] || b.team[i].hp <= 0 || i === b.ti || b.worn) return no;
 		const forced = b.mustSwitch, free = forced || b.freeSwitch;
@@ -17166,6 +17747,19 @@ function step(prev, act) {
 			};
 		}
 	} else if (b.mustSwitch && act !== "run") return no;
+	/** Its three turns are up, or it fell: it is itself again. */
+	const calmDown = () => {
+		const f = me();
+		if (!f.base) return;
+		reshape(f, f.base);
+		delete f.base;
+		delete f.mega;
+		beats.push({
+			b: "mega",
+			on: false,
+			form: f.form
+		});
+	};
 	if (act === "run") {
 		end("left");
 		return {
@@ -17176,7 +17770,7 @@ function step(prev, act) {
 	}
 	if (act[0] === "d") {
 		const id = me().kit[Number(act.slice(1))];
-		if (!b.raid || b.raid.used || !id) return no;
+		if (!b.raid || b.raid.used || !id || me().base) return no;
 		const f = me();
 		b.raid.used = true;
 		b.raid.giant = 3;
@@ -17192,6 +17786,34 @@ function step(prev, act) {
 			max: f.max
 		});
 		act = "m" + act.slice(1);
+	}
+	let evolved = false;
+	if (b.setup.rule?.id === "mood" && (act[0] === "m" || act[0] === "o")) {
+		const ask = act[0] === "o" ? ASKS[Number(act.slice(1))] : void 0, can = canAsk(b);
+		if (!ask || !can[ASKS.indexOf(ask)]) return no;
+		let x = r3(b, "mood");
+		const did = ASKS[askOdds(b, ask).findIndex((p) => (x -= p) < 0)] ?? ask, f = me();
+		const from = f.kit.filter((id) => askOf(id) === did && usesLeft(b, 0, id) > 0 && !(MOVE_LIST[id].kind === "guard" && b.guardedLast[0]));
+		const sense = from.map((id) => did === "strike" ? expected(b, 0, id).dmg ** 2 + 1 : MOVE_LIST[id].kind === "heal" ? f.hp * 2 < f.max ? 5 : .05 : MOVE_LIST[id].st ? foe().status ? .05 : 2 : 1);
+		let y = r3(b, "mood-move") * sense.reduce((p, q) => p + q, 0);
+		if (did !== ask) beats.push({
+			b: "own",
+			ask,
+			did
+		});
+		act = "m" + f.kit.indexOf(from[sense.findIndex((s) => (y -= s) < 0)] ?? from[0]);
+	}
+	if (act[0] === "g") {
+		const [, k, w] = /^g(\d)(?:\.(\d))?$/.exec(act) ?? [], to = me().megas?.[Number(w ?? 0)];
+		if (k === void 0 || !to || !canMega(b)) return no;
+		toMega(me(), to);
+		b.megaUsed = evolved = true;
+		beats.push({
+			b: "mega",
+			on: true,
+			form: to
+		});
+		act = "m" + k;
 	}
 	const move = act[0] === "m" ? me().kit[Number(act.slice(1))] : void 0;
 	if (act[0] === "m" && (!move || usesLeft(b, 0, move) <= 0 || b.worn || moveNow(b, 0, move).kind === "guard" && b.guardedLast[0])) return no;
@@ -17232,6 +17854,7 @@ function step(prev, act) {
 	}
 	let guard = [false, false];
 	let flinched = [false, false];
+	let sapped = false;
 	const hurt = (who, n) => {
 		const f = at(who);
 		let floor = who === 1 && b.setup.kind === "wild" ? 1 : 0;
@@ -17280,6 +17903,7 @@ function step(prev, act) {
 			who,
 			move: id
 		});
+		if (b.judge) b.judge.mind[who] += m.p ? 1 : m.kind === "guard" ? -1 : 0;
 		if (m.uses !== void 0) f.used[id] = (f.used[id] ?? 0) + 1;
 		if (m.kind === "guard") {
 			guard[who] = true;
@@ -17319,6 +17943,7 @@ function step(prev, act) {
 				who: other,
 				heavy: m.kind === "heavy"
 			});
+			if (b.judge && m.p) b.judge.skill[who]--;
 			if (m.kind === "heavy") b.open[who] = true;
 			return;
 		}
@@ -17327,12 +17952,14 @@ function step(prev, act) {
 				b: "miss",
 				who
 			});
+			if (b.judge && m.p) b.judge.skill[who]--;
 			return;
 		}
 		if (m.p) {
 			const e = expected(b, who, id), crit = r3(b, `crit${who}`) < (f.gear === "lucky-punch" ? PUNCH : 1 / 16);
 			let dmg = Math.round(e.dmg * (.9 + r3(b, `roll${who}`) * .2) * (crit ? 1.5 : 1));
 			if (e.eff > 0) dmg = Math.max(1, dmg);
+			if (b.judge) b.judge.skill[who] += e.eff > 1 ? 2 : e.eff < 1 ? -1 : 1;
 			if (other === 0 && b.shield && dmg > 0) {
 				dmg = Math.ceil(dmg / 2);
 				b.shield = false;
@@ -17388,7 +18015,7 @@ function step(prev, act) {
 			}
 			if (b.raid && e.eff > 0) {
 				if (who === 0 && b.raid.wall > 0) {
-					b.raid.wall = Math.max(0, b.raid.wall - (f.giant ? 2 : 1) - (e.eff > 1 ? 1 : 0));
+					b.raid.wall = Math.max(0, b.raid.wall - (m.g === "break" ? 4 : f.giant ? 2 : 1) - (e.eff > 1 ? 1 : 0));
 					beats.push({
 						b: "wall",
 						n: b.raid.wall
@@ -17416,6 +18043,18 @@ function step(prev, act) {
 				}
 			}
 			if (e.eff === 0) return;
+			if (m.g && b.raid && who === 0) {
+				if (m.g === "linger") b.raid.linger = 4;
+				else if (m.g === "mend") {
+					b.team.forEach((x) => {
+						if (x.hp > 0) x.hp = Math.min(x.max, x.hp + Math.round(x.max * GMAX_MEND));
+					});
+					beats.push({
+						b: "mend",
+						hp: b.team.map((x) => x.hp)
+					});
+				} else if (m.g === "sap") sapped = true;
+			}
 			if (other === 1 && b.setup.kind === "wild" && hp <= 1) {
 				b.worn = true;
 				beats.push({ b: "worn" });
@@ -17458,7 +18097,7 @@ function step(prev, act) {
 		}
 	};
 	const plan = b.plan;
-	const rank = (who, id) => (moveNow(b, who, id).kind === "guard" ? 2 : moveNow(b, who, id).first ? 1 : 0) * 1e6 + speedOf(at(who));
+	const rank = (who, id) => (moveNow(b, who, id).kind === "guard" ? 2 : moveNow(b, who, id).first || who === 0 && evolved ? 1 : 0) * 1e6 + speedOf(at(who));
 	if (move) if (rank(0, move) >= rank(1, plan)) {
 		act1(0, move);
 		act1(1, plan);
@@ -17467,7 +18106,7 @@ function step(prev, act) {
 		act1(0, move);
 	}
 	else act1(1, plan);
-	b.lastHeavy = MOVE_LIST[plan].kind === "heavy";
+	b.lastHeavy = MOVE_LIST[plan].kind === "heavy" || sapped;
 	b.guardedLast = guard;
 	if (!b.worn) for (const who of [0, 1]) {
 		const f = at(who);
@@ -17485,6 +18124,30 @@ function step(prev, act) {
 				beats.push({ b: "worn" });
 			}
 		}
+	}
+	if (b.raid?.linger && foe().hp > 0) {
+		b.raid.linger--;
+		const before = foe().hp, hp = hurt(1, Math.max(1, Math.round(foe().max / 24)));
+		if (before > hp) beats.push({
+			b: "chip",
+			who: 1,
+			dmg: before - hp,
+			hp,
+			st: "burn"
+		});
+	}
+	if (b.judge && me().hp > 0 && foe().hp > 0 && ++b.judge.t >= 3) {
+		const j = b.judge, left = [me().hp / me().max / Math.max(.01, j.from[0]), foe().hp / foe().max / Math.max(.01, j.from[1])];
+		const mind = marks(j.mind[0], j.mind[1]), skill = marks(j.skill[0], j.skill[1]), body = marks(Math.round(left[0] * 100), Math.round(left[1] * 100));
+		const mine = mind[0] + skill[0] + body[0], out = mine > 3 || mine === 3 && left[0] >= left[1] ? 1 : 0;
+		beats.push({
+			b: "judge",
+			mind,
+			skill,
+			body,
+			out
+		});
+		at(out).hp = 0;
 	}
 	if (foe().hp <= 0) {
 		beats.push({
@@ -17512,6 +18175,7 @@ function step(prev, act) {
 		});
 	}
 	if (b.raid?.giant && (--b.raid.giant === 0 || me().hp <= 0)) shrink();
+	if (me().base && (me().mega < 99 && --me().mega <= 0 || me().hp <= 0)) calmDown();
 	if (me().hp <= 0) {
 		beats.push({
 			b: "faint",
@@ -17526,8 +18190,19 @@ function step(prev, act) {
 				ok: true
 			};
 		}
-		b.mustSwitch = !b.worn;
+		if (b.judge) {
+			b.ti = b.team.findIndex((f) => f.hp > 0);
+			me().fought = true;
+			b.guardedLast[0] = false;
+			b.open[0] = false;
+			beats.push({
+				b: "send",
+				who: 0,
+				i: b.ti
+			});
+		} else b.mustSwitch = !b.worn;
 	}
+	if (b.judge && beats.some((x) => x.b === "faint")) b.judge = pair(b);
 	b.turn++;
 	if (b.setup.kind === "wild" && !b.worn || b.raid) {
 		b.stays--;
@@ -17571,12 +18246,19 @@ const ranOn = (f) => typeof f.body?.cardioMin === "number" ? f.body.cardioMin >=
 //#endregion
 //#region src/game-core/quests.ts
 const LAIR_N = 2e10;
+/** From here on a try that fails teaches by the damage it did (trips.ts lossXp). A number below is a try from before, and pays what it paid. */
+const LAIR_FAIR_N = 25e9;
 const TRIES$2 = 1e3;
 const isLairTrip = (n) => n >= 2e10 && n < 3e10;
-const readLairNumber = (n) => isLairTrip(n) ? {
-	quest: Math.floor((n - LAIR_N) / TRIES$2),
-	tries: (n - LAIR_N) % TRIES$2
-} : null;
+function readLairNumber(n) {
+	if (!isLairTrip(n)) return null;
+	const old = n < LAIR_FAIR_N, x = n - (old ? LAIR_N : LAIR_FAIR_N);
+	return {
+		quest: Math.floor(x / TRIES$2),
+		tries: x % TRIES$2,
+		...old ? { old: true } : {}
+	};
+}
 /** Signs to find before the lair: more for the two whose stories hold the others together. */
 const signsFor = (key) => key === "red-chain" || key === "azure-flute" ? 5 : 3;
 const noQuests = () => ({
@@ -17690,10 +18372,34 @@ const ARENAS = {
 		line: "See who is next. Choose who to save.",
 		place: "cliff",
 		badges: 7
+	},
+	arena: {
+		name: "Battle Arena",
+		line: "Three turns, then the judges.",
+		place: "canyon",
+		badges: 9
+	},
+	palace: {
+		name: "Battle Palace",
+		line: "You ask. They decide.",
+		place: "flowers",
+		badges: 11
+	},
+	pike: {
+		name: "Battle Pike",
+		line: "Three doors, and one true hint each.",
+		place: "marsh",
+		badges: 13
+	},
+	pyramid: {
+		name: "Battle Pyramid",
+		line: "How far down, with what you find?",
+		place: "ruins",
+		badges: 16
 	}
 };
 const ARENA_IDS = Object.keys(ARENAS);
-/** One-time prizes, by the most fights won in one run. */
+/** One-time prizes, by the most fights won in one run. The last is each hall's own (TOP_PRIZE). */
 const ARENA_PRIZES = [
 	{
 		at: 3,
@@ -17711,6 +18417,18 @@ const ARENA_PRIZES = [
 		items: [["comet-shard", 1]]
 	}
 ];
+/** What only this hall gives, for the first run won to its end. */
+const TOP_PRIZE = {
+	tower: ["comet-shard", 1],
+	factory: ["amulet-coin", 1],
+	dome: ["lucky-punch", 1],
+	arena: ["expert-belt", 1],
+	palace: ["soothe-bell", 1],
+	pike: ["old-charm", 1],
+	pyramid: ["rocky-helmet", 1]
+};
+const prizeOf = (id, p) => p.at === 7 ? [TOP_PRIZE[id]] : p.items;
+const hallTier = (s) => s.clears > 0 ? 1 : 0;
 const ARENA_N = 1e10;
 /** Below the lairs' numbers (quests.ts). */
 const isArenaTrip = (n) => n >= 1e10 && n < 2e10;
@@ -17723,7 +18441,7 @@ function readArenaNumber(n) {
 		round
 	} : null;
 }
-const bulk$1 = (id) => baseOf(id).reduce((a, b) => a + b, 0);
+const bulk = (id) => baseOf(id).reduce((a, b) => a + b, 0);
 /** Everyone who turns up here: whole species, no legends, no passing forms, weakest first. */
 let field = null;
 const everyone = () => field ??= Object.keys(SPECIES).filter((id) => {
@@ -17731,7 +18449,7 @@ const everyone = () => field ??= Object.keys(SPECIES).filter((id) => {
 	return !s.f && (SPECIES[s.b ?? id] ?? s).r !== "L" && !s.e;
 }).map((id) => ({
 	id,
-	b: bulk$1(id)
+	b: bulk(id)
 })).sort((a, b) => a.b - b.b || (a.id < b.id ? -1 : 1));
 /** `n` of them within these strengths, no two of one type first. */
 function draw(seed, n, lo, hi) {
@@ -17751,8 +18469,8 @@ const at = (form, uid) => ({
 	kit: kitOf(form, 50)
 });
 /** Who waits on this floor: stronger as you climb, and the Frontier Brain on the last. */
-function arenaFoes(k) {
-	const last = k.round === 6, lo = last ? 345 : 205 + k.round * 20, hi = last ? 420 : 268 + k.round * 20;
+function arenaFoes(k, tier = 0) {
+	const last = k.round === 6, up = k.id === "arena" ? 46 : 0, lo = last ? 345 + up + tier * 25 : 205 + up + k.round * 20 + tier * 30, hi = last ? 420 + up + tier * 60 : 268 + up + k.round * 20 + tier * 30;
 	return draw(`arena:${k.id}:${k.run}:${k.round}`, 3, lo, hi).map((f, i) => at(f, `foe-${i}`));
 }
 /** The six on the Factory's shelf for this run. */
@@ -17761,7 +18479,11 @@ const rentals = (run) => draw(`rent:${run}`, 6, 270, 350).map((f, i) => at(f, `r
 const brainOf = (id) => ({
 	tower: "Anabel",
 	factory: "Noland",
-	dome: "Tucker"
+	dome: "Tucker",
+	arena: "Greta",
+	palace: "Spenser",
+	pike: "Lucy",
+	pyramid: "Brandon"
 })[id];
 /** One of the legends: a squad may hold one of them, no more, or the Tower is no contest. */
 const isLegend = (form) => {
@@ -17776,17 +18498,113 @@ const freshArena = () => ({
 	squad: null,
 	offer: []
 });
-const same = (a, b) => a.length === b.length && a.every((x) => b.some((y) => y.uid === x.uid && y.form === x.form));
+const same = (a, b) => a.length === b.length && a.every((x) => b.some((y) => y.uid === x.uid && y.form === x.form && y.mood === x.mood));
 /** May these three go into this fight? The same as before, in any order; in the Factory, one of them may be new. `mine`: whether a Pokemon is the player's. */
 function arenaSquadOk(id, s, squad, mine) {
 	if (squad.length !== 3 || new Set(squad.map((e) => e.uid)).size !== 3 || squad.some((e) => e.lv !== 50)) return false;
 	if (squad.filter((e) => isLegend(e.form)).length > 1) return false;
+	if (id === "palace" ? squad.some((e) => !e.mood) : squad.some((e) => e.mood)) return false;
 	if (id === "dome") return squad.every((e) => mine(e) && (s.used?.[e.uid] ?? 0) < 4);
-	if (id === "tower") return s.squad ? same(squad, s.squad) : squad.every(mine);
+	if (id === "tower" || id === "arena" || id === "palace") return s.squad ? same(squad, s.squad) : squad.every(mine);
 	if (!s.squad) return squad.every((e) => rentals(s.run).some((r) => r.uid === e.uid && r.form === e.form));
 	const kept = squad.filter((e) => s.squad.some((x) => x.uid === e.uid && x.form === e.form)), fresh = squad.filter((e) => !kept.includes(e));
 	return fresh.length <= 1 && fresh.every((e) => s.offer.some((x) => x.uid === e.uid && x.form === e.form));
 }
+const roams = (id) => id === "pike" || id === "pyramid";
+const some$1 = (seed, n, lo, hi) => draw(seed, n, lo, hi).map((f, i) => at(f, `foe-${i}`));
+function roomOf(k, way, tier = 0) {
+	if (!roams(k.id) || way < 0 || way > 2) return null;
+	const up = tier * 25, seed = `arena:${k.id}:${k.run}:${k.round}:${way}`;
+	if (k.round === 6) return way === 0 ? {
+		kind: "brain",
+		foes: k.id === "pike" ? some$1(seed, 3, 320 + up, 400 + up) : some$1(seed, 3, 290 + up, 370 + up),
+		finds: []
+	} : null;
+	if (k.id === "pike") {
+		const d = doorsOf$1(k.run, k.round)[way];
+		return {
+			kind: d.kind,
+			foes: d.kind === "one" ? some$1(seed, 2, 215 + k.round * 10 + up, 275 + k.round * 10 + up) : d.kind === "giant" ? some$1(seed, 1, 340 + up, 420 + up) : [],
+			finds: []
+		};
+	}
+	const w = WAY_IDS[way], lo = (w === "dim" ? 270 : 210) + k.round * 12 + up;
+	return {
+		kind: w,
+		foes: some$1(seed, WAYS[w].foes, lo, lo + 60),
+		finds: findsOn(k.run, k.round, w)
+	};
+}
+/** The three as they walk into the next room: as the last one left them, after anything found has been used on them. Null when something used was not there, or did nothing. */
+function prepared(s, use = []) {
+	let squad = s.squad ?? [], pack = [...s.pack ?? []];
+	for (const [f, uid] of use) {
+		const at = pack.indexOf(f), e = squad.find((x) => x.uid === uid), to = at >= 0 && e ? applyFind(e, f) : null;
+		if (!to) return null;
+		pack = pack.filter((_, i) => i !== at);
+		squad = squad.map((x) => x.uid === uid ? to : x);
+	}
+	return {
+		squad,
+		pack
+	};
+}
+/** Do these three walk in as the run has them, in any order? The first room of a run takes three in full health. */
+const wornSame = (a, b) => a.length === 3 && (b ? same(a, b) && a.every((x) => {
+	const y = b.find((z) => z.uid === x.uid);
+	return (x.hp ?? 1) === (y.hp ?? 1) && x.st === y.st;
+}) : a.every((x) => x.hp === void 0 && !x.st));
+/** A room of the Pike with nobody in it: what it does to the three, what it pays, and how many halls it is worth. */
+function quietRoom(kind, squad, k) {
+	if (kind === "rest") {
+		const fell = squad.find((e) => e.hp === 0);
+		return {
+			squad: squad.map((e) => tidy(e.hp === 0 ? {
+				...e,
+				...e === fell ? { hp: PIKE_REST } : {}
+			} : {
+				...e,
+				st: void 0,
+				hp: Math.min(1, (e.hp ?? 1) + PIKE_REST)
+			})),
+			coins: 0,
+			halls: 1
+		};
+	}
+	if (kind === "ail") {
+		const st = ailOf(k.run, k.round);
+		return {
+			squad: squad.map((e, i) => e.hp === 0 ? e : tidy({
+				...e,
+				hp: Math.max(.05, (e.hp ?? 1) - PIKE_AIL),
+				st: e.st ?? (i === squad.findIndex((x) => x.hp !== 0) ? st : void 0)
+			})),
+			coins: 0,
+			halls: 1
+		};
+	}
+	if (kind === "skip") return {
+		squad,
+		coins: 0,
+		halls: Math.min(2, 6 - k.round)
+	};
+	return {
+		squad,
+		coins: 90,
+		halls: 1
+	};
+}
+/** The three as a fight left them. */
+const wornBy = (squad, team) => squad.map((e) => {
+	const f = team.find((x) => x.uid === e.uid);
+	return tidy({
+		...e,
+		hp: f.hp / f.max,
+		st: f.status && f.status !== "slp" ? f.status : void 0
+	});
+});
+/** What a floor of the Pyramid adds to the pot. */
+const potOf = (kind) => kind === "brain" ? 300 : WAYS[kind]?.pay ?? 0;
 /** One of the beaten, as it would join: it needs a name of its own that no later trade can repeat. */
 const tradeIn = (e, k) => ({
 	...e,
@@ -17795,18 +18613,26 @@ const tradeIn = (e, k) => ({
 //#endregion
 //#region src/game-core/gymfight.ts
 const GYM_N = 1e6;
+/**
+* Challenges made since the teams were written down count from here. A number below it is a fight against the older rule, whose levels followed yours and fell
+* with your work: the record holds the levels it was fought at, so it is replayed and paid exactly as it was.
+*/
+const GYM_FIXED_N = 5e9;
+/** From here a loss teaches by how far it got (trips.ts lossXp). A number between the two is a fight whose loss paid half a win however it went, and still does. */
+const GYM_FAIR_N = 7e9;
 const SLOTS = 16, TRIES = 1e3;
 /** Below the Frontier's numbers (arena.ts). */
 const isGymTrip = (n) => n >= 1e6 && n < 1e10;
-const gymNumber = (g) => GYM_N + ((g.lap * LEAGUES.length + g.league) * SLOTS + g.slot) * TRIES + g.tries % TRIES;
+const gymNumber = (g) => (g.old ? GYM_N : g.flat ? GYM_FIXED_N : GYM_FAIR_N) + ((g.lap * LEAGUES.length + g.league) * SLOTS + g.slot) * TRIES + g.tries % TRIES;
 function readGymNumber(n) {
 	if (!isGymTrip(n)) return null;
-	const x = n - GYM_N, at = Math.floor(x / TRIES), l = Math.floor(at / SLOTS);
+	const old = n < GYM_FIXED_N, flat = !old && n < 7e9, x = n - (old ? GYM_N : flat ? GYM_FIXED_N : GYM_FAIR_N), at = Math.floor(x / TRIES), l = Math.floor(at / SLOTS);
 	return {
 		league: l % LEAGUES.length,
 		slot: at % SLOTS,
 		lap: Math.floor(l / LEAGUES.length),
-		tries: x % TRIES
+		tries: x % TRIES,
+		...old ? { old: true } : flat ? { flat: true } : {}
 	};
 }
 const gymLeader = (g) => {
@@ -17834,213 +18660,179 @@ function lessonOf(league, slot) {
 	if (!l || slot < l.gyms.length) return ORDER[slot] ?? "whole";
 	return slot >= lineup(l).length - 1 ? "giant" : FOUR[slot - l.gyms.length] ?? "whole";
 }
-/** The Pokemon each is known for, in the order of their league's lineup. */
-const ACES = [
+/**
+* Every leader's team, and the level of the one they are known for (the last). Written down, never worked out: the same three stand there however often you
+* come back, whatever you did meanwhile and however strong you are. What changes between two tries is you.
+* A record of a win names this team, so a team already met must not be changed.
+*/
+const TEAMS = [
 	[
-		"onix",
-		"starmie",
-		"raichu",
-		"vileplume",
-		"weezing",
-		"alakazam",
-		"arcanine",
-		"rhydon",
-		"lapras",
-		"machamp",
-		"gengar",
-		"dragonite",
-		"pidgeot"
+		"geodude onix 10",
+		"psyduck staryu 13",
+		"elekid magnemite raichu 17",
+		"parasect weepinbell vileplume 20",
+		"weepinbell beedrill weezing 22",
+		"hypno starmie alakazam 24",
+		"ninetales flareon arcanine 28",
+		"nidoqueen golem rhydon 33",
+		"glaceon dewgong lapras 35",
+		"poliwrath hitmontop machamp 38",
+		"dusknoir froslass gengar 41",
+		"flygon kingdra dragonite 43",
+		"slowbro marowak pidgeot-mega 46"
 	],
 	[
-		"blastoise",
-		"dewgong",
-		"venusaur",
-		"alakazam",
-		"dragonite"
+		"omastar kabutops blastoise 47",
+		"delibird glalie dewgong 48",
+		"victreebel parasect venusaur 49",
+		"slowking hypno alakazam 50",
+		"slowking exeggutor dragonite-mega 53"
 	],
 	[
-		"pidgeot",
-		"scizor",
-		"miltank",
-		"gengar",
-		"poliwrath",
-		"steelix",
-		"mamoswine",
-		"kingdra",
-		"xatu",
-		"crobat",
-		"machamp",
-		"houndoom",
-		"dragonite"
+		"ledian jumpluff pidgeot 50",
+		"ariados butterfree scizor 51",
+		"farfetchd furret miltank 52",
+		"mismagius froslass gengar 53",
+		"hitmontop hitmonchan poliwrath 54",
+		"mawile forretress steelix 55",
+		"delibird lapras mamoswine 56",
+		"altaria dragalge kingdra 58",
+		"slowking slowbro xatu 59",
+		"nidoking victreebel crobat 60",
+		"poliwrath hitmontop machamp 61",
+		"absol crawdaunt houndoom 62",
+		"magnezone fearow dragonite-mega 64"
 	],
 	[
-		"probopass",
-		"hariyama",
-		"manectric",
-		"torkoal",
-		"slaking",
-		"altaria",
-		"solrock",
-		"milotic",
-		"absol",
-		"dusknoir",
-		"walrein",
-		"salamence",
-		"metagross"
+		"shuckle sudowoodo probopass 57",
+		"medicham blaziken hariyama 58",
+		"raichu lanturn manectric 59",
+		"camerupt magcargo torkoal 60",
+		"linoone noctowl slaking 61",
+		"masquerain delibird altaria 62",
+		"lunatone mrmime solrock 63",
+		"ludicolo sharpedo milotic 65",
+		"crawdaunt cacturne absol 66",
+		"spiritomb rotom dusknoir 67",
+		"froslass dewgong walrein 67",
+		"flygon kingdra salamence 68",
+		"alakazam octillery metagross-mega 68"
 	],
 	[
-		"rampardos",
-		"roserade",
-		"lucario",
-		"floatzel",
-		"mismagius",
-		"bastiodon",
-		"froslass",
-		"electivire",
-		"drapion",
-		"hippowdon",
-		"magmortar",
-		"bronzong",
-		"garchomp"
+		"probopass omastar rampardos 63",
+		"abomasnow exeggutor roserade 64",
+		"medicham hitmonchan lucario 65",
+		"tentacruel gorebyss floatzel 66",
+		"dusknoir spiritomb mismagius 67",
+		"forretress bronzong bastiodon 68",
+		"cloyster abomasnow froslass-mega 69",
+		"magnezone lanturn electivire 71",
+		"forretress vespiquen drapion 72",
+		"dugtrio flygon hippowdon 73",
+		"blaziken camerupt magmortar 73",
+		"slowking hypno bronzong 74",
+		"swampert torterra garchomp-mega 76"
 	],
 	[
-		"simisage",
-		"watchog",
-		"leavanny",
-		"zebstrika",
-		"excadrill",
-		"swanna",
-		"beartic",
-		"haxorus",
-		"chandelure",
-		"bisharp",
-		"gothitelle",
-		"conkeldurr",
-		"volcarona"
+		"amoonguss victreebel simisage 69",
+		"farfetchd wigglytuff watchog 70",
+		"masquerain escavalier leavanny 71",
+		"raichu emolga zebstrika 72",
+		"sandslash claydol excadrill 73",
+		"mothim tropius swanna 74",
+		"glalie cloyster beartic 75",
+		"flygon altaria haxorus 77",
+		"gengar spiritomb chandelure 78",
+		"spiritomb scrafty bisharp 79",
+		"beheeyem lunatone gothitelle 79",
+		"hitmontop breloom conkeldurr 80",
+		"claydol aerodactyl volcarona 82"
 	],
 	[
-		"vivillon",
-		"tyrantrum",
-		"lucario",
-		"gogoat",
-		"heliolisk",
-		"sylveon",
-		"slowking",
-		"avalugg",
-		"pyroar",
-		"clawitzer",
-		"aegislash",
-		"noivern",
-		"gardevoir"
+		"beautifly mothim vivillon 75",
+		"armaldo probopass tyrantrum 76",
+		"toxicroak hitmonlee lucario 77",
+		"tropius roserade gogoat 78",
+		"lanturn rotom heliolisk 79",
+		"dedenne mrmime sylveon 80",
+		"chimecho bronzong slowking 81",
+		"delibird jynx avalugg 82",
+		"magcargo heatmor pyroar 83",
+		"qwilfish basculin clawitzer 84",
+		"skarmory forretress aegislash 84",
+		"druddigon kingdra noivern 85",
+		"serperior malamar gardevoir-mega 87"
 	],
 	[
-		"gumshoos",
-		"araquanid",
-		"salazzle",
-		"lurantis",
-		"vikavolt",
-		"ribombee",
-		"persian-alola",
-		"mudsdale",
-		"crabominable",
-		"lycanroc",
-		"palossand",
-		"toucannon",
-		"lycanroc"
+		"kecleon diggersby gumshoos 80",
+		"whiscash toxapex araquanid 81",
+		"torkoal magcargo salazzle 82",
+		"tropius ferrothorn lurantis 83",
+		"emolga ampharos vikavolt 84",
+		"azumarill dedenne ribombee 85",
+		"crawdaunt cacturne persian-alola 86",
+		"quagsire dugtrio-alola mudsdale 87",
+		"hitmonchan hitmonlee crabominable 88",
+		"crustle armaldo lycanroc 88",
+		"aegislash cofagrigus palossand 89",
+		"skarmory vespiquen toucannon 89",
+		"tentacruel klefki lycanroc 91"
 	],
 	[
-		"eldegoss",
-		"drednaw",
-		"centiskorch",
-		"machamp",
-		"alcremie",
-		"coalossal",
-		"obstagoon",
-		"duraludon",
-		"gengar",
-		"lapras",
-		"grimmsnarl",
-		"dubwool",
-		"charizard"
+		"maractus cherrim eldegoss 85",
+		"araquanid dracovish drednaw 86",
+		"salazzle turtonator centiskorch 86",
+		"lucario throh machamp 87",
+		"wigglytuff aromatisse alcremie 88",
+		"probopass corsola coalossal 89",
+		"sableye cacturne obstagoon 90",
+		"dracozolt flapple duraludon 91",
+		"aegislash cofagrigus gengar 92",
+		"sandslash-alola crabominable lapras 92",
+		"persian-alola skuntank grimmsnarl 93",
+		"raticate castform dubwool 93",
+		"raticate-alola cacturne charizard-megax 95"
 	],
 	[
-		"lokix",
-		"sudowoodo",
-		"bellibolt",
-		"crabominable",
-		"dudunsparce",
-		"houndstone",
-		"espathra",
-		"cetitan",
-		"clodsire",
-		"tinkaton",
-		"flamigo",
-		"baxcalibur",
-		"glimmora"
+		"illumise vivillon lokix 89",
+		"wormadam parasect sudowoodo 90",
+		"plusle toxtricity bellibolt 91",
+		"mantine bibarel crabominable 92",
+		"linoone zoroark-hisui dudunsparce 93",
+		"trevenant aegislash houndstone 94",
+		"gothitelle veluza espathra 95",
+		"aurorus arctozolt cetitan 96",
+		"stunfisk-galar quagsire clodsire 97",
+		"forretress bronzong tinkaton 97",
+		"oricorio cramorant flamigo 98",
+		"appletun dracovish baxcalibur 98",
+		"bronzong runerigus glimmora-mega 100"
 	]
 ];
-/** The first two gyms, where a new trainer has two or three small Pokemon. */
-const FIRST = {
-	0: ["geodude", "onix"],
-	1: ["psyduck", "staryu"]
+const read = (league, slot) => {
+	const x = TEAMS[league]?.[slot]?.split(" ");
+	return x ? {
+		lv: Number(x.pop()),
+		team: x
+	} : null;
 };
-const lineOf = (id) => SPECIES[SPECIES[id].b ?? id] ?? SPECIES[id];
-/** Everyone a leader of this type could send: whole species of that type, no legends and no passing forms. */
-const ofType = (type, gen) => Object.keys(SPECIES).filter((id) => {
-	const s = SPECIES[id];
-	return !s.f && (s.t === type || s.t2 === type) && (lineOf(id).g ?? 99) <= gen && lineOf(id).r !== "L";
-});
-const bulk = (id) => baseOf(id).reduce((a, b) => a + b, 0);
-const teams = /* @__PURE__ */ new Map();
 /** Who they send, in order; the last is the one they are known for. Two for the first two gyms, three after. */
-function leaderTeam(league, slot) {
-	const key = `${league}:${slot}`, was = teams.get(key);
-	if (was) return was;
-	const l = gymLeader({
-		league,
-		slot
-	});
-	if (!l) return [];
-	const gen = LEAGUES[league].region ?? 1, r = rng(`gym:${key}`);
-	const first = league === 0 ? FIRST[slot] : void 0;
-	if (first) {
-		teams.set(key, first);
-		return first;
-	}
-	const named = ACES[league]?.[slot], ace = named && SPECIES[named] ? named : ofType(l.type, gen).sort((a, b) => bulk(b) - bulk(a))[0] ?? "snorlax";
-	const lesson = lessonOf(league, slot), want = 2, out = [];
-	const early = league === 0 && slot < 3, high = slot >= (LEAGUES[league]?.gyms.length ?? 8), champion = slot >= lineup(LEAGUES[league]).length - 1;
-	const fits = (id) => id !== ace && lineOf(id) !== lineOf(ace) && (early ? Boolean(SPECIES[id].e) && bulk(id) <= 290 : bulk(id) <= Math.max(bulk(ace), 320) && bulk(id) >= (high ? 280 : 230) && (!SPECIES[id].e || league === 0 && slot < 5));
-	const kinds = champion ? [...new Set(LEAGUES[league].gyms.map((x) => x.type))] : [l.type];
-	let from = [];
-	for (let g = gen; g <= 9 && from.length < 3; g++) from = [...new Set(kinds.flatMap((k) => ofType(k, g)))].filter(fits);
-	while (out.length < want && from.length) {
-		const two = lesson === "cover" || lesson === "whole" ? from.filter((id) => SPECIES[id].t2 && !out.includes(id)) : [];
-		const pool = two.length ? two : from;
-		out.push(pool.splice(Math.floor(r() * pool.length), 1)[0]);
-		const at = from.indexOf(out[out.length - 1]);
-		if (at >= 0) from.splice(at, 1);
-	}
-	const mega = lesson === "giant" ? SPECIES[ace].m?.[0] : void 0;
-	const team = [...out, mega ?? ace];
-	teams.set(key, team);
-	return team;
+const leaderTeam = (league, slot) => read(league, slot)?.team ?? [];
+/** The level of a leader's best. A Rematch begins near the top of what anybody can reach, and ends at it. */
+function gymLevel(league, slot, lap = 0) {
+	const l = LEAGUES[league], at = read(league, slot);
+	if (!l || !at) return 0;
+	return lap === 0 ? at.lv : Math.min(100, 90 + lap * 4 + (slot >= l.gyms.length ? 2 : 0) + (slot >= lineup(l).length - 1 ? 2 : 0));
 }
-/** The mark: higher along the road, but always near what you have, as every place on the map is. */
-const gymLevel = (league, slot, lap, best) => Math.max(4, best - (league === 0 && slot === 0 ? 10 : league === 0 && slot === 1 ? 7 : 4), Math.min(best, 10 + slot * 3 + league * 12 + lap * 20));
-/** Their team as it stands: `share` is how much of the guard is left (1 untouched, 0 worn to nothing). */
-function gymFoes(g, best, share) {
-	const team = leaderTeam(g.league, g.slot), top = Math.min(100, gymLevel(g.league, g.slot, g.lap, best) + Math.round(6 * Math.min(1, Math.max(0, share))));
+/** Their team as it stands, today and every day: the ones before the best are a level or two under it. */
+function gymFoes(g) {
+	const team = leaderTeam(g.league, g.slot), top = gymLevel(g.league, g.slot, g.lap);
 	return team.map((form, i) => ({
 		uid: `foe-${i}`,
 		form,
 		lv: Math.max(2, top - (team.length - 1 - i))
 	}));
 }
-/** After a loss they have seen you fight, and you them: this much of the guard goes too. */
-const LOSS_WEARS = .15;
-/** Work past what a leader had left goes on to the next, up to half of theirs. */
-const CARRY = .5;
 //#endregion
 //#region src/game-core/trips.ts
 const STEPS_PER_TRIP = 5e3;
@@ -18195,7 +18987,16 @@ const scouted = (b, at) => ROUTES[b].to.reduce((n, x) => n + (at[x] ?? 0), 0);
 const placeOpen = (b, inv, at) => b === "meadow" || (inv[sceneItem(b)] ?? 0) > 0 || scouted(b, at) >= 3;
 const DARK = ["cave", "ruins"];
 const isDark = (b) => DARK.includes(b);
+/** Once fully trained, a Pokemon goes on learning from fights at half the pace: enough to stay level with the leaders of the next region, never to leave them all behind in a week. */
+const TRAINED_XP = .5;
 const xpWon = (foes) => foes.reduce((n, f) => n + 18 + f.lv * 3, 0);
+/**
+* What a lost fight with a leader, a trainer or a legend teaches one of the three: half of what it is worth to beat as much of their team as was beaten, by the HP that is gone. One who is far
+* below them learns as from somebody LOSS_REACH levels up: the rest went over its head. So a good loss is worth an ordinary trip, never a win, and three small
+* ones sent in to be flattened learn next to nothing. Walking out teaches nothing at all (fold.ts goGym).
+*/
+const LOSS_PART = .5;
+const lossXp = (foes, lv) => Math.round(LOSS_PART * foes.reduce((n, f) => n + xpWon([{ lv: Math.min(f.lv, lv + 10) }]) * (1 - Math.min(1, Math.max(0, f.hp / f.max))), 0));
 const TRAINERS = [
 	{
 		name: "Hiker Dale",
@@ -18283,14 +19084,13 @@ function leadsOf(place, n, w, far = false) {
 				art: l.sprite,
 				says: ""
 			},
-			foes: gymFoes(g, w.best, w.guard ?? 0)
+			foes: gymFoes(g)
 		}] : [];
 	}
 	if (isArenaTrip(n)) {
 		const k = readArenaNumber(n);
 		if (!k) return [];
-		const t = TRAINERS[Math.floor(rng(`arena-who:${n}`)() * TRAINERS.length)];
-		return [{
+		const t = TRAINERS[Math.floor(rng(`arena-who:${n}`)() * TRAINERS.length)], one = {
 			kind: "trainer",
 			rarity: "C",
 			trainer: k.round === 6 ? {
@@ -18298,8 +19098,25 @@ function leadsOf(place, n, w, far = false) {
 				art: "acetrainer",
 				says: ""
 			} : t,
-			foes: arenaFoes(k)
-		}];
+			foes: roams(k.id) ? [] : arenaFoes(k)
+		};
+		return roams(k.id) ? [
+			one,
+			one,
+			one
+		] : [one];
+	}
+	if (isTrialTrip(n)) {
+		const k = readTrialNumber(n);
+		return k ? [{
+			kind: "trainer",
+			rarity: "C",
+			trainer: {
+				...TRIALS[k.id].who,
+				says: ""
+			},
+			foes: trialFoes(k.id)
+		}] : [];
 	}
 	if (isRaidTrip(n)) {
 		const k = readRaidNumber(n);
@@ -18409,7 +19226,12 @@ function leadsOf(place, n, w, far = false) {
 }
 const isEntrant = (e) => {
 	const x = e;
-	return Boolean(x) && (x.gear === void 0 || isGear(x.gear)) && (x.giga === void 0 || Boolean(SPECIES[x.giga])) && typeof x.uid === "string" && typeof x.form === "string" && Boolean(SPECIES[x.form]) && Number.isInteger(x.lv) && x.lv >= 1 && x.lv <= 100 && (x.kit === void 0 || Array.isArray(x.kit) && x.kit.length <= 4 && x.kit.every((k) => typeof k === "string"));
+	return Boolean(x) && (x.gear === void 0 || isGear(x.gear)) && (x.giga === void 0 || Boolean(SPECIES[x.giga])) && (x.hp === void 0 || x.hp >= 0 && x.hp <= 1) && (x.st === void 0 || [
+		"burn",
+		"par",
+		"psn",
+		"slp"
+	].includes(x.st)) && (x.mood === void 0 || x.mood in MOODS) && (x.megas === void 0 || Array.isArray(x.megas) && x.megas.length <= 2 && x.megas.every((f) => (SPECIES[x.form]?.m ?? []).includes(f))) && typeof x.uid === "string" && typeof x.form === "string" && Boolean(SPECIES[x.form]) && Number.isInteger(x.lv) && x.lv >= 1 && x.lv <= 100 && (x.kit === void 0 || Array.isArray(x.kit) && x.kit.length <= 4 && x.kit.every((k) => typeof k === "string"));
 };
 /** A record read from the ledger, or null when it is not one. */
 function readTrip(raw) {
@@ -18421,7 +19243,9 @@ function readTrip(raw) {
 		if (!Array.isArray(t.acts) || t.acts.length > 200 || !t.acts.every((a) => typeof a === "string")) return null;
 		if (t.hp !== void 0 && !(t.hp >= 0 && t.hp <= 1)) return null;
 		if (t.pace !== void 0 && (t.way === "here" || t.pace !== "far" && t.pace !== "roads")) return null;
+		if (t.use !== void 0 && !(Array.isArray(t.use) && t.use.length <= 12 && t.use.every((u) => Array.isArray(u) && u.length === 2 && u.every((x) => typeof x === "string")))) return null;
 		if (t.since !== void 0 && typeof t.since !== "string") return null;
+		if (t.fair !== void 0 && t.fair !== true) return null;
 		return {
 			...t,
 			edges: (Array.isArray(t.edges) ? t.edges : []).filter((e) => EDGE_IDS.includes(e))
@@ -18432,9 +19256,12 @@ function readTrip(raw) {
 }
 /** The fight a trip was, as battle.ts wants it. The screen and the fold both make it here, so they run the same one. */
 function setupOf(t, trainer) {
-	const f = SPECIES[t.foes[0].form], gym = readGymNumber(t.n), rule = gym ? lessonOf(gym.league, gym.slot) : isLairTrip(t.n) ? "awe" : isRaidTrip(t.n) ? "raid" : null, type = gym ? gymLeader(gym)?.type ?? "" : "";
+	const f = SPECIES[t.foes[0].form], gym = readGymNumber(t.n), rule = gym ? lessonOf(gym.league, gym.slot) : isLairTrip(t.n) ? "awe" : isRaidTrip(t.n) ? "raid" : isArenaTrip(t.n) ? {
+		arena: "judge",
+		palace: "mood"
+	}[readArenaNumber(t.n)?.id] ?? null : null, type = gym ? gymLeader(gym)?.type ?? "" : "";
 	return {
-		...rule === "speed" || rule === "ground" || rule === "relay" || rule === "giant" || rule === "awe" || rule === "raid" ? { rule: {
+		...rule === "speed" || rule === "ground" || rule === "relay" || rule === "giant" || rule === "awe" || rule === "raid" || rule === "judge" || rule === "mood" ? { rule: {
 			id: rule,
 			type
 		} } : {},
@@ -18447,9 +19274,551 @@ function setupOf(t, trainer) {
 			rarity: f?.r ?? SPECIES[f?.b ?? ""]?.r ?? "C",
 			owned: Boolean(t.owned),
 			dark: isDark(t.place),
+			...t.alone && t.squad.length === 1 && t.squad[0].lv < 12 ? { alone: true } : {},
 			...t.way === "here" || isLairTrip(t.n) ? { hp: t.hp ?? 1 } : {}
 		}
 	};
+}
+//#endregion
+//#region src/game-core/doors.ts
+const DOORS = {
+	dewfall: {
+		name: "Dewfall Village",
+		of: "caught",
+		need: 1,
+		when: "with your first catch",
+		news: "The Mart and the garden are open to you."
+	},
+	gym: {
+		name: "The Gym",
+		of: "company",
+		need: 3,
+		when: "when three of you travel together",
+		news: "Three can stand together: the first leader will see you."
+	},
+	nursery: {
+		name: "The Nursery",
+		of: "favours",
+		need: 1,
+		when: "after one favour for Dewfall",
+		news: "For your help there is an egg. Your steps keep it warm."
+	},
+	lab: {
+		name: "The Lab",
+		of: "company",
+		need: 7,
+		when: "when you have more than six",
+		news: "Whoever is not in your party can help the Professor."
+	},
+	boss: {
+		name: "The Den",
+		of: "badges",
+		need: 1,
+		when: "with your first badge",
+		news: "Something very large is asleep in there."
+	},
+	frontier: {
+		name: "The Frontier",
+		of: "badges",
+		need: 3,
+		when: "with three badges",
+		news: "The Battle Tower will take you."
+	},
+	forge: {
+		name: "The Forge",
+		of: "shards",
+		need: 1,
+		when: "with your first shard",
+		news: "You have something the smith can work with."
+	},
+	quests: {
+		name: "Legends",
+		of: "keys",
+		need: 1,
+		when: "with your first key to a legend",
+		news: "Your key belongs to somebody."
+	}
+};
+const DOOR_IDS = Object.keys(DOORS);
+/** What is in the Nursery when it opens. */
+const FIRST_EGG = "rare-egg";
+const earnedDoor = (id, e) => e[DOORS[id].of] >= DOORS[id].need;
+/** The door that opens this morning, if one has been earned and is still shut. */
+const nextDoor = (open, e) => DOOR_IDS.find((id) => !open.has(id) && earnedDoor(id, e)) ?? null;
+const doorsOf = (open, e) => Object.fromEntries(DOOR_IDS.map((id) => [id, {
+	open: open.has(id),
+	have: Math.min(DOORS[id].need, e[DOORS[id].of]),
+	need: DOORS[id].need
+}]));
+const townShut = (open, t) => open !== null && (t === "gate" ? !open.has("forge") && !open.has("frontier") : !open.has(t === "dewfall" ? "dewfall" : "gym"));
+//#endregion
+//#region src/game-core/towns.ts
+const TOWNS = {
+	dewfall: {
+		name: "Dewfall Village",
+		line: "Four roofs, one bakery, and everybody knows your partner’s name.",
+		near: "meadow",
+		rooms: [
+			"mart",
+			"lab",
+			"nursery",
+			"garden"
+		],
+		who: {
+			name: "Lass Wren",
+			art: "lass"
+		}
+	},
+	halt: {
+		name: "Redstep Halt",
+		line: "Where the caravans stop, and the ones who want a fight wait for them.",
+		near: "canyon",
+		rooms: ["gym", "boss"],
+		who: {
+			name: "Hiker Dale",
+			art: "hiker"
+		}
+	},
+	gate: {
+		name: "Cinder Gate",
+		line: "The last lamps before the high road. The forge never goes out.",
+		near: "volcano",
+		rooms: ["forge", "frontier"],
+		who: {
+			name: "Veteran Maud",
+			art: "veteranf"
+		}
+	}
+};
+const TOWN_IDS = Object.keys(TOWNS);
+const TYPES = [
+	"Water",
+	"Fire",
+	"Grass",
+	"Electric",
+	"Bug",
+	"Flying",
+	"Rock",
+	"Ghost",
+	"Psychic",
+	"Normal"
+];
+const THANKS = [
+	["great-ball", 3],
+	["rare-candy", 1],
+	["quick-ball", 2],
+	["timer-ball", 2],
+	["ultra-ball", 2]
+];
+/** The types a town may ask to see: those with somebody of the first region living where you can already go. Asked for a Fire type before any place that has one is
+*  open, a town would have nothing else to say for weeks. */
+const typesIn = (open) => {
+	const live = new Set(open.flatMap((b) => placeFolk(b)).filter((id) => SPECIES[id].g === 1).flatMap((id) => [SPECIES[id].t, SPECIES[id].t2]));
+	const can = TYPES.filter((t) => live.has(t));
+	return can.length ? can : ["Normal"];
+};
+/** The next thing asked, from places you can already reach. Each town leans its own way: the village asks for news and berries, the halt for fights, the gate for both. */
+function askFor(town, i, open, day) {
+	const r = rng(`favour:${town}:${i}`);
+	const kind = {
+		dewfall: [
+			"visit",
+			"give",
+			"meet",
+			"visit",
+			"give"
+		],
+		halt: [
+			"win",
+			"bring",
+			"visit",
+			"win",
+			"meet"
+		],
+		gate: [
+			"bring",
+			"win",
+			"visit",
+			"give",
+			"bring"
+		]
+	}[town][i % 5], place = open[Math.floor(r() * open.length)] ?? "meadow", kinds = kind === "bring" ? typesIn(open) : TYPES, type = kinds[Math.floor(r() * kinds.length)], berries = Object.values(BERRY_OF), item = berries[Math.floor(r() * berries.length)];
+	const need = kind === "visit" ? 2 : kind === "give" ? 3 : kind === "win" ? 2 : kind === "bring" ? 2 : 2, thanks = THANKS[Math.floor(r() * THANKS.length)];
+	return {
+		town,
+		i,
+		kind,
+		need,
+		have: 0,
+		from: day,
+		coins: 90 + 10 * Math.floor(r() * 7),
+		items: [thanks],
+		...kind === "visit" || kind === "meet" ? { place } : {},
+		...kind === "bring" ? { type } : {},
+		...kind === "give" ? { item } : {}
+	};
+}
+/** What one trip does for it: 1 or nothing. Handing over is not a trip. */
+const favourStep = (f, t) => f.kind === "visit" ? Number(t.place === f.place) : f.kind === "win" ? Number(t.kind === "trainer" && t.won) : f.kind === "bring" ? Number(t.won && t.types.includes(f.type)) : f.kind === "meet" ? Number(t.place === f.place && (t.kind === "wild" || t.kind === "rare")) : 0;
+const favourId = (f) => `${f.town}:${f.i}`;
+const DROPS = [
+	"great-ball",
+	"quick-ball",
+	"dusk-ball",
+	"net-ball"
+];
+/** `strangers`: who lives in reach and has not been met. */
+function nightFind(day, strangers, score) {
+	const r = rng(`night:${day}`), x = r(), berries = Object.values(BERRY_OF), well = r(), a = berries[Math.floor(r() * berries.length)];
+	const extra = (score ?? 0) >= 75 ? { well: berries[Math.floor(well * berries.length)] } : {};
+	if (x < .34 && strangers.length) {
+		const s = strangers[Math.floor(r() * strangers.length)];
+		return {
+			day,
+			kind: "visitor",
+			form: s.form,
+			place: s.place,
+			...extra
+		};
+	}
+	if (x < .62) return {
+		day,
+		kind: "berry",
+		item: a,
+		n: 1 + Math.floor(r() * 2),
+		...extra
+	};
+	if (x < .86) return {
+		day,
+		kind: "coins",
+		n: 30 + 10 * Math.floor(r() * 4),
+		...extra
+	};
+	return {
+		day,
+		kind: "ball",
+		item: DROPS[Math.floor(r() * DROPS.length)],
+		n: 1,
+		...extra
+	};
+}
+//#endregion
+//#region src/game-core/room.ts
+/** Where things go: three shelves of the bookcase, the windowsill, two frames on the wall, the desk, and two stools on the floor. */
+const SPOTS = [
+	"s1",
+	"s2",
+	"s3",
+	"t1",
+	"t2",
+	"t3",
+	"w1",
+	"w2",
+	"d1",
+	"d2",
+	"f1",
+	"f2"
+];
+const gymsOf = (l) => l.moments.filter((m) => m.kind === "gym" && m.slot < (LEAGUES[m.league]?.gyms.length ?? 0));
+const badges = (l) => gymsOf(l).length, kinds = (l) => Object.values(l.dex).filter((e) => e.own).length;
+const some = (kind) => (l) => l.moments.some((m) => m.kind === kind) ? 1 : 0;
+const halls = (l) => l.trips.log.some((x) => x.arena && x.arena.round === 6 && x.how === "won") ? 1 : 0;
+const towns = (l) => Object.values(l.trips.towns).some((t) => t.gift) ? 1 : 0;
+const STARTS = [
+	"red",
+	"leaf",
+	"ethan",
+	"lyra",
+	"brendan",
+	"may",
+	"lucas",
+	"dawn",
+	"nate",
+	"rosa",
+	"calem",
+	"serena",
+	"victor",
+	"gloria"
+];
+/** Clothes that open by what has been done, two at a time. */
+const OUTFITS = [
+	{
+		ids: ["hilbert", "hilda"],
+		key: {
+			words: "Your first gym badge",
+			need: 1,
+			have: badges
+		}
+	},
+	{
+		ids: ["elio", "selene"],
+		key: {
+			words: "Ten kinds of Pokémon caught",
+			need: 10,
+			have: kinds
+		}
+	},
+	{
+		ids: ["florian-s", "juliana-s"],
+		key: {
+			words: "Thirty days of code",
+			need: 30,
+			have: (l) => l.notes.codeDays
+		}
+	},
+	{
+		ids: ["ethan-pokeathlon", "lyra-pokeathlon"],
+		key: {
+			words: "Forty workouts",
+			need: 40,
+			have: (l) => l.notes.workouts
+		}
+	},
+	{
+		ids: ["victor-dojo", "gloria-dojo"],
+		key: {
+			words: "Forty mornings of Arbor",
+			need: 40,
+			have: (l) => l.notes.arborDays
+		}
+	},
+	{
+		ids: ["lucas-contest", "dawn-contest"],
+		key: {
+			words: "Forty days of guitar",
+			need: 40,
+			have: (l) => l.notes.guitarDays
+		}
+	},
+	{
+		ids: ["victor-tundra", "gloria-tundra"],
+		key: {
+			words: "Half a million steps",
+			need: 5e5,
+			have: (l) => l.notes.steps
+		}
+	},
+	{
+		ids: ["urbain", "taunie"],
+		key: {
+			words: "Your first Mega Stone",
+			need: 1,
+			have: some("mega")
+		}
+	},
+	{
+		ids: ["florian-festival", "juliana-festival"],
+		key: {
+			words: "A town that calls you its own",
+			need: 1,
+			have: towns
+		}
+	},
+	{
+		ids: ["victor-league", "gloria-league"],
+		key: {
+			words: "Eight badges",
+			need: 8,
+			have: badges
+		}
+	},
+	{
+		ids: ["red-gen7", "kris"],
+		key: {
+			words: "A hundred days",
+			need: 100,
+			have: (l) => l.days.length
+		}
+	},
+	{
+		ids: ["hero-conquest", "heroine-conquest"],
+		key: {
+			words: "A whole league won",
+			need: 1,
+			have: some("league")
+		}
+	},
+	{
+		ids: ["nate-pokestar", "rosa-pokestar2"],
+		key: {
+			words: "A Frontier hall won",
+			need: 1,
+			have: halls
+		}
+	},
+	{
+		ids: ["rei", "akari"],
+		key: {
+			words: "A legend found and befriended",
+			need: 1,
+			have: (l) => l.trips.quests.done.length
+		}
+	},
+	{
+		ids: ["chase", "elaine"],
+		key: {
+			words: "A hundred kinds caught",
+			need: 100,
+			have: kinds
+		}
+	}
+];
+/** How the room itself looks. The first of each is there from the start. */
+const LOOKS = {
+	view: {
+		lake: null,
+		blossom: {
+			words: "Your first egg hatched",
+			need: 1,
+			have: some("hatch")
+		},
+		sea: {
+			words: "Four badges",
+			need: 4,
+			have: badges
+		},
+		snow: {
+			words: "Eight badges",
+			need: 8,
+			have: badges
+		},
+		stars: {
+			words: "A hundred days",
+			need: 100,
+			have: (l) => l.days.length
+		}
+	},
+	rug: {
+		ember: null,
+		moss: {
+			words: "Ten kinds of Pokémon caught",
+			need: 10,
+			have: kinds
+		},
+		tide: {
+			words: "A town that calls you its own",
+			need: 1,
+			have: towns
+		},
+		ball: {
+			words: "Fifty kinds caught",
+			need: 50,
+			have: kinds
+		}
+	},
+	lamp: {
+		amber: null,
+		moon: {
+			words: "Thirty days",
+			need: 30,
+			have: (l) => l.days.length
+		},
+		rose: {
+			words: "Your first Mega Stone",
+			need: 1,
+			have: some("mega")
+		},
+		firefly: {
+			words: "A Frontier hall won",
+			need: 1,
+			have: halls
+		}
+	}
+};
+const LOOK_KINDS = [
+	"view",
+	"rug",
+	"lamp"
+];
+const isKnown = (id) => typeof id === "string" && (STARTS.includes(id) || OUTFITS.some((o) => o.ids.includes(id)));
+const isOpen = (key, l) => key === null || key !== void 0 && key.have(l) >= key.need;
+const wears = (id, l) => STARTS.includes(id) || isOpen(OUTFITS.find((o) => o.ids.includes(id))?.key, l);
+/** What can be put in a place: a keepsake by its name, or a badge by its league and gym. */
+const KEEPS = /^(?:start|badge|shell|chip|photo|ribbon|plate|chalk|flute|pick|laces|feather|star|cup|glint|map|hall-(?:tower|factory|palace|pike|pyramid|dome|arena)|town-(?:dewfall|halt|gate))$/;
+const BADGE = /^b(\d{1,2})-(\d)$/;
+const readBadge = (id) => {
+	const m = BADGE.exec(id), league = Number(m?.[1]), slot = Number(m?.[2]);
+	return m && slot < (LEAGUES[league]?.gyms.length ?? 0) ? {
+		league,
+		slot
+	} : null;
+};
+/** The room in a row, with only what the game knows left in it; null when it cannot be read at all. */
+function readRoom(raw) {
+	if (!raw || raw.length > 1200) return null;
+	let p;
+	try {
+		p = JSON.parse(raw);
+	} catch {
+		return null;
+	}
+	const map = (x) => x && typeof x === "object" && !Array.isArray(x) ? x : {};
+	if (!p || typeof p !== "object" || Array.isArray(p) || p.v !== 1) return null;
+	const out = {
+		at: {},
+		look: {}
+	}, used = /* @__PURE__ */ new Set(), at = map(p.at), look = map(p.look);
+	if (isKnown(p.you)) out.you = p.you;
+	for (const s of SPOTS) {
+		const id = Object.hasOwn(at, s) ? at[s] : void 0;
+		if (typeof id !== "string" || id && (!KEEPS.test(id) && !readBadge(id) || used.has(id))) continue;
+		out.at[s] = id;
+		if (id) used.add(id);
+	}
+	if (Array.isArray(p.mons)) {
+		const seen = /* @__PURE__ */ new Set();
+		out.mons = p.mons.slice(0, 3).map((u) => typeof u === "string" && !seen.has(u) ? (u && seen.add(u), u) : "");
+		while (out.mons.length < 3) out.mons.push("");
+	}
+	for (const k of LOOK_KINDS) if (typeof look[k] === "string" && Object.hasOwn(LOOKS[k], look[k])) out.look[k] = look[k];
+	return out;
+}
+/**
+* Is this yours? A block of chalk and a carved flute are for what Arbor and Woodshed say was reached, which the game is never told: the screen, which is,
+* leaves them out when they are not there.
+*/
+function owns(id, l, facts) {
+	const b = readBadge(id);
+	if (b) return l.moments.some((m) => m.kind === "gym" && m.league === b.league && m.slot === b.slot);
+	if (id.startsWith("hall-")) return l.trips.log.some((x) => x.arena?.id === id.slice(5) && x.arena.round === 6 && x.how === "won");
+	if (id.startsWith("town-")) return Boolean(l.trips.towns[id.slice(5)]?.gift);
+	switch (id) {
+		case "start":
+		case "chalk":
+		case "flute": return true;
+		case "badge": return badges(l) > 0;
+		case "shell": return some("hatch")(l) > 0;
+		case "chip": return some("mega")(l) > 0;
+		case "cup": return some("league")(l) > 0;
+		case "photo": return l.trips.quests.done.length > 0;
+		case "ribbon": return l.mons.some((m) => (m.together ?? 0) >= 30);
+		case "glint": return l.mons.some((m) => m.shiny);
+		case "map": return Object.keys(l.trips.done).length > 0;
+		case "star": return l.days.some((d) => d.perfect);
+		case "plate": return facts.some((f) => (f.marks?.records ?? 0) > 0);
+		case "pick": return facts.some((f) => (f.marks?.owned ?? 0) > 0);
+		case "laces": return facts.some((f) => (f.body?.steps ?? 0) >= 12e3);
+		case "feather": return facts.some((f) => (f.body?.cardioMin ?? 0) >= 15);
+		default: return false;
+	}
+}
+/** The room as it stands: what is not yours, or not open yet, is as if it had not been said. */
+function settleRoom(r, l, facts) {
+	const out = {
+		at: {},
+		look: {}
+	};
+	if (r.you && wears(r.you, l)) out.you = r.you;
+	for (const s of SPOTS) {
+		const id = r.at[s];
+		if (id !== void 0 && (id === "" || owns(id, l, facts))) out.at[s] = id;
+	}
+	if (r.mons) out.mons = r.mons.map((u) => l.mons.some((m) => m.uid === u) ? u : "");
+	for (const k of LOOK_KINDS) {
+		const id = r.look[k];
+		if (id && isOpen(LOOKS[k][id], l)) out.look[k] = id;
+	}
+	return out;
 }
 //#endregion
 //#region src/game-core/v23.ts
@@ -18751,15 +20120,15 @@ const PERKS_V21 = [
 const hasPerkV21 = (level, perk) => level >= PERKS_V21.indexOf(perk) + 1;
 //#endregion
 //#region src/game-core/v22.ts
-const done = (h) => h.done || h.frac >= 1;
+const done$1 = (h) => h.done || h.frac >= 1;
 /**
 * The day's pillars (spec section 2). Effort pillars are the listed pillars that are not Sleep. A good night is a pillar only beside an effort
 * pillar: on a day with none it pays its own XP and counts for nothing else, here or anywhere.
 */
 function pillarsOf(habits) {
 	const pillars = habits.filter((h) => h.pillar);
-	const effort = pillars.filter((h) => EFFORT_TAGS.includes(h.tag) && done(h)).map((h) => h.tag);
-	const sleep = effort.length > 0 && pillars.some((h) => h.tag === "sleep" && done(h));
+	const effort = pillars.filter((h) => EFFORT_TAGS.includes(h.tag) && done$1(h)).map((h) => h.tag);
+	const sleep = effort.length > 0 && pillars.some((h) => h.tag === "sleep" && done$1(h));
 	return {
 		effort,
 		sleep,
@@ -18772,7 +20141,7 @@ function tierOf(habits) {
 	const p = pillarsOf(habits);
 	if (!p.effort.length) return 0;
 	const chores = habits.filter((h) => !h.pillar && h.measured !== true);
-	const choreShare = chores.length ? chores.filter(done).length / chores.length : 0;
+	const choreShare = chores.length ? chores.filter(done$1).length / chores.length : 0;
 	return p.done.length >= p.listed && choreShare >= .75 ? 4 : Math.min(3, p.done.length);
 }
 /** One member's share (5.3): level and bond, doubled for a type that beats the foe, doubled again for a Mega, the partner's counted twice. */
@@ -18852,6 +20221,9 @@ function canCandy(g, uid, day) {
 function foldGame(facts, opts = {}) {
 	const journey = facts.find((f) => f.journey)?.day;
 	const v24On = (day) => journey !== void 0 && day >= journey;
+	const fresh = facts[0]?.fresh;
+	const doors = fresh ? /* @__PURE__ */ new Set() : null;
+	const shut = (id) => doors !== null && !doors.has(id);
 	const moments = [];
 	const dex = {};
 	const queue = [];
@@ -18892,6 +20264,8 @@ function foldGame(facts, opts = {}) {
 		bpToday: 0
 	};
 	let guard = false;
+	/** a new adventure: the days nothing was done since the one by the camp came */
+	let quietStay = 0;
 	let lastEndure = null;
 	const fr = Object.fromEntries(FACILITIES.map((x) => [x.id, {
 		cur: 0,
@@ -18952,6 +20326,13 @@ function foldGame(facts, opts = {}) {
 		dream: 0
 	};
 	const heartsOf = (m) => (m.together ?? 0) + (m.fed ?? 0);
+	const trialMon = (m) => ({
+		uid: m.uid,
+		form: m.form,
+		base: m.base,
+		origin: m.origin,
+		hearts: heartsOf(m)
+	});
 	const trips = {
 		begun: false,
 		bank: 0,
@@ -18961,6 +20342,12 @@ function foldGame(facts, opts = {}) {
 		reach: {},
 		log: []
 	};
+	/** the journey: what the three towns ask for, and what the last night left */
+	const towns = Object.fromEntries(TOWN_IDS.map((id) => [id, {
+		done: 0,
+		now: null
+	}]));
+	let night = null;
 	/** version 24: second winds (core/trips.ts): what is left, today's, and the days that gave one */
 	const wind = {
 		bank: 0,
@@ -19021,6 +20408,12 @@ function foldGame(facts, opts = {}) {
 	const platesGot = /* @__PURE__ */ new Set();
 	/** a claim made before its reward existed (a quest or feat won later the same day): it pays the moment the reward appears */
 	const claimedEarly = /* @__PURE__ */ new Map();
+	/** there is one of each thing to hold: is it here already, in the Bag or with somebody? */
+	const heldHere = (id) => id in HELD_V22 && ((inv[id] ?? 0) > 0 || [
+		partner,
+		...queue,
+		...graduates
+	].some((m) => m.held === id));
 	/** pay it into the wallet and the bag (not today's tally: that counted when it was earned) */
 	const credit = (h, day) => {
 		wallet.coins += h.coins;
@@ -19035,6 +20428,10 @@ function foldGame(facts, opts = {}) {
 			wallet.coins += conv.coins;
 			wallet.gems += conv.gems;
 			for (const [id, n] of conv.items) {
+				if (v24On(day) && heldHere(id)) {
+					wallet.gems += HELD_V22[id] * n;
+					continue;
+				}
 				inv[id] = (inv[id] ?? 0) + n;
 				if (id === "key-stone" && !keyStone) {
 					keyStone = day;
@@ -19264,6 +20661,8 @@ function foldGame(facts, opts = {}) {
 	let caughtToday = null;
 	/** version 24: teams with a name */
 	let presets = [];
+	/** version 24: the room as it was last left */
+	let room = null;
 	/** version 24: the search for a legend, and the places finished with */
 	const quests = noQuests();
 	const raid = {
@@ -19274,11 +20673,7 @@ function foldGame(facts, opts = {}) {
 	};
 	const placesDone = {};
 	/** version 24: the Battle Tower and the Battle Factory */
-	const arena = {
-		tower: freshArena(),
-		factory: freshArena(),
-		dome: freshArena()
-	};
+	const arena = Object.fromEntries(ARENA_IDS.map((id) => [id, freshArena()]));
 	const lg = {
 		index: 0,
 		slot: 0,
@@ -19287,8 +20682,7 @@ function foldGame(facts, opts = {}) {
 		beaten: 0,
 		slipped: 0,
 		lap: 0,
-		/** version 24: challenges made to this leader, and work done past the last one */ tries: 0,
-		carry: 0
+		/** version 24: challenges made to this leader */ tries: 0
 	};
 	/** what kind of leader stands in a slot: a gym, the Elite Four, or the Champion */
 	const kindAt = (league, slot) => {
@@ -19297,9 +20691,8 @@ function foldGame(facts, opts = {}) {
 	};
 	/** a new leader steps up: their HP is set by where they stand (version 13), or the old flat 2,000 */
 	const freshLeader = (day) => {
-		lg.max = v13On(day) ? leaderHp(lg.index, kindAt(lg.index, lg.slot), lg.lap) : LEADER_HP;
-		lg.hp = Math.max(Math.ceil(lg.max * (1 - CARRY)), lg.max - lg.carry);
-		lg.carry = 0;
+		lg.max = v13On(day) ? Math.round(leaderHp(lg.index, kindAt(lg.index, lg.slot), lg.lap)) : LEADER_HP;
+		lg.hp = lg.max;
 		lg.tries = 0;
 	};
 	const see = (form, day, shiny, own = true) => {
@@ -19329,8 +20722,10 @@ function foldGame(facts, opts = {}) {
 		...graduates.map((m) => m.base)
 	]);
 	/** Regions only ever open: enough trained partners, and the league before it beaten. */
-	const reopen = (day) => {
-		const n = regionsOpen(trainedCount(), lg.beaten);
+	/** `beaten`: the league is enough. The leaders ahead stand at levels that ask for a trained team by themselves; asking for two finished ones as well only kept
+	*  somebody with one strong partner waiting for weeks (tools/long-road.mjs). Earlier histories keep the older rule, and nothing that is open closes. */
+	const reopen = (day, beaten = false) => {
+		const n = regionsOpen(beaten ? Infinity : trainedCount(), lg.beaten);
 		if (n > regions) {
 			regions = n;
 			moments.push({
@@ -19386,7 +20781,7 @@ function foldGame(facts, opts = {}) {
 		]) if (pool.length) return pool[Math.floor(r() * pool.length)][0];
 		return START_SPECIES;
 	};
-	let partner = make(START_SPECIES, "starter", facts[0]?.day ?? "");
+	let partner = make(fresh && SPECIES[fresh] ? fresh : START_SPECIES, "starter", facts[0]?.day ?? "");
 	partner.started = partner.from;
 	see(partner.form, partner.from, false);
 	/** how the partner did on each tag since its last evolution: picks the branch */
@@ -19604,7 +20999,8 @@ function foldGame(facts, opts = {}) {
 		};
 	};
 	/** The leader who is up has been beaten: what they hand over, and who steps up next. */
-	const leaderFalls = (day) => {
+	/** `opens`: a champion beaten in a fight made under the rule of written-down teams opens the next region there and then (goGym). */
+	const leaderFalls = (day, opens = false) => {
 		const v13 = v13On(day), v21 = v21On(day), v22 = v22On(day);
 		const l = LEAGUES[lg.index];
 		const gym = isGym(lg.index, lg.slot);
@@ -19661,26 +21057,46 @@ function foldGame(facts, opts = {}) {
 			lg.slot = 0;
 			if (lg.index < LEAGUES.length) freshLeader(day);
 			else if (!v13) lg.hp = LEADER_HP;
-			reopen(day);
+			reopen(day, opens);
 		}
 	};
+	/**
+	* Training for one who is not the partner. The level it is fully trained at is the partner's to reach: anyone else stops just short of it. One who has been
+	* there goes on learning from fights at half the pace, up to the last: leaders do not come down to meet you, so there is always further to train. Returns what it learned.
+	*/
+	const teach = (m, xp, pace = TRAINED_XP) => {
+		const was = m.xp;
+		m.xp = Math.max(was, Math.min(m.graduated ? xpForLevel(100) : xpForLevel(graduateAt(stagesOf(m))) - 1, was + (m.graduated ? Math.round(xp * pace) : xp)));
+		return m.xp - was;
+	};
 	/** What a fight teaches those who went, once. */
-	const learn = (line, squad, end, day) => {
+	/** `taught`: for a fight not won, what one at that level takes from it. Without it, half of what a win pays, as it always was. */
+	/** A fight seen through and not won pays for the damage done in it; walking out pays nothing. `from`: the share of its HP a lone foe came with. */
+	const byDamage = (end, from = 1) => (lv) => end.over === "left" ? 0 : lossXp(end.foes.map((f) => ({
+		lv: f.lv,
+		max: f.max,
+		hp: f.hp + (1 - from) * f.max
+	})), lv);
+	/** A wild one not caught, or a raid: leaving pays nothing and being beaten pays by the damage. A wild one that went off by itself still pays half: you saw it through. */
+	const byPatience = (end, from = 1) => (lv) => end.over === "fled" ? Math.round(LOSS_PART * xpWon(end.foes.map((f) => ({ lv: Math.min(f.lv, lv + 10) })))) : byDamage(end, from)(lv);
+	const learn = (line, squad, end, day, taught) => {
 		/** what each held as it went in */
 		const held = (uid) => end.team.find((f) => f.uid === uid)?.gear;
 		const won = end.over === "won" || end.over === "caught";
-		line.xp = Math.round(xpWon(end.foes) * (won ? 1 : end.over === "left" && end.turn < 2 ? 0 : .5));
+		const lvOf = (uid) => end.team.find((f) => f.uid === uid)?.lv ?? 1;
+		line.xp = taught ? Math.max(0, ...line.fought.map((u) => taught(lvOf(u)))) : Math.round(xpWon(end.foes) * (won ? 1 : end.over === "left" && end.turn < 2 ? 0 : .5));
 		for (const m of squad) {
-			const fought = line.fought.includes(m.uid), xp = Math.round((fought ? line.xp : Math.round(line.xp / 2)) * (held(m.uid) === "lucky-egg" ? EGG_XP : 1));
+			const fought = line.fought.includes(m.uid), full = taught ? taught(lvOf(m.uid)) : line.xp, xp = Math.round((fought ? full : Math.round(full / 2)) * (held(m.uid) === "lucky-egg" ? EGG_XP : 1));
 			if (won && fought) m.fed = (m.fed ?? 0) + Math.max(0, Math.min(held(m.uid) === "soothe-bell" ? 3 : 1, HEART_CAP - heartsOf(m)));
 			if (m.uid === partner.uid) gain(xp, day);
-			else if (!m.graduated) m.xp = Math.max(m.xp, Math.min(xpForLevel(graduateAt(stagesOf(m))) - 1, m.xp + xp));
+			else teach(m, xp);
 		}
 		noteHearts(day);
 	};
 	/**
 	* A gym leader's challenge. It must be the leader who is up, in the order the challenges were made: one sent twice, or made on two devices at once, is
-	* the first of them. Whether their region was open is asked before the fight, not here, so a later correction never takes a badge back.
+	* the first of them. They stand there with the team that is written down for them (gymfight.ts), whatever the record says of its levels; only a fight made
+	* under the older rule keeps the levels it was fought at. Whether their region was open is asked before the fight, not here, so a later correction never takes a badge back.
 	*/
 	const goGym = (t, squad, day) => {
 		const g = readGymNumber(t.n), team = leaderTeam(g.league, g.slot);
@@ -19699,10 +21115,14 @@ function foldGame(facts, opts = {}) {
 			return -1;
 		})();
 		if (ahead < 0 || ahead === 0 && g.tries < lg.tries) return;
-		for (let n = 0; n < ahead; n++) leaderFalls(day);
+		const fair = !g.old && !g.flat;
+		for (let n = 0; n < ahead; n++) leaderFalls(day, fair);
 		trips.bank--;
 		lg.tries = g.tries + 1;
-		const end = replay(setupOf(t, true), t.acts, () => 0), foe = end.foes[end.fi], won = end.over === "won";
+		const end = replay(setupOf(g.old ? t : {
+			...t,
+			foes: gymFoes(g)
+		}, true), t.acts, () => 0), foe = end.foes[end.fi], won = end.over === "won";
 		const line = {
 			day,
 			n: t.n,
@@ -19715,6 +21135,7 @@ function foldGame(facts, opts = {}) {
 			fought: end.team.filter((f) => f.fought).map((f) => f.uid),
 			xp: 0,
 			gym: {
+				best: Math.max(...t.squad.map((e) => e.lv)),
 				league: g.league,
 				slot: g.slot,
 				down: end.foes.filter((f) => f.hp <= 0).length,
@@ -19724,9 +21145,8 @@ function foldGame(facts, opts = {}) {
 		};
 		trips.log.push(line);
 		for (const f of end.foes.slice(0, end.fi + 1)) see(SPECIES[f.form]?.f ?? f.form, day, false, false);
-		learn(line, squad, end, day);
-		if (won) leaderFalls(day);
-		else if (end.over === "lost") lg.hp = Math.max(0, lg.hp - Math.round(lg.max * LOSS_WEARS));
+		learn(line, squad, end, day, won || !fair ? void 0 : byDamage(end));
+		if (won) leaderFalls(day, fair);
 	};
 	/**
 	* Version 24: a trip, as the ledger recorded it. The battle is run again here from its choices, and this is the only place it pays.
@@ -19737,20 +21157,46 @@ function foldGame(facts, opts = {}) {
 		const n = ball ? BALLS[ball]?.hearts ?? 0 : 0;
 		if (n) m.fed = (m.fed ?? 0) + Math.max(0, Math.min(n, HEART_CAP - heartsOf(m)));
 	};
+	/** A run has come this far: the prizes for it, once each, and what a run won to its end leaves in the hall. */
+	const farther = (k, s, wins, day) => {
+		for (const p of ARENA_PRIZES) if (wins >= p.at && s.best < p.at) {
+			const items = prizeOf(k.id, p), spare = items.filter(([id]) => heldHere(id));
+			hold(`arena:${k.id}:${p.at}`, day, `${ARENAS[k.id].name}: ${p.at} in a row`, 0, p.gems + spare.reduce((n, [id, x]) => n + HELD_V22[id] * x, 0), items.filter((x) => !spare.includes(x)));
+		}
+		s.best = Math.max(s.best, wins);
+		if (wins < 7) return;
+		s.clears++;
+		if (s.clears === 2) hold(`arena:${k.id}:gold`, day, `${ARENAS[k.id].name}: gold`, 0, 40, [["comet-shard", 1]]);
+	};
+	const runOver = (s) => {
+		s.run++;
+		s.round = 0;
+		s.squad = null;
+		s.offer = [];
+		delete s.used;
+		delete s.pack;
+		delete s.pot;
+	};
+	const isMine = (e) => !e.lit && [
+		partner,
+		...queue,
+		...graduates
+	].some((m) => m.uid === e.uid && (m.form === e.form || m.megas?.includes(e.form)) && (e.megas ?? []).every((f) => m.megas?.includes(f)));
 	/**
-	* A fight in the Tower or the Factory. It must be the run and the round that is next. The first one costs the trip; a loss, or walking out, ends the run.
-	* Nobody learns or is hurt: everyone fights at one level, and a rented Pokemon is not anybody's.
+	* A fight in a Frontier hall. It must be the run and the round that is next. The first one costs the trip; a loss, or walking out, ends the run.
+	* Nobody learns or is hurt outside: everyone fights at one level, and a rented Pokemon is not anybody's.
 	*/
 	const goArena = (t, day) => {
 		const k = readArenaNumber(t.n), s = k && arena[k.id];
-		if (!k || !s || t.way !== 0 || t.pace || k.run !== s.run || k.round !== s.round) return;
-		const foes = arenaFoes(k);
+		if (!k || !s || t.pace || k.run !== s.run || k.round !== s.round || shut("frontier")) return;
+		if (roams(k.id)) {
+			goHall(t, k, s, day);
+			return;
+		}
+		if (t.way !== 0 || t.use) return;
+		const foes = arenaFoes(k, hallTier(s));
 		if (t.foes.length !== foes.length || t.foes.some((f, i) => f.form !== foes[i].form || f.lv !== foes[i].lv)) return;
-		if (!arenaSquadOk(k.id, s, t.squad, (e) => [
-			partner,
-			...queue,
-			...graduates
-		].some((m) => m.uid === e.uid && (m.form === e.form || m.megas?.includes(e.form))))) return;
+		if (t.squad.some((e) => e.hp !== void 0 || e.st) || !arenaSquadOk(k.id, s, t.squad, isMine)) return;
 		if (k.round === 0) trips.bank--;
 		const end = replay(setupOf(t, true), t.acts, () => 0), foe = end.foes[end.fi], won = end.over === "won";
 		const line = {
@@ -19773,8 +21219,7 @@ function foldGame(facts, opts = {}) {
 			earn(45, 0);
 		}
 		const wins = k.round + (won ? 1 : 0);
-		for (const p of ARENA_PRIZES) if (wins >= p.at && s.best < p.at) hold(`arena:${k.id}:${p.at}`, day, `${ARENAS[k.id].name}: ${p.at} in a row`, 0, p.gems, p.items);
-		s.best = Math.max(s.best, wins);
+		farther(k, s, wins, day);
 		if (won && wins < 7 && k.id === "dome") {
 			s.used = { ...s.used };
 			for (const e of t.squad) s.used[e.uid] = (s.used[e.uid] ?? 0) + 1;
@@ -19785,12 +21230,86 @@ function foldGame(facts, opts = {}) {
 			s.offer = k.id === "factory" ? foes.map((f) => tradeIn(f, k)) : [];
 			return;
 		}
-		if (won) s.clears++;
-		s.run++;
-		s.round = 0;
-		s.squad = null;
-		s.offer = [];
-		delete s.used;
+		runOver(s);
+	};
+	/** The Pike and the Pyramid: a room, of which a fight may be one. What it did to the three goes with them into the next. */
+	const goHall = (t, k, s, day) => {
+		if (typeof t.way !== "number" || t.use?.length && (k.id !== "pyramid" || !s.squad)) return;
+		const line = (how, more = {}) => {
+			const l = {
+				day,
+				n: t.n,
+				place: t.place,
+				kind: "trainer",
+				how,
+				squad: [],
+				fought: [],
+				xp: 0,
+				arena: {
+					...k,
+					...more
+				}
+			};
+			trips.log.push(l);
+			return l;
+		};
+		const pays = (l, n) => {
+			if (n > 0) {
+				l.coins = n;
+				earn(n, 0);
+			}
+		};
+		if (t.acts[0] === "out") {
+			if (k.id === "pyramid" && s.round > 0 && t.foes.length === 0) {
+				pays(line("left", { out: s.pot ?? 0 }), s.pot ?? 0);
+				runOver(s);
+			}
+			return;
+		}
+		const now = s.squad ? prepared(s, t.use) : {
+			squad: t.squad,
+			pack: []
+		}, room = roomOf(k, t.way, hallTier(s));
+		if (!now || !room || !wornSame(t.squad, s.squad ? now.squad : null) || !s.squad && !arenaSquadOk("tower", s, t.squad, isMine) || t.squad.every((e) => e.hp === 0)) return;
+		if (t.foes.length !== room.foes.length || t.foes.some((f, i) => f.form !== room.foes[i].form || f.lv !== room.foes[i].lv)) return;
+		if (k.round === 0) trips.bank--;
+		if (!room.foes.length) {
+			const q = quietRoom(room.kind, t.squad, k);
+			pays(line("found", {
+				room: room.kind,
+				halls: q.halls
+			}), q.coins);
+			s.squad = q.squad;
+			s.round = k.round + q.halls;
+			farther(k, s, s.round, day);
+			return;
+		}
+		const end = replay(setupOf(t, true), t.acts, () => 0), foe = end.foes[end.fi], won = end.over === "won", pot = (s.pot ?? 0) + (won ? potOf(room.kind) : 0);
+		for (const f of end.foes.slice(0, end.fi + 1)) see(f.form, day, false, false);
+		const l = line(end.over ?? "left", {
+			room: room.kind,
+			...won && room.finds.length ? { finds: room.finds } : {}
+		}), top = k.round === 6;
+		l.form = foe.form;
+		l.lv = foe.lv;
+		if (k.id === "pike") {
+			if (won) pays(l, 45);
+		} else if (!won || top) {
+			const out = won ? pot : Math.floor(pot * POT_KEPT);
+			l.arena.out = out;
+			pays(l, out);
+		}
+		farther(k, s, k.round + (won ? 1 : 0), day);
+		if (!won || top) {
+			runOver(s);
+			return;
+		}
+		s.round = k.round + 1;
+		s.squad = wornBy(t.squad, end.team);
+		if (k.id === "pyramid") {
+			s.pack = [...now.pack, ...room.finds].slice(0, 4);
+			s.pot = pot;
+		}
 	};
 	/** A legend in its lair (quests.ts). It is the search's own legend, once its signs are found; what is taken off it stays off, and only a ball ends it. */
 	const goLair = (t, squad, day) => {
@@ -19842,11 +21361,51 @@ function foldGame(facts, opts = {}) {
 			q.hp = Math.max(LAIR_LEAST, Math.min(q.hp, foe.hp / foe.max));
 			line.lair.left = q.hp;
 		}
-		learn(line, squad, end, day);
+		learn(line, squad, end, day, k.old || end.over === "caught" || end.over === "won" ? void 0 : byDamage(end, t.hp ?? 1));
 	};
 	/** The Max Den (raid.ts): this week's giant at the next star, once for each try. A win pays its star and teaches you that kind's giant form. */
+	const trials = noTrials();
+	/** A leader's challenge. The next one made, by three of yours at the level everyone has there, made the way it asks; won once. */
+	const goTrial = (t, squad, day) => {
+		const k = readTrialNumber(t.n), foes = k && trialFoes(k.id);
+		if (!k || !foes || t.place !== TRIALS[k.id].place || t.edges.length || k.tries !== trials.tries % 1e4 || trials.won[k.id] || badgesNow() < 8 || t.way !== 0 || t.pace || t.use || squad.length !== 3) return;
+		if (t.squad.some((e) => e.lv !== 50 || e.hp !== void 0 || e.st || e.mood || !isMine(e)) || t.foes.length !== foes.length || t.foes.some((f, i) => f.form !== foes[i].form || f.lv !== foes[i].lv)) return;
+		if (!TRIALS[k.id].ok(squad.map(trialMon), { winners: winnersOf(trials) })) return;
+		trips.bank--;
+		trials.tries++;
+		const end = replay(setupOf({
+			...t,
+			foes
+		}, true), t.acts, () => 0), foe = end.foes[end.fi], won = end.over === "won";
+		const line = {
+			day,
+			n: t.n,
+			place: t.place,
+			kind: "trainer",
+			how: end.over ?? "left",
+			squad: t.squad.map((e) => e.uid),
+			form: foe.form,
+			lv: foe.lv,
+			fought: end.team.filter((f) => f.fought).map((f) => f.uid),
+			xp: 0,
+			trial: k.id
+		};
+		trips.log.push(line);
+		for (const f of end.foes.slice(0, end.fi + 1)) see(f.form, day, false, false);
+		if (!won) return;
+		trials.won = {
+			...trials.won,
+			[k.id]: {
+				day,
+				by: line.squad
+			}
+		};
+		const nth = Object.keys(trials.won).length, p = trialPrize(nth);
+		hold(`trial:${k.id}`, day, `${TRIALS[k.id].who.name}: ${TRIALS[k.id].name}`, p.coins, p.gems, p.items);
+	};
 	const goRaid = (t, squad, day) => {
 		const k = readRaidNumber(t.n), week = weekOfRaid(day);
+		if (shut("boss")) return;
 		if (raid.week !== week) {
 			raid.week = week;
 			raid.stars = 0;
@@ -19887,12 +21446,39 @@ function foldGame(facts, opts = {}) {
 			}
 			hold(`raid:${week}:${k.star}`, day, `${nameOf(giantOf(week))}, ${k.star + 1} ${k.star ? "stars" : "star"}`, p.coins, p.gems, p.items);
 		}
-		learn(line, squad, end, day);
+		learn(line, squad, end, day, won || !t.fair ? void 0 : byDamage(end));
+	};
+	/** A favour is done: thanks in Collect, once, and the next is asked in the morning. The fifth in a town is remembered. */
+	const favourDone = (f, day) => {
+		const t = towns[f.town];
+		t.done++;
+		t.last = day;
+		t.now = null;
+		hold(`favour:${favourId(f)}`, day, `${TOWNS[f.town].who.name}, with thanks`, f.coins, 0, f.items);
+		if (t.done === 5) {
+			t.gift = day;
+			hold(`town:${f.town}`, day, `${TOWNS[f.town].name} will not forget it`, 0, 10, [["rare-candy", 3]]);
+		}
+	};
+	const favourTrip = (l, squad, day) => {
+		if (!l.place) return;
+		const types = squad.filter((m) => l.fought.includes(m.uid)).flatMap((m) => [rec(m.form).t, rec(m.form).t2 ?? ""]);
+		for (const id of TOWN_IDS) {
+			const f = towns[id].now;
+			if (!f) continue;
+			f.have = Math.min(f.need, f.have + favourStep(f, {
+				place: l.place,
+				kind: l.kind,
+				won: l.how === "won" || l.how === "caught",
+				types
+			}));
+			if (f.kind !== "give" && f.have >= f.need) favourDone(f, day);
+		}
 	};
 	/** What a place asks (quests.ts): walked, a trainer beaten, half of who lives there met. The last of the three pays, once. */
 	const askPlace = (b, day) => {
 		if (placesDone[b]) return;
-		const at = trips.log.filter((l) => l.place === b && !l.gym && !l.arena && !l.lair && !l.raid && l.kind !== "here"), folk = placeFolk(b).filter((id) => (SPECIES[id].g ?? 9) <= regions);
+		const at = trips.log.filter((l) => l.place === b && !l.gym && !l.arena && !l.lair && !l.raid && !l.trial && l.kind !== "here"), folk = placeFolk(b).filter((id) => (SPECIES[id].g ?? 9) <= regions);
 		if (!placeDone(placeState(b, at.length, at.filter((l) => l.kind === "trainer" && l.how === "won").length, folk, (id) => Boolean(dex[id])))) return;
 		placesDone[b] = day;
 		hold(`place:${b}`, day, `${ROUTES[b].name}, all of it`, 0, 10, [[stoneAt(b), 1]]);
@@ -19904,7 +21490,7 @@ function foldGame(facts, opts = {}) {
 			goArena(t, day);
 			return;
 		}
-		if (!t || !isGymTrip(t.n) && !isLairTrip(t.n) && !isRaidTrip(t.n) && (t.n < trips.n || t.n > trips.n + 60)) return;
+		if (!t || !isGymTrip(t.n) && !isLairTrip(t.n) && !isRaidTrip(t.n) && !isTrialTrip(t.n) && (t.n < trips.n || t.n > trips.n + 60)) return;
 		const all = [
 			partner,
 			...queue,
@@ -19923,6 +21509,10 @@ function foldGame(facts, opts = {}) {
 		}
 		if (isRaidTrip(t.n)) {
 			goRaid(t, squad, day);
+			return;
+		}
+		if (isTrialTrip(t.n)) {
+			goTrial(t, squad, day);
 			return;
 		}
 		const lead = t.way === "here" ? null : leadsOf(t.place, t.n, {
@@ -19954,6 +21544,13 @@ function foldGame(facts, opts = {}) {
 			...opened.length ? { found: opened } : {}
 		};
 		trips.log.push(line);
+		if (opened.length) moments.push({
+			kind: "road",
+			day,
+			id: opened[0],
+			all: opened,
+			from: t.place
+		});
 		if (quests.now && kind !== "here" && t.place === quests.now.place && quests.now.signs < quests.now.need) line.sign = ++quests.now.signs;
 		for (const m of squad) m.trips = (m.trips ?? 0) + 1;
 		if (kind === "find") {
@@ -19967,6 +21564,7 @@ function foldGame(facts, opts = {}) {
 				line.coins = lead.coins;
 			}
 			askPlace(t.place, day);
+			favourTrip(line, squad, day);
 			return;
 		}
 		const end = replay(setupOf(t, kind === "trainer"), t.acts, (id) => id === "poke-ball" ? 3 : inv[id] ?? 0);
@@ -20005,7 +21603,8 @@ function foldGame(facts, opts = {}) {
 				line.uid = (twin ?? mon).uid;
 			}
 		}
-		learn(line, squad, end, day);
+		learn(line, squad, end, day, !t.fair || won ? void 0 : kind === "trainer" ? byDamage(end) : byPatience(end, t.hp ?? 1));
+		favourTrip(line, squad, day);
 		if (kind !== "here") askPlace(t.place, day);
 	};
 	/** What a feat hands over. The Key Stone also starts the Mega road. */
@@ -20057,6 +21656,7 @@ function foldGame(facts, opts = {}) {
 				const hit = offerFor(u.to && (u.to === "mart" || u.to === "rare" || isMarkTag(u.to)) ? u.to : void 0, item, day, dealsFor(inv));
 				if (!hit) return;
 				const { shop, offer } = hit;
+				if (shut("dewfall")) return;
 				if (shop === "mart" && !v22On(day) && sold.has(`${day}:${item}`)) return;
 				if (ONCE.has(item) && (inv[item] || partner.held === item || v24On(day) && [...queue, ...graduates].some((m) => m.held === item))) return;
 				const marks = isMarkTag(shop) ? wallet.marks[shop] : shop === "bp" ? wallet.bp : 0;
@@ -20104,7 +21704,7 @@ function foldGame(facts, opts = {}) {
 				return;
 			}
 			case "quest":
-				if (!v24On(day)) return;
+				if (!v24On(day) || shut("quests")) return;
 				if (!item) {
 					if (quests.now) {
 						inv[quests.now.key] = (inv[quests.now.key] ?? 0) + 1;
@@ -20115,6 +21715,17 @@ function foldGame(facts, opts = {}) {
 				if (quests.now || !inv[item] || !u.to || !keyForms(item).includes(u.to)) return;
 				inv[item]--;
 				quests.now = startQuest(quests.begun++, item, u.to, day);
+				return;
+			case "favour": {
+				const f = v24On(day) ? TOWN_IDS.map((id) => towns[id].now).find((x) => x && favourId(x) === u.to) : void 0;
+				if (!f || f.kind !== "give" || (inv[f.item] ?? 0) < f.need) return;
+				inv[f.item] -= f.need;
+				f.have = f.need;
+				favourDone(f, day);
+				return;
+			}
+			case "room":
+				if (v24On(day)) room = readRoom(u.to) ?? room;
 				return;
 			case "preset": {
 				const p = readPreset(u.to);
@@ -20222,7 +21833,7 @@ function foldGame(facts, opts = {}) {
 				return;
 			}
 			case "revive": {
-				if (item !== "revive" || !inv[item] || lg.slipped <= 0 || !leaderOf(lg.index, lg.slot)) return;
+				if (item !== "revive" || !inv[item] || v24On(day) || lg.slipped <= 0 || !leaderOf(lg.index, lg.slot)) return;
 				inv[item]--;
 				const back = Math.min(lg.slipped, lg.hp - 1);
 				lg.hp -= back;
@@ -20619,7 +22230,7 @@ function foldGame(facts, opts = {}) {
 	};
 	const leagueOpen = () => {
 		const l = LEAGUES[lg.index];
-		return Boolean(l) && (lg.lap > 0 || l.region === null || l.region <= regions);
+		return !shut("gym") && Boolean(l) && (lg.lap > 0 || l.region === null || l.region <= regions);
 	};
 	/** The task that stood for the most of the boss's HP: its colour is the shard a kill pays. */
 	const hardest = (card) => card.tasks.reduce((a, t) => t.share > a.share ? t : a, card.tasks[0]);
@@ -20692,8 +22303,52 @@ function foldGame(facts, opts = {}) {
 		uid: partner.uid,
 		xp: partner.xp
 	};
+	/** what has been done in a new adventure, as its doors count it */
+	const earnedNow = () => {
+		const own = 1 + queue.length + graduates.length;
+		return {
+			caught: own - 1,
+			company: own,
+			trips: trips.n,
+			favours: towns.dewfall.done,
+			badges: badgesNow(),
+			shards: SHARD_KINDS.some((s) => (inv[s] ?? 0) > 0) || keyStone ? 1 : 0,
+			keys: quests.begun > 0 || Object.keys(LEGEND_KEYS).some((k) => (inv[k] ?? 0) > 0) ? 1 : 0
+		};
+	};
+	const openDoor = (id, day) => {
+		doors.add(id);
+		if (id === "nursery") inv[FIRST_EGG] = (inv["rare-egg"] ?? 0) + 1;
+		if (id === "dewfall") towns.dewfall.now ??= askFor("dewfall", 0, PLACE_IDS.filter((b) => placeOpen(b, inv, trips.reach)), day);
+		moments.push({
+			kind: "door",
+			day,
+			id
+		});
+	};
+	/** the village does not wait for the morning: it opens with the first catch */
+	const village = (day) => {
+		if (shut("dewfall") && earnedDoor("dewfall", earnedNow())) openDoor("dewfall", day);
+	};
+	/**
+	* An adventure that rested goes on as it was left: whatever counts the days since something is moved on by the days it was away, so nothing ran out,
+	* left or was broken while another was played.
+	*/
+	const wake = (away) => {
+		const on = (d) => d ? addDays(d, away) : d;
+		if (wild) wild.from = on(wild.from);
+		for (const r of Object.values(runs)) r.last = on(r.last);
+		for (const r of Object.values(fr)) r.last = on(r.last);
+		for (const h of held.values()) h.day = on(h.day);
+		if (lastEndure) lastEndure = on(lastEndure);
+	};
 	facts.forEach((f, i) => {
 		teamDay = f.day;
+		if (i && f.rested && f.rested > 0) wake(f.rested);
+		if (doors && i > 0) {
+			const id = nextDoor(doors, earnedNow());
+			if (id) openDoor(id, f.day);
+		}
 		if (v23On(f.day)) {
 			if (!v23Begun) {
 				v23Begun = true;
@@ -20740,7 +22395,7 @@ function foldGame(facts, opts = {}) {
 			});
 		}
 		const gone = facts[i - 2];
-		const shield = !(stakes && gone && gone.day >= "2026-10-12" && dayGap(gone.day, f.day) === 2 && emptyDay(gone)) || !v13 ? null : partner.held === "focus-sash" ? "sash" : (f.day >= V21_FIX ? perkOn(f.day, "endure") : hasPerk(perkLevel(f.day), "endure")) && (!lastEndure || dayGap(lastEndure, f.day) >= endureDays()) ? "endure" : guard ? "guard" : null;
+		const shield = !(stakes && !fresh && gone && gone.day >= "2026-10-12" && dayGap(gone.day, f.day) === 2 && emptyDay(gone)) || !v13 ? null : partner.held === "focus-sash" ? "sash" : (f.day >= V21_FIX ? perkOn(f.day, "endure") : hasPerk(perkLevel(f.day), "endure")) && (!lastEndure || dayGap(lastEndure, f.day) >= endureDays()) ? "endure" : guard ? "guard" : null;
 		if (shield && gone) {
 			if (shield === "endure") lastEndure = f.day;
 			if (shield === "guard") guard = false;
@@ -20750,10 +22405,10 @@ function foldGame(facts, opts = {}) {
 				empty: gone.day,
 				how: shield
 			});
-		} else if (stakes && gone && gone.day >= "2026-10-12" && dayGap(gone.day, f.day) === 2 && emptyDay(gone)) {
+		} else if (stakes && !fresh && gone && gone.day >= "2026-10-12" && dayGap(gone.day, f.day) === 2 && emptyDay(gone)) {
 			let leader = 0, wildBack = 0;
-			if (leaderOf(lg.index, lg.slot) && leagueOpen()) {
-				leader = v24On(f.day) && lg.hp <= 0 ? 0 : Math.min(SLIP.leader, lg.max - lg.hp);
+			if (leaderOf(lg.index, lg.slot) && leagueOpen() && !v24On(f.day)) {
+				leader = Math.min(SLIP.leader, lg.max - lg.hp);
 				lg.hp += leader;
 				lg.slipped += leader;
 			}
@@ -21040,14 +22695,26 @@ function foldGame(facts, opts = {}) {
 			pay
 		};
 		if (technique) result.technique = technique;
-		if (v23On(f.day) && (f.body?.waterMl !== void 0 || f.body?.foodLogged !== void 0)) result.garden = {
+		if (v23On(f.day) && !shut("dewfall") && (f.body?.waterMl !== void 0 || f.body?.foodLogged !== void 0)) result.garden = {
 			waterMl: f.body.waterMl,
 			meal: f.body.foodLogged === 1
 		};
 		days.push(result);
 		if (v24On(f.day)) {
-			trips.bank = Math.min(6, trips.begun ? trips.bank : 3);
-			wind.bank = trips.begun ? Math.min(2, wind.bank) : 1;
+			trips.bank = Math.min(6, trips.begun ? Math.max(0, trips.bank) : 3);
+			wind.bank = trips.begun ? Math.max(0, Math.min(2, wind.bank)) : 1;
+			if (trips.begun) {
+				const reach = PLACE_IDS.filter((b) => placeOpen(b, inv, trips.reach));
+				night = nightFind(f.day, reach.flatMap((place) => placeFolk(place).filter((id) => (SPECIES[id].g ?? 9) <= regions && !dex[id]).map((form) => ({
+					form,
+					place
+				}))), f.body?.sleepScore ?? null);
+				if (night.form) see(night.form, f.day, false, false);
+				if (night.item) inv[night.item] = (inv[night.item] ?? 0) + (night.n ?? 1);
+				if (night.kind === "coins") earn(night.n ?? 0, 0);
+				if (night.well) inv[night.well] = (inv[night.well] ?? 0) + 1;
+			}
+			for (const id of TOWN_IDS) if (!townShut(doors, id)) towns[id].now ??= askFor(id, towns[id].done, PLACE_IDS.filter((b) => placeOpen(b, inv, trips.reach)), f.day);
 			trips.begun = true;
 			trips.from = tripsOf(f);
 			trips.bank += sumTrips(trips.from);
@@ -21082,7 +22749,7 @@ function foldGame(facts, opts = {}) {
 		research.counts = (v21 ? E > 0 : pillars > 0) ? "pillar" : doneAll.some((h) => h.tag === "sleep") ? "sleep" : "none";
 		const study = () => {
 			if (v22) {
-				research.today = p22.done.length > 0 ? Math.round(p22.done.length * (20 + labStrength())) : 0;
+				research.today = p22.done.length > 0 && !shut("lab") ? Math.round(p22.done.length * (20 + labStrength())) : 0;
 				research.points += research.today;
 				while (research.points >= labCost(research.rank)) {
 					research.points -= labCost(research.rank);
@@ -21121,7 +22788,8 @@ function foldGame(facts, opts = {}) {
 			}
 		};
 		if (f.day < "2026-11-05") study();
-		if (stakes && wild && !wild.caught && dayGap(wild.from, f.day) >= WILD_STAY[wild.rarity] + (wild.repel ?? 0)) {
+		if (fresh && i > 0 && emptyDay(facts[i - 1])) quietStay++;
+		if (stakes && wild && !wild.caught && dayGap(wild.from, f.day) >= WILD_STAY[wild.rarity] + (wild.repel ?? 0) + quietStay) {
 			moments.push({
 				kind: "flee",
 				day: f.day,
@@ -21148,6 +22816,7 @@ function foldGame(facts, opts = {}) {
 				shiny: false,
 				caught: false
 			};
+			quietStay = 0;
 			see(form, f.day, false, false);
 			moments.push({
 				kind: "appear",
@@ -21202,7 +22871,10 @@ function foldGame(facts, opts = {}) {
 		if (Object.keys(boost).length) result.boost = boost;
 		const megaDay = !v21 && !partner.megas?.length && mDays >= 7 && pillarTotal > 0 && pillars === pillarTotal;
 		const leader = leaderOf(lg.index, lg.slot);
-		if (technique?.move === "rush" && (!leader || !leagueOpen())) technique.amount = 0;
+		if (technique?.move === "rush" && v24On(f.day)) {
+			const each = Math.round(technique.amount / 3);
+			technique.amount = teamNow().filter((m) => m.uid !== partner.uid).slice(0, 3).reduce((n, m) => n + teach(m, each, 1), 0);
+		} else if (technique?.move === "rush" && (!leader || !leagueOpen())) technique.amount = 0;
 		if (leader && leagueOpen()) {
 			const weak = weakDomains(leader.type);
 			const edge = beats(typesOf(partner), leader.type);
@@ -21235,14 +22907,15 @@ function foldGame(facts, opts = {}) {
 					bump("dynamax");
 				}
 			}
-			if (technique?.move === "rush") {
+			if (technique?.move === "rush" && !v24On(f.day)) {
 				technique.amount = Math.min(Math.max(0, lg.hp - Math.round(strike)), technique.amount);
 				strike += technique.amount;
 			}
-			result.strike = Math.min(lg.hp, Math.round(strike));
-			lg.hp -= result.strike;
-			if (v24On(f.day)) lg.carry += Math.max(0, Math.round(strike) - result.strike);
-			else if (lg.hp <= 0) leaderFalls(f.day);
+			if (!v24On(f.day)) {
+				result.strike = Math.min(lg.hp, Math.round(strike));
+				lg.hp -= result.strike;
+				if (lg.hp <= 0) leaderFalls(f.day);
+			}
 		}
 		const wk = weekOf(f.day);
 		weekXp[wk] = (weekXp[wk] ?? 0) + Math.round(base);
@@ -21456,7 +23129,7 @@ function foldGame(facts, opts = {}) {
 			}
 			noteHearts(f.day);
 		}
-		if (v13) {
+		if (v13 && !shut("frontier")) {
 			const won = {
 				tower: counts,
 				code: unit.code,
@@ -21577,6 +23250,7 @@ function foldGame(facts, opts = {}) {
 			if (u.what === "trip") {
 				if (v24On(f.day)) {
 					goTrip(u.to, f.day);
+					village(f.day);
 					payQuests();
 					evalFeats(f.day);
 				}
@@ -21924,15 +23598,16 @@ function foldGame(facts, opts = {}) {
 		league: {
 			index: lg.index,
 			slot: lg.slot,
-			hp: leaderNow ? lg.hp : 0,
+			hp: !leaderNow ? 0 : last && v24On(last.day) ? lg.max : lg.hp,
 			max: lg.max,
-			weak: leaderNow ? weakDomains(leaderNow.type) : [],
+			weak: leaderNow && !(last && v24On(last.day)) ? weakDomains(leaderNow.type) : [],
 			edge: leaderNow ? beats(typesOf(partner), leaderNow.type) : false,
 			waiting: Boolean(leaderNow) && !leagueOpen(),
 			beaten: lg.beaten,
-			slipped: lg.slipped,
+			slipped: last && v24On(last.day) ? 0 : lg.slipped,
 			lap: lg.lap,
 			fight: Boolean(last && v24On(last.day)),
+			...last && v24On(last.day) ? { level: gymLevel(lg.index, lg.slot, lg.lap) } : {},
 			n: gymNumber({
 				league: Math.min(lg.index, LEAGUES.length - 1),
 				slot: lg.slot,
@@ -22081,6 +23756,8 @@ function foldGame(facts, opts = {}) {
 		ring,
 		trips: {
 			arena,
+			trials,
+			doors: doors && doorsOf(doors, earnedNow()),
 			on: Boolean(last && v24On(last.day)),
 			bank: Math.max(0, trips.bank),
 			n: trips.n,
@@ -22102,6 +23779,8 @@ function foldGame(facts, opts = {}) {
 			edges: edgesOf(facts[facts.length - 1]),
 			log: trips.log,
 			quests,
+			towns,
+			night,
 			done: placesDone,
 			raid: last && weekOfRaid(last.day) !== raid.week ? {
 				...raid,
@@ -22115,6 +23794,23 @@ function foldGame(facts, opts = {}) {
 			...p,
 			uids: p.uids.filter((id) => uids.has(id))
 		})),
+		...room ? { room: settleRoom(room, {
+			moments,
+			dex,
+			notes,
+			days,
+			mons: [
+				partner,
+				...queue,
+				...graduates
+			],
+			trips: {
+				log: trips.log,
+				quests,
+				done: placesDone,
+				towns
+			}
+		}, facts) } : {},
 		partyPower: powerV22(leaderNow?.type ?? ""),
 		lab: {
 			strength: labStrength(),
@@ -22175,9 +23871,25 @@ function statsOf$1(facts) {
 		spe: mean(steps)
 	};
 }
-const nameOf = (form) => SPECIES[form]?.n ?? form;
+const HOME_OF = {
+	Alola: "Alolan",
+	Galar: "Galarian",
+	Hisui: "Hisuian",
+	Paldea: "Paldean"
+};
+/** What a form is called, as a player says it: "Mega Charizard X", "Alolan Raichu". */
+const nameOf = (form) => {
+	const n = SPECIES[form]?.n ?? form, m = SPECIES[form] && /^(.+)-(Mega|Gmax|Alola|Galar|Hisui|Paldea)(?:-([XYZ]))?$/.exec(n);
+	return m ? `${m[2] === "Mega" ? "Mega" : m[2] === "Gmax" ? "Gigantamax" : HOME_OF[m[2]]} ${m[1]}${m[3] ? ` ${m[3]}` : ""}` : n;
+};
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const isOptIn = (e) => e.type === "item_use" && e.payload?.what === "journey";
+/** The morning a choice opens: the one after the server took it, read as the player's own date. For a row that has a stamp. */
+function opensOn(e) {
+	const tz = Number(e.payload?.tz), off = Number.isFinite(tz) ? Math.max(-840, Math.min(840, tz)) : 0;
+	const there = new Date(Date.parse(e.inserted_at) + off * 6e4).toISOString().slice(0, 10);
+	return addDays(DAY.test(e.day) && e.day > there && e.day <= addDays(there, 1) ? e.day : there, 1);
+}
 /** The first day of the journey, or null while there is none (not chosen, or not yet on the server). */
 function journeyFrom(events) {
 	const rows = events.filter(isOptIn).map((e) => ({
@@ -22186,9 +23898,177 @@ function journeyFrom(events) {
 	})).filter((x) => Number.isFinite(x.at));
 	if (!rows.length) return null;
 	rows.sort((a, b) => a.at - b.at || ((a.e.id ?? "") < (b.e.id ?? "") ? -1 : 1));
-	const { e, at } = rows[0], tz = Number(e.payload.tz);
-	const there = new Date(at + (Number.isFinite(tz) ? Math.max(-840, Math.min(840, tz)) : 0) * 6e4).toISOString().slice(0, 10);
-	return addDays(DAY.test(e.day) && e.day > there && e.day <= addDays(there, 1) ? e.day : there, 1);
+	return opensOn(rows[0].e);
+}
+//#endregion
+//#region src/game-core/adventure.ts
+const FIRST = "first";
+/** Who can be chosen to begin with. */
+const STARTERS = [
+	"bulbasaur",
+	"charmander",
+	"squirtle"
+];
+const isStarter = (x) => typeof x === "string" && STARTERS.includes(x);
+const GAME_ROWS = /* @__PURE__ */ new Set([
+	USE_EVENT,
+	CARD_EVENT,
+	BOSS_DAY_EVENT
+]);
+const isChoice = (e) => e.type === "item_use" && e.payload?.what === "adventure";
+const isEnvelope = (e) => e.type === "item_use" && e.payload?.what === "save";
+/**
+* Every adventure on a ledger. Only rows the server has stamped count, in the order of its stamps, and each opens the morning after its stamp: a choice can
+* reach forward, never back over days already played.
+* A row says which adventure it was chosen over, and one chosen over another than the last is dropped: a second phone that was offline when the first began
+* an adventure must not, days later, begin another on top of it.
+*/
+function adventuresOf(rows, today) {
+	const known = /* @__PURE__ */ new Map([[FIRST, {
+		id: FIRST,
+		from: null,
+		spans: []
+	}]]);
+	const said = rows.filter(isChoice), stamped = said.filter((e) => Number.isFinite(Date.parse(e.inserted_at ?? "")));
+	stamped.sort((a, b) => Date.parse(a.inserted_at) - Date.parse(b.inserted_at) || ((a.id ?? "") < (b.id ?? "") ? -1 : 1));
+	const turns = [{
+		id: FIRST,
+		from: ""
+	}], done = /* @__PURE__ */ new Set();
+	for (const e of stamped) {
+		const p = e.payload, last = turns[turns.length - 1], n = String(p.n ?? "");
+		if (!n || done.has(n) || p.prev !== last.id) continue;
+		done.add(n);
+		const fresh = p.to === "new", id = fresh ? n : String(p.to);
+		if (id === last.id || (fresh ? known.has(id) : !known.has(id))) continue;
+		const opens = opensOn(e), day = opens > last.from ? opens : last.from;
+		if (fresh) known.set(id, {
+			id,
+			from: day,
+			starter: isStarter(p.item) ? p.item : "charmander",
+			spans: []
+		});
+		if (last.from === day && turns.length > 1) turns.pop();
+		if (turns[turns.length - 1].id !== id) turns.push({
+			id,
+			from: day
+		});
+	}
+	turns.forEach((t, i) => {
+		known.get(t.id).spans.push({
+			from: t.from,
+			to: turns[i + 1]?.from ?? null
+		});
+	});
+	const head = turns[turns.length - 1];
+	return {
+		all: [...known.values()].filter((a) => a.spans.length > 0),
+		head: head.id,
+		opens: head.from > today ? {
+			id: head.id,
+			day: head.from
+		} : null,
+		waiting: said.some((e) => !e.inserted_at)
+	};
+}
+const within = (s, day) => day >= s.from && (s.to === null || day < s.to);
+const ownerOf = (a, day) => a.all.find((x) => x.spans.some((s) => within(s, day))) ?? a.all[0];
+/** The rows one adventure reads: everything real, and what was done in it. */
+function rowsFor(rows, id) {
+	const out = [];
+	for (const e of rows) if (isEnvelope(e)) {
+		if (e.payload.save === id) {
+			const x = unwrap(e);
+			if (x) out.push(x);
+		}
+	} else if (id === "first" || !GAME_ROWS.has(e.type)) out.push(e);
+	return out;
+}
+const opened = /* @__PURE__ */ new WeakMap();
+function unwrap(e) {
+	const at = e.at, was = opened.get(e);
+	if (was && was.at === at && was.ins === e.inserted_at) return was.x;
+	let x = null;
+	try {
+		const type = String(e.payload.type ?? "item_use"), row = JSON.parse(String(e.payload.row));
+		if (GAME_ROWS.has(type) && row && typeof row === "object") x = {
+			...e,
+			type,
+			payload: row
+		};
+	} catch {}
+	opened.set(e, {
+		at,
+		ins: e.inserted_at,
+		x
+	});
+	return x;
+}
+function playing(rows, today, look) {
+	const all = adventuresOf(rows, today), now = ownerOf(all, today), a = (look ? all.all.find((x) => x.id === look && x.spans[0].from <= today) : null) ?? now;
+	const mine = rowsFor(rows, a.id), resting = a.id !== now.id;
+	let last = today;
+	if (resting) {
+		for (const s of a.spans) if (s.from <= today && s.to !== null) last = addDays(s.to, -1);
+	}
+	const save = all.all.length === 1 && a.id === "first" ? void 0 : {
+		spans: a.spans,
+		...a.starter ? { starter: a.starter } : {}
+	};
+	return {
+		id: a.id,
+		rows: mine,
+		journey: a.id === "first" ? journeyFrom(rows) : a.from,
+		today: last,
+		resting,
+		...save ? { save } : {},
+		all
+	};
+}
+//#endregion
+//#region src/game-core/lifts.ts
+const RANK$1 = [
+	"load",
+	"help",
+	"hold",
+	"strength",
+	"reps"
+];
+const est = (kg, reps) => reps <= 1 ? kg : kg * (1 + reps / 30);
+const done = (sets) => sets.filter((s) => s.reps > 0);
+const top = (l, of) => l.reduce((a, b) => a === void 0 || of(b) > of(a) ? b : a, void 0);
+/** The records `now` set against everything before it. Nothing to beat is not a record: a first session is a baseline. */
+function beaten(type, before, now) {
+	const was = done(before), is = done(now), hit = /* @__PURE__ */ new Map();
+	if (!was.length || !is.length) return null;
+	const kg = (s) => s.kg ?? 0, eps = 1e-9;
+	if (type === "duration") {
+		const s = top(is, (x) => x.reps);
+		if (s.reps > top(was, (x) => x.reps).reps) hit.set("hold", s);
+	} else {
+		if (type === "weight" || type === "weighted") {
+			const s = top(is, kg), e = top(is, (x) => est(kg(x), x.reps)), old = top(was, (x) => est(kg(x), x.reps));
+			if (kg(s) > kg(top(was, kg)) + eps) hit.set("load", s);
+			if (est(kg(e), e.reps) > est(kg(old), old.reps) + eps) hit.set("strength", e);
+		}
+		if (type === "assisted") {
+			const s = top(is, (x) => -kg(x));
+			if (kg(s) < kg(top(was, (x) => -kg(x))) - eps) hit.set("help", s);
+		}
+		const hard = (a, b) => type === "bodyweight" ? true : type === "assisted" ? kg(a) <= kg(b) + eps : kg(a) >= kg(b) - eps;
+		const same = (a, b) => type === "bodyweight" || Math.abs(kg(a) - kg(b)) < 1e-6;
+		const s = top(is.filter((x) => was.some((o) => same(o, x)) && was.every((o) => !hard(o, x) || o.reps < x.reps)), (x) => x.reps * 1e3 + (type === "assisted" ? -kg(x) : kg(x)));
+		if (s) hit.set("reps", s);
+	}
+	const kinds = RANK$1.filter((k) => hit.has(k));
+	if (!kinds.length) return null;
+	const s = hit.get(kinds[0]);
+	return {
+		kind: kinds[0],
+		kg: type === "bodyweight" || type === "duration" ? null : kg(s),
+		reps: s.reps,
+		also: kinds.slice(1)
+	};
 }
 //#endregion
 //#region src/game-core/strong.ts
@@ -22223,8 +24103,8 @@ function best(type, sets) {
 		longest
 	];
 }
-/** Workouts, records and routines by day. Pass events oldest first. A deleted workout is gone, and the same workout sent twice counts once. */
-function strongMarks(events) {
+/** Workouts, records and routines by day. Pass events oldest first, and the journey's first day if it has one. A deleted workout is gone, and the same workout sent twice counts once. */
+function strongMarks(events, journey = null) {
 	const out = {};
 	const add = (day, k, n = 1) => {
 		(out[day] ??= {})[k] = (out[day][k] ?? 0) + n;
@@ -22250,8 +24130,8 @@ function strongMarks(events) {
 			const type = types[e.exerciseId] ?? "weight";
 			const old = before[e.exerciseId];
 			if (old?.length) {
-				const was = best(type, old);
-				if (best(type, e.sets).some((v, i) => v > was[i] + 1e-9)) add(day, "records");
+				const was = best(type, old), now = best(type, e.sets);
+				if (journey && day >= journey ? beaten(type, old, e.sets) : now.some((v, i) => v > was[i] + 1e-9)) add(day, "records");
 			}
 			(before[e.exerciseId] ??= []).push(...e.sets);
 		}
@@ -23328,11 +25208,111 @@ function rankOf$1(skill, rec) {
 	return Math.min(3, Math.max(0, rec?.lvl ?? 0));
 }
 const valueOf = (skill, rec) => skill.unit ? rec?.cur ?? 0 : rec?.lvl ?? 0;
+const isQuality = (x) => x === "clean" || x === "shaky" || x === "miss";
+const isPlace = (x) => x === "floor" || x === "home" || x === "gym";
 const emptyArbor = () => ({
 	progress: {},
 	practice: {},
-	plans: {}
+	plans: {},
+	history: {},
+	goals: null,
+	lessons: {},
+	gym: {}
 });
+/** Strong exercise → the Arbor skill the same movement is. A set there is evidence here; it is never written a second time. */
+const STRONG_SKILL = {
+	"push-up": {
+		skill: "pushup",
+		as: "reps"
+	},
+	"weighted-push-up": {
+		skill: "pushup",
+		as: "reps"
+	},
+	"pull-up": {
+		skill: "pullup",
+		as: "reps"
+	},
+	"chin-up": {
+		skill: "chin-up",
+		as: "reps"
+	},
+	"weighted-pull-up": {
+		skill: "weighted-pullup",
+		as: "kg"
+	},
+	"assisted-pull-up": {
+		skill: "assisted-pullup",
+		as: "help"
+	},
+	dip: {
+		skill: "dip",
+		as: "reps"
+	},
+	"chest-dip": {
+		skill: "chest-dip",
+		as: "reps"
+	},
+	"weighted-dip": {
+		skill: "weighted-dip",
+		as: "kg"
+	},
+	"inverted-row": {
+		skill: "inverted-row",
+		as: "reps"
+	},
+	"dead-hang": {
+		skill: "dead-hang",
+		as: "sec"
+	},
+	"hanging-leg-raise": {
+		skill: "hanging-leg-raise",
+		as: "reps"
+	},
+	plank: {
+		skill: "plank",
+		as: "sec"
+	},
+	"side-plank": {
+		skill: "side-plank",
+		as: "sec"
+	},
+	"l-sit": {
+		skill: "lsit",
+		as: "sec"
+	},
+	"nordic-curl": {
+		skill: "nordic-curl",
+		as: "reps"
+	},
+	"ab-wheel": {
+		skill: "kneeling-ab-rollout",
+		as: "reps"
+	}
+};
+/** The skills a finished Strong workout shows, from its own sets. */
+function skillsInWorkout(gear) {
+	const out = {};
+	const list = gear?.exercises;
+	if (!Array.isArray(list)) return out;
+	for (const e of list) {
+		const m = STRONG_SKILL[String(e?.exerciseId ?? "")];
+		if (!m || !Array.isArray(e.sets)) continue;
+		for (const x of e.sets) {
+			const reps = Number(x?.reps), kg = Number(x?.kg ?? 0);
+			if (!(reps > 0) || !Number.isFinite(kg)) continue;
+			const got = m.as === "kg" ? kg : reps;
+			const cur = out[m.skill];
+			if (got > 0 && (!cur || got > cur.got)) out[m.skill] = {
+				got,
+				...m.as === "help" && kg > 0 ? { help: kg } : {},
+				...m.as === "reps" && kg > 0 ? { load: kg } : {}
+			};
+		}
+	}
+	return out;
+}
+const num$1 = (x) => typeof x === "number" && Number.isFinite(x) && x >= 0 ? x : void 0;
 /**
 * Fold skill/plan events into state. Idempotent and order-independent (every
 * field is last-write-wins by `at`, plans are first-write-wins), so replaying
@@ -23343,9 +25323,14 @@ function foldArbor(state, events) {
 	let next = state;
 	const touch = () => {
 		if (next === state) next = {
+			...emptyArbor(),
+			...state,
 			progress: { ...state.progress },
 			practice: { ...state.practice },
-			plans: { ...state.plans }
+			plans: { ...state.plans },
+			history: { ...state.history },
+			lessons: { ...state.lessons },
+			gym: { ...state.gym }
 		};
 	};
 	for (const ev of events) {
@@ -23366,6 +25351,36 @@ function foldArbor(state, events) {
 				}
 			}
 			const done = p.done !== false;
+			const mark = next.history?.[id]?.[ev.day];
+			if (!mark || ev.at > mark.at) {
+				touch();
+				const got = num$1(p.got) ?? num$1(p.value);
+				const m = {
+					done,
+					at: ev.at
+				};
+				if (got !== void 0) m.got = got;
+				if (p.test === true || num$1(p.got) === void 0 && num$1(p.value) !== void 0) m.test = true;
+				if (isQuality(p.q)) m.q = p.q;
+				for (const k of [
+					"load",
+					"help",
+					"hit",
+					"of"
+				]) {
+					const v = num$1(p[k]);
+					if (v !== void 0) m[k] = v;
+				}
+				if (m.got === void 0 && done && mark?.done && mark.got !== void 0) {
+					m.got = mark.got;
+					if (mark.test) m.test = true;
+					if (!m.q && mark.q) m.q = mark.q;
+				}
+				next.history[id] = {
+					...next.history[id],
+					[ev.day]: m
+				};
+			}
 			const day = next.practice[ev.day]?.[id];
 			if (!day || ev.at > day.at) {
 				touch();
@@ -23401,6 +25416,69 @@ function foldArbor(state, events) {
 					};
 				}
 			} catch {}
+		} else if (ev.type === "arbor_goals") {
+			if (!next.goals || ev.at > next.goals.at) try {
+				const ids = JSON.parse(String(p.ids ?? "[]"));
+				if (Array.isArray(ids)) {
+					touch();
+					next.goals = {
+						ids: [...new Set(ids.filter((x) => typeof x === "string").map(canonicalId))].slice(0, 3),
+						minutes: num$1(p.minutes) ?? 20,
+						place: isPlace(p.place) ? p.place : "home",
+						at: ev.at
+					};
+				}
+			} catch {}
+		} else if (ev.type === "lesson") {
+			const id = String(p.id ?? "");
+			const cur = next.lessons?.[ev.day]?.[id];
+			if (id && (!cur || ev.at > cur.at)) {
+				let skills = [];
+				try {
+					const l = JSON.parse(String(p.skills ?? "[]"));
+					if (Array.isArray(l)) skills = l.filter((x) => typeof x === "string").map(canonicalId);
+				} catch {}
+				touch();
+				next.lessons[ev.day] = {
+					...next.lessons[ev.day],
+					[id]: {
+						id,
+						goal: String(p.goal ?? ""),
+						focus: String(p.focus ?? ""),
+						minutes: num$1(p.minutes) ?? 0,
+						skills,
+						at: ev.at,
+						done: p.done !== false
+					}
+				};
+			}
+		} else if (ev.type === "workout" && typeof p.gear === "string") try {
+			const gear = JSON.parse(p.gear);
+			const id = String(gear?.id ?? "");
+			const cur = next.gym?.[id];
+			if (id && (!cur || !cur.gone && ev.at > cur.at)) {
+				touch();
+				next.gym[id] = {
+					day: ev.day,
+					name: String(p.type ?? ""),
+					at: ev.at,
+					gone: false,
+					skills: skillsInWorkout(gear)
+				};
+			}
+		} catch {}
+		else if (ev.type === "workout_delete") {
+			const id = String(p.id ?? "");
+			if (id && !next.gym?.[id]?.gone) {
+				touch();
+				next.gym[id] = {
+					day: next.gym[id]?.day ?? ev.day,
+					name: "",
+					at: ev.at,
+					gone: true,
+					skills: {}
+				};
+			}
 		}
 	}
 	return next;
@@ -28134,7 +30212,7 @@ function categoryOf(s) {
 	if (BALANCE.has(s.id)) return "balance";
 	return BRANCH_CATEGORY[s.branch] ?? "out";
 }
-const GYM_ONLY = /* @__PURE__ */ new Set([
+const GYM_SET = /* @__PURE__ */ new Set([
 	"rto-support-hold",
 	"rto-dip",
 	"ring-dip",
@@ -28187,7 +30265,7 @@ const GYM_ONLY = /* @__PURE__ */ new Set([
 	"half-lay-back-lever",
 	"full-bl"
 ]);
-const canDo = (s, where) => where === "gym" ? true : !(GYM_ONLY.has(s.id) || s.branch === "Bar Dynamics");
+const canDo = (s, where) => where === "gym" ? true : !(GYM_SET.has(s.id) || s.branch === "Bar Dynamics");
 const gymOnly = (s) => !canDo(s, "home");
 /** How many skills of each category stay "in rotation" at once. */
 const WORKING_SIZE = {
@@ -28248,6 +30326,787 @@ const GYM_WEEK = [
 	}
 ];
 const gymDayFor = (day) => GYM_WEEK[(/* @__PURE__ */ new Date(day + "T12:00:00")).getDay()];
+/**
+* The session that is next in the split. Like Strong, it follows the last workout finished and not the calendar, so a missed
+* day never skips a muscle group. The split runs Monday first; with no workout on record the calendar day stands in.
+*/
+function nextGymDay(workouts, day) {
+	const cycle = [...GYM_WEEK.slice(1), GYM_WEEK[0]];
+	const last = Object.keys(workouts).sort().reverse().map((d) => cycle.findIndex((g) => g.name === workouts[d].type)).find((i) => i !== -1);
+	return last === void 0 ? gymDayFor(day) : cycle[(last + 1) % cycle.length];
+}
+//#endregion
+//#region src/arbor-core/goals.ts
+const PRESS = {
+	name: "Pressing base",
+	aim: "Enough push to hold your own weight",
+	steps: ["assisted-pushup", "pushup"]
+};
+const HANG = {
+	name: "Hang and pull",
+	aim: "A steady hang, then strict pull-ups",
+	steps: [
+		"dead-hang",
+		"active-hang",
+		"scapula-pullup",
+		"assisted-pullup",
+		"pullup"
+	]
+};
+const GOAL_LIST = [
+	{
+		id: "handstand",
+		name: "Handstand",
+		why: "Balance on your hands, away from the wall.",
+		stages: [
+			{
+				...PRESS,
+				steps: [
+					"assisted-pushup",
+					"pushup",
+					"pike-pushup"
+				]
+			},
+			{
+				name: "Wall-supported line",
+				aim: "Shoulders open, ribs in, holding tall",
+				steps: [
+					"assisted-handstand",
+					"wall-handstand",
+					"wall-line-drill"
+				]
+			},
+			{
+				name: "Safe exits and balance",
+				aim: "Come down on purpose, then find the balance point",
+				steps: [
+					"handstand-bail",
+					"toe-pulls",
+					"freestanding-kickups"
+				]
+			},
+			{
+				name: "Freestanding",
+				aim: "Hold it, and correct it with your fingers",
+				steps: ["handstand"]
+			}
+		]
+	},
+	{
+		id: "lsit",
+		name: "L-sit",
+		why: "Both legs straight out in front, held on your hands.",
+		stages: [
+			{
+				name: "Compression",
+				aim: "Lift the legs with the hips, not with a swing",
+				steps: ["situp", "lsit-compression"]
+			},
+			{
+				name: "Tucked hold",
+				aim: "Shoulders down, knees in, feet off the floor",
+				steps: ["tucked-lsit"]
+			},
+			{
+				name: "Full L-sit",
+				aim: "Both legs long, heels level with the hips",
+				steps: ["lsit"]
+			}
+		]
+	},
+	{
+		id: "pistol-squat",
+		name: "Pistol squat",
+		why: "One leg, all the way down and back up.",
+		stages: [
+			{
+				name: "Two-leg base",
+				aim: "Full depth with the heels down",
+				steps: [
+					"bw-squat",
+					"split-squat",
+					"ankle-dorsiflexion",
+					"ankle-mobility-squat"
+				]
+			},
+			{
+				name: "One side at a time",
+				aim: "Balance and strength on each leg",
+				steps: ["single-leg-balance", "cossack-squat"]
+			},
+			{
+				name: "Controlled descent",
+				aim: "Lower to a box without dropping",
+				steps: ["pistol-box-negative"]
+			},
+			{
+				name: "Full pistol",
+				aim: "Down and up without help",
+				steps: ["pistol-squat"]
+			}
+		]
+	},
+	{
+		id: "muscle-up",
+		name: "Muscle-up",
+		why: "From hanging under the bar to standing over it.",
+		stages: [
+			HANG,
+			{
+				name: "Dip strength",
+				aim: "The press that finishes it",
+				steps: [
+					"assisted-pushup",
+					"pushup",
+					"dip",
+					"straight-bar-dip"
+				]
+			},
+			{
+				name: "Height",
+				aim: "Pull the bar to the chest, then the waist",
+				steps: [
+					"chest-pullup",
+					"explosive-pullup-chest",
+					"waist-pullup"
+				]
+			},
+			{
+				name: "The turnover",
+				aim: "Both elbows over together",
+				steps: [
+					"false-grip-transition",
+					"banded-muscle-up-transition",
+					"muscle-up-negative"
+				]
+			},
+			{
+				name: "Muscle-up",
+				aim: "One clean rep, then more",
+				steps: ["muscle-up"]
+			}
+		]
+	},
+	{
+		id: "full-fl",
+		name: "Front lever",
+		why: "Hang flat under the bar, face up.",
+		stages: [
+			HANG,
+			{
+				name: "Rows",
+				aim: "Pull with a straight body",
+				steps: ["assisted-inverted-row", "inverted-row"]
+			},
+			{
+				name: "Tucked",
+				aim: "Hips level with the shoulders, arms straight",
+				steps: ["tuck-fl", "adv-tuck-fl"]
+			},
+			{
+				name: "One leg long",
+				aim: "Lengthen without twisting",
+				steps: ["single-leg-tuck-fl", "adv-single-leg-tuck-fl"]
+			},
+			{
+				name: "Straddle",
+				aim: "Both legs out, hips open",
+				steps: ["piked-straddle-front-lever", "straddle-fl"]
+			},
+			{
+				name: "Full lever",
+				aim: "One line from shoulder to heel",
+				steps: ["half-lay-front-lever", "full-fl"]
+			}
+		]
+	},
+	{
+		id: "full-planche",
+		name: "Planche",
+		why: "Hold your body level on straight arms.",
+		stages: [
+			{
+				...PRESS,
+				steps: [
+					"assisted-pushup",
+					"pushup",
+					"dip",
+					"joint-prep-wrists"
+				]
+			},
+			{
+				name: "Lean",
+				aim: "Shoulders in front of the hands, elbows locked",
+				steps: [
+					"planche-lean",
+					"planche-lean-pushup",
+					"pseudo-pushup"
+				]
+			},
+			{
+				name: "Tucked",
+				aim: "Feet off the floor, back rounded, arms straight",
+				steps: [
+					"frog-stand-to-tuck",
+					"tuck-planche",
+					"adv-tuck-planche"
+				]
+			},
+			{
+				name: "Straddle",
+				aim: "Open the hips a little at a time",
+				steps: [
+					"frog-planche",
+					"piked-straddle-planche",
+					"straddle-planche"
+				]
+			},
+			{
+				name: "Full planche",
+				aim: "Legs together, one line",
+				steps: ["half-lay-planche", "full-planche"]
+			}
+		]
+	},
+	{
+		id: "elbow-lever",
+		name: "Elbow lever",
+		why: "Balance flat with the elbows tucked under you. A good first lever.",
+		stages: [PRESS, {
+			name: "Elbow lever",
+			aim: "Find the point where the feet go light",
+			steps: ["elbow-lever"]
+		}]
+	},
+	{
+		id: "full-bl",
+		name: "Back lever",
+		why: "Hang flat under the bar, face down.",
+		stages: [
+			{
+				name: "Shoulders behind you",
+				aim: "Comfort in extension before any lever",
+				steps: [
+					"dead-hang",
+					"german-hang",
+					"skin-the-cat"
+				]
+			},
+			{
+				name: "Tucked",
+				aim: "Level hips, arms straight",
+				steps: [
+					"tuck-bl",
+					"adv-tuck-bl",
+					"frog-back-lever"
+				]
+			},
+			{
+				name: "Straddle",
+				aim: "Longer legs, same line",
+				steps: ["piked-straddle-back-lever", "straddle-bl"]
+			},
+			{
+				name: "Full lever",
+				aim: "One line from shoulder to heel",
+				steps: ["half-lay-back-lever", "full-bl"]
+			}
+		]
+	},
+	{
+		id: "one-arm-pushup",
+		name: "One-arm push-up",
+		why: "A strict push-up on one arm, hips square.",
+		stages: [
+			PRESS,
+			{
+				name: "Closer and uneven",
+				aim: "Move the load towards one arm",
+				steps: [
+					"diamond-pushup",
+					"uneven-pushup",
+					"archer-pushup"
+				]
+			},
+			{
+				name: "One arm, raised",
+				aim: "Full range with the hand on a box",
+				steps: ["elevated-oap", "oap-eccentric"]
+			},
+			{
+				name: "One-arm push-up",
+				aim: "From the floor, without twisting",
+				steps: ["one-arm-pushup"]
+			}
+		]
+	},
+	{
+		id: "pancake",
+		name: "Pancake",
+		why: "Chest to the floor between open legs. It opens the press to handstand.",
+		stages: [
+			{
+				name: "Hamstring length",
+				aim: "Palms flat with straight knees",
+				steps: ["touching-toes", "plow-pose"]
+			},
+			{
+				name: "Strong in the stretch",
+				aim: "Control at the end of the range",
+				steps: ["hamstring-loaded-pike", "pike-compression-stretch"]
+			},
+			{
+				name: "Pancake",
+				aim: "Flat back, chest down",
+				steps: ["pancake"]
+			}
+		]
+	}
+];
+const GOAL_BY_ID = new Map(GOAL_LIST.map((g) => [g.id, g]));
+const stepsOf = (g) => g.stages.flatMap((s) => s.steps);
+new Set(GOAL_LIST.flatMap(stepsOf));
+const RANK = {
+	floor: 0,
+	home: 1,
+	gym: 2
+};
+const HOME_KIT = /* @__PURE__ */ new Set([
+	"dead-hang",
+	"active-hang",
+	"scapula-pullup",
+	"assisted-pullup",
+	"pullup",
+	"chest-pullup",
+	"explosive-pullup-chest",
+	"tuck-fl",
+	"adv-tuck-fl",
+	"single-leg-tuck-fl",
+	"adv-single-leg-tuck-fl",
+	"piked-straddle-front-lever",
+	"straddle-fl",
+	"half-lay-front-lever",
+	"full-fl",
+	"tucked-lsit",
+	"lsit",
+	"elbow-lever",
+	"hamstring-loaded-pike",
+	"chin-up",
+	"weighted-pullup",
+	"hanging-leg-raise"
+]);
+const placeOf = (s) => GYM_SET.has(s.id) || s.branch === "Bar Dynamics" ? "gym" : HOME_KIT.has(s.id) || categoryOf(s) === "pull" ? "home" : "floor";
+const fits = (s, at) => RANK[placeOf(s)] <= RANK[at];
+const FRESH_DAYS = 30;
+const daysBetween$2 = (a, b) => Math.round((Date.parse(b + "T12:00:00Z") - Date.parse(a + "T12:00:00Z")) / 864e5);
+/** Every day this skill was done, oldest first. The same day in both apps is one day: the better number of the two. */
+function daysOf(skill, s, before) {
+	const out = /* @__PURE__ */ new Map();
+	for (const [day, m] of Object.entries(s.history?.[skill.id] ?? {})) if (m.done && (!before || day < before)) out.set(day, {
+		...m,
+		day,
+		from: "arbor"
+	});
+	for (const [id, g] of Object.entries(s.gym ?? {})) {
+		const x = g.gone ? void 0 : g.skills[skill.id];
+		if (!x || before && g.day >= before) continue;
+		const have = out.get(g.day);
+		if (!have || x.got > (have.got ?? -1)) out.set(g.day, {
+			...x,
+			done: true,
+			at: g.at,
+			test: true,
+			...have?.q ? { q: have.q } : {},
+			day: g.day,
+			from: "strong",
+			workout: id
+		});
+	}
+	for (const [day, l] of Object.entries(s.practice)) if (l[skill.id]?.done && !out.has(day) && (!before || day < before)) out.set(day, {
+		done: true,
+		at: l[skill.id].at,
+		day,
+		from: "arbor"
+	});
+	return [...out.values()].sort((a, b) => a.day < b.day ? -1 : 1);
+}
+const rankAt = (skill, v) => v === void 0 ? 0 : rankOf$1(skill, skill.unit ? { cur: v } : { lvl: v });
+function standing(skill, s, day, ready = true) {
+	const days = daysOf(skill, s);
+	const rec = s.progress[skill.id];
+	const own = (skill.unit ? rec?.cur : rec?.lvl) ?? Math.max(0, ...days.filter((d) => d.q !== "miss").map((d) => d.got ?? 0));
+	const gym = days.filter((d) => d.from === "strong");
+	const newest = gym[gym.length - 1];
+	const now = newest?.got !== void 0 && newest.got > own ? newest.got : own;
+	const best = Math.max(now, ...days.map((d) => d.got ?? 0), 0);
+	const rank = rankAt(skill, now), bestRank = rankAt(skill, best);
+	const last = days[days.length - 1]?.day;
+	const seen = last ?? rec?.at?.slice(0, 10);
+	const quiet = seen ? daysBetween$2(seen, day) : 0;
+	const steady = days.filter((d) => rankAt(skill, d.got) >= 1 && d.q !== "miss").length;
+	const firstTop = days.find((d) => rankAt(skill, d.got) >= 3)?.day;
+	const next = skill.unit && skill.t ? skill.t.find((x) => x > now) ?? null : rank < 3 ? rank + 1 : null;
+	let state;
+	if (bestRank === 0) state = days.length || now > 0 ? "learning" : ready ? "unexplored" : "preparing";
+	else if (quiet >= 60 || rank < bestRank) state = "retesting";
+	else if (bestRank === 3) state = firstTop && daysBetween$2(firstTop, day) <= FRESH_DAYS ? "mastered" : days.length > 1 ? "maintaining" : "mastered";
+	else state = steady >= 3 || rank >= 2 ? "consistent" : "achieved";
+	return {
+		state,
+		now,
+		best,
+		rank,
+		bestRank,
+		days,
+		last,
+		steady,
+		next,
+		...rank < bestRank ? { note: `Best ${best}${skill.unit ? " " + skill.unit : ""}, last ${now}` } : {}
+	};
+}
+/** Progress as the coach should read it: a set in Strong clears the same step it would clear here, and a set practised here counts until a number is claimed. */
+function effective(skills, s, before) {
+	const seen = /* @__PURE__ */ new Map();
+	const see = (id, v) => {
+		if (v !== void 0 && v > (seen.get(id) ?? 0)) seen.set(id, v);
+	};
+	for (const [id, h] of Object.entries(s.history ?? {})) {
+		const r = s.progress[id];
+		if (r?.cur === void 0 && r?.lvl === void 0) {
+			for (const [d, m] of Object.entries(h)) if (m.done && m.q !== "miss" && !m.help && (!before || d < before)) see(id, m.got);
+		}
+	}
+	for (const g of Object.values(s.gym ?? {})) if (!g.gone && (!before || g.day < before)) {
+		for (const [id, x] of Object.entries(g.skills)) if (!x.help) see(id, x.got);
+	}
+	if (!seen.size) return s.progress;
+	const out = { ...s.progress };
+	for (const k of skills) {
+		const v = seen.get(k.id);
+		if (v !== void 0 && v > ((k.unit ? out[k.id]?.cur : out[k.id]?.lvl) ?? 0)) out[k.id] = {
+			...out[k.id],
+			...k.unit ? { cur: v } : { lvl: v }
+		};
+	}
+	return out;
+}
+const LONG_AWAY = 45;
+const STRENGTH$1 = [
+	"push",
+	"pull",
+	"legs"
+];
+const catName = {
+	push: "pushing",
+	pull: "pulling",
+	core: "core",
+	legs: "legs",
+	balance: "balance",
+	mobility: "mobility",
+	bar: "bar work",
+	out: "other"
+};
+const byIdCache = /* @__PURE__ */ new WeakMap();
+const index = (skills) => {
+	let m = byIdCache.get(skills);
+	if (!m) byIdCache.set(skills, m = new Map(skills.map((s) => [s.id, s])));
+	return m;
+};
+/** The last day anything was practised at all, before `day`. */
+function lastPractice(s, day) {
+	const days = [...Object.entries(s.practice).filter(([, l]) => Object.values(l).some((x) => x.done)).map(([d]) => d), ...Object.entries(s.lessons ?? {}).filter(([, l]) => Object.values(l).some((x) => x.done)).map(([d]) => d)].filter((d) => d < day).sort();
+	return days[days.length - 1];
+}
+/** Where a goal stands: every step, the stage you are in, and what is open to practise. */
+function courseOf(skills, s, goalId, day) {
+	const goal = GOAL_BY_ID.get(goalId);
+	if (!goal) return null;
+	const by = index(skills);
+	const a = analyse$1(skills, effective(skills, s, void 0));
+	const stageBy = new Map(goal.stages.flatMap((g) => g.steps.map((id) => [id, g.name])));
+	const order = stepsOf(goal), line = route(skills, goalId).sort((x, y) => order.indexOf(x.id) - order.indexOf(y.id));
+	const past = /* @__PURE__ */ new Set();
+	const mark = (id) => {
+		for (const r of by.get(id)?.req ?? []) if (!past.has(r)) {
+			past.add(r);
+			mark(r);
+		}
+	};
+	for (const k of line) if ((a.rank.get(k.id) ?? 0) >= 1) mark(k.id);
+	const clear = (id) => (a.rank.get(id) ?? 0) >= 2 || past.has(id);
+	const steps = line.map((skill) => {
+		const needs = skill.req.filter((r) => !clear(r)).map((r) => by.get(r)).filter(Boolean);
+		const ready = needs.length === 0 || (a.rank.get(skill.id) ?? 0) >= 1;
+		return {
+			skill,
+			stage: stageBy.get(skill.id) ?? "",
+			s: standing(skill, s, day, ready),
+			cleared: skill.id === goalId ? (a.rank.get(skill.id) ?? 0) >= 3 : clear(skill.id),
+			ready,
+			needs
+		};
+	});
+	const next = steps.filter((x) => !x.cleared && x.ready);
+	const stageNo = Math.max(0, goal.stages.findIndex((g) => g.steps.some((id) => !steps.find((x) => x.skill.id === id)?.cleared)));
+	const done = steps.every((x) => x.cleared);
+	return {
+		goal,
+		steps,
+		stage: goal.stages[done ? goal.stages.length - 1 : stageNo],
+		stageNo: done ? goal.stages.length - 1 : stageNo,
+		next,
+		done,
+		cleared: steps.filter((x) => x.cleared).length
+	};
+}
+/** Two sessions running that did not come off, with nothing easier practised since. */
+function stuckOn(st) {
+	const l = st.days.filter((d) => d.q);
+	return l.length >= 2 && l.slice(-2).every((d) => d.q === "miss");
+}
+const prepFor = (c) => c === "balance" || c === "push" ? "wrists" : c === "pull" || c === "bar" ? "shoulders" : c === "legs" || c === "mobility" ? "hips" : "trunk";
+const restFor = (s) => categoryOf(s) === "mobility" ? 30 : categoryOf(s) === "balance" ? 60 : s.unit === "reps" && (s.t?.[2] ?? 0) >= 20 ? 60 : 90;
+/** What to aim for in each set: inside today's ability, so the sets look like the skill. */
+function targetSet(skill, st, ease = 1) {
+	if (!skill.unit || !skill.t) return null;
+	if (!st.now && !st.best) return Math.max(1, Math.round(skill.t[0] * .5));
+	const lastQ = [...st.days].reverse().find((d) => d.q)?.q;
+	const share = (lastQ === "clean" ? .8 : lastQ === "miss" ? .55 : .7) * ease;
+	return Math.max(1, Math.round((st.now || st.best) * share));
+}
+function partFor(kind, skill, st, minutes, ease, why) {
+	const target = targetSet(skill, st, ease), rest = restFor(skill);
+	const work = target === null ? 40 : skill.unit === "sec" ? target + 5 : Math.min(60, target * 3 + 5);
+	const sets = Math.max(kind === "keep" ? 1 : 2, Math.min(kind === "practice" ? 6 : 4, Math.floor((minutes * 60 + rest) / (work + rest))));
+	return {
+		kind,
+		skill: skill.id,
+		minutes,
+		sets,
+		target,
+		rest,
+		why
+	};
+}
+/** Would a test tell us something? Close to the next mark, or long enough since the last one. */
+const worthTesting = (skill, st, day) => {
+	if (!skill.unit || stuckOn(st)) return false;
+	const tested = [...st.days].reverse().find((d) => d.test);
+	if (!st.now) return st.days.length >= 2;
+	return st.next !== null && st.now >= st.next * .85 && (!tested || daysBetween$2(tested.day, day) >= 3) || !tested || daysBetween$2(tested.day, day) >= 14;
+};
+function buildLesson(skills, full, ask) {
+	const { day } = ask;
+	const place = ask.place ?? full.goals?.place ?? "home", want = ask.minutes ?? full.goals?.minutes ?? 20;
+	const ids = (ask.goal ? [ask.goal] : full.goals?.ids ?? []).filter((id) => GOAL_BY_ID.has(id));
+	if (!ids.length) return null;
+	const s = {
+		...full,
+		practice: Object.fromEntries(Object.entries(full.practice).filter(([d]) => d < day)),
+		history: Object.fromEntries(Object.entries(full.history ?? {}).map(([id, h]) => [id, Object.fromEntries(Object.entries(h).filter(([d]) => d < day))]))
+	};
+	const gym = ask.gym ?? gymFor(full, day);
+	const by = index(skills), not = new Set(ask.not ?? []);
+	const lastAny = lastPractice(full, day);
+	const away = lastAny ? daysBetween$2(lastAny, day) : 0, back = away >= 14;
+	const ease = away >= LONG_AWAY ? .5 : back ? .7 : 1;
+	const minutes = away >= LONG_AWAY && !ask.minutes ? Math.min(want, 20) : want;
+	const worked = /* @__PURE__ */ new Map();
+	const note = (c, d, strong) => {
+		const w = worked.get(c);
+		if (!w || d > w.day) worked.set(c, {
+			day: d,
+			strong
+		});
+	};
+	for (const [d, l] of Object.entries(s.practice)) for (const [id, x] of Object.entries(l)) if (x.done && by.has(id)) note(categoryOf(by.get(id)), d, false);
+	const strongToday = /* @__PURE__ */ new Set();
+	for (const g of Object.values(full.gym ?? {})) {
+		if (g.gone || g.day > day) continue;
+		for (const id of Object.keys(g.skills)) {
+			if (by.has(id)) note(categoryOf(by.get(id)), g.day, true);
+			if (g.day === day) strongToday.add(id);
+		}
+		for (const c of gymAvoid(g.name)) note(c, g.day, true);
+	}
+	const trainedToday = [...worked.values()].some((w) => w.strong && w.day === day);
+	const skipped = [];
+	const open = [];
+	const seen = /* @__PURE__ */ new Set();
+	const courses = ids.map((id) => courseOf(skills, s, id, day)).filter((c) => Boolean(c));
+	courses.forEach((course, order) => {
+		const goalLast = course.steps.reduce((m, x) => (x.s.last ?? "") > m ? x.s.last : m, "");
+		for (let step of course.next) {
+			let easier;
+			if (stuckOn(step.s)) {
+				const lastMiss = step.s.last;
+				const down = step.skill.req.map((r) => course.steps.find((x) => x.skill.id === r)).filter((x) => Boolean(x)).find((x) => (x.s.last ?? "") <= lastMiss);
+				if (down) {
+					easier = step.skill.id;
+					step = down;
+				}
+			}
+			const k = step.skill, c = categoryOf(k);
+			if (seen.has(k.id)) continue;
+			seen.add(k.id);
+			const w = worked.get(c);
+			const rest = STRENGTH$1.includes(c) && w && daysBetween$2(w.day, day) < 2;
+			const why = not.has(k.id) ? "Done today." : strongToday.has(k.id) ? "Already done in Strong today. It counts here." : !fits(k, place) ? `Needs ${placeOf(k) === "gym" ? "the gym" : "your home kit"}.` : rest ? w.strong ? `Strong worked your ${catName[c]} ${daysBetween$2(w.day, day) ? "yesterday" : "today"}.` : `You worked on ${catName[c]} yesterday.` : place !== "gym" && !trainedToday && gym.avoid.includes(c) ? `Next in Strong: ${gym.name}.` : "";
+			if (why) {
+				skipped.push({
+					skill: k.id,
+					why
+				});
+				continue;
+			}
+			open.push({
+				step,
+				course,
+				order,
+				goalLast,
+				...easier ? { easier } : {}
+			});
+		}
+	});
+	open.sort((x, y) => (x.goalLast < y.goalLast ? -1 : x.goalLast > y.goalLast ? 1 : 0) || x.order - y.order || ((x.step.s.last ?? "") < (y.step.s.last ?? "") ? -1 : (x.step.s.last ?? "") > (y.step.s.last ?? "") ? 1 : 0));
+	const stale = courses.flatMap((course, order) => course.steps.filter((x) => x.s.bestRank >= 2 && (x.s.state === "retesting" || x.s.last && daysBetween$2(x.s.last, day) >= 30) && fits(x.skill, place) && !not.has(x.skill.id) && !strongToday.has(x.skill.id) && !(STRENGTH$1.includes(categoryOf(x.skill)) && worked.has(categoryOf(x.skill)) && daysBetween$2(worked.get(categoryOf(x.skill)).day, day) < 2) && (place === "gym" || trainedToday || !gym.avoid.includes(categoryOf(x.skill)))).map((step) => ({
+		step,
+		course,
+		order,
+		goalLast: ""
+	}))).sort((x, y) => y.course.steps.indexOf(y.step) - x.course.steps.indexOf(x.step) || x.order - y.order);
+	let main = open[0];
+	let review = false;
+	if (stale[0] && (back || !main)) {
+		if (back && main && main.step.s.bestRank < 1) {
+			main = stale[0];
+			review = true;
+		} else if (!main) {
+			main = stale[0];
+			review = true;
+		}
+	}
+	let light = false;
+	if (!main && !ask.goal) {
+		const easy = GOAL_LIST.filter((g) => !ids.includes(g.id)).map((g) => courseOf(skills, s, g.id, day)).filter((x) => Boolean(x)).flatMap((course) => course.next.map((step) => ({
+			step,
+			course,
+			order: 0,
+			goalLast: ""
+		}))).filter((x) => [
+			"mobility",
+			"balance",
+			"core"
+		].includes(categoryOf(x.step.skill)) && fits(x.step.skill, place) && !not.has(x.step.skill.id) && !strongToday.has(x.step.skill.id) && !gym.avoid.includes(categoryOf(x.step.skill))).sort((x, y) => ((x.step.s.last ?? "") < (y.step.s.last ?? "") ? -1 : (x.step.s.last ?? "") > (y.step.s.last ?? "") ? 1 : 0) || (categoryOf(x.step.skill) === "mobility" ? 0 : 1) - (categoryOf(y.step.skill) === "mobility" ? 0 : 1));
+		if (easy[0]) {
+			main = easy[0];
+			light = true;
+		}
+	}
+	if (!main) return null;
+	const k = main.step.skill, st = main.step.s, c = categoryOf(k);
+	const parts = [];
+	let left = light ? Math.min(minutes, 15) : minutes;
+	const prep = minutes <= 10 ? 2 : minutes <= 20 ? 3 : 5;
+	parts.push({
+		kind: "prep",
+		prep: prepFor(c),
+		minutes: prep,
+		sets: 1,
+		target: null,
+		rest: 0,
+		why: "Get the joints ready."
+	});
+	left -= prep;
+	const testMin = (worthTesting(k, st, day) || review) && k.unit ? 2 : 0;
+	const others = light ? [] : open.filter((x) => x !== main && x.step.skill.id !== k.id && categoryOf(x.step.skill) !== c);
+	const keep = !review && !light ? stale.find((x) => x.step.skill.id !== k.id && categoryOf(x.step.skill) !== c) : void 0;
+	const focusMin = Math.min(minutes >= 45 ? 15 : minutes >= 30 ? 12 : minutes >= 20 ? 10 : left - testMin, left - testMin);
+	parts.push(partFor(st.days.length || st.now ? "practice" : "learn", k, st, focusMin, ease, whyThis(main, review, back, away)));
+	left -= focusMin;
+	if (testMin) {
+		parts.push({
+			kind: "check",
+			skill: k.id,
+			minutes: testMin,
+			sets: 1,
+			target: st.next ?? st.best,
+			rest: 0,
+			why: st.next !== null ? `The next mark is ${st.next} ${k.unit}.` : "See where it stands."
+		});
+		left -= testMin;
+	}
+	const used = /* @__PURE__ */ new Set([c]);
+	for (const o of others) {
+		if (left < 5 || parts.length >= 6) break;
+		const oc = categoryOf(o.step.skill);
+		if (used.has(oc)) continue;
+		const m = Math.min(left, minutes >= 45 ? 9 : 8);
+		used.add(oc);
+		parts.push(partFor("support", o.step.skill, o.step.s, m, ease, o.course === main.course ? `On the way to ${main.course.goal.name.toLowerCase()}.` : `For ${o.course.goal.name.toLowerCase()}.`));
+		left -= m;
+	}
+	if (keep && left >= 3 && !used.has(categoryOf(keep.step.skill))) {
+		const m = Math.min(4, left);
+		parts.push(partFor("keep", keep.step.skill, keep.step.s, m, ease, keep.step.s.last ? `Last done ${daysBetween$2(keep.step.s.last, day)} days ago.` : "Keep it alive."));
+		left -= m;
+	}
+	const focusPart = parts.find((p) => p.skill === k.id && p.kind !== "check");
+	if (left > 0) {
+		const more = Math.min(left, (light ? 10 : 14) - focusPart.minutes);
+		if (more > 0) Object.assign(focusPart, partFor(focusPart.kind, k, st, focusPart.minutes + more, ease, focusPart.why));
+	}
+	return {
+		goal: main.course.goal.id,
+		stage: main.step.stage,
+		focus: k.id,
+		why: focusPart.why,
+		minutes: parts.reduce((n, p) => n + p.minutes, 0),
+		place,
+		parts,
+		skipped,
+		...back ? { back: away } : {},
+		...light ? { light } : {},
+		...main.easier ? { easier: main.easier } : {}
+	};
+	function whyThis(m, isReview, isBack, gone) {
+		const g = m.course.goal.name.toLowerCase();
+		if (light) return "Your goals are resting today. This keeps you moving.";
+		if (m.easier) return `${by.get(m.easier).name} was too hard twice running. Do this once, then go back to it.`;
+		if (isBack && !isReview) return `${gone} days away, so today is lighter.`;
+		if (isReview) return isBack ? `${gone} days away. See what stayed before adding anything.` : "You had this. See where it stands now.";
+		const up = m.course.steps.filter((x) => !x.cleared && x.skill.req.includes(m.step.skill.id))[0];
+		if (m.step.skill.id === m.course.goal.id) return `This is the ${g} itself.`;
+		if (up) return `${up.skill.name} opens after this.`;
+		return `A step towards ${g}.`;
+	}
+}
+const gymAvoid = (name) => GYM_WEEK.find((g) => g.name === name)?.avoid ?? [];
+/** The session that comes next in the split, from the workouts Strong has logged. */
+const gymFor = (s, day) => {
+	const l = {};
+	for (const g of Object.values(s.gym ?? {})) if (!g.gone && g.day <= day) l[g.day] = { type: g.name };
+	return Object.keys(l).length ? nextGymDay(l, day) : gymDayFor(day);
+};
+/** The day's plan, for the apps that show a list: the lesson's skills, and one drill for the gym if a goal needs the gym. */
+function goalPlan(skills, s, day, gym) {
+	if (!s.goals?.ids.length) return null;
+	const l = buildLesson(skills, s, {
+		day,
+		...gym ? { gym } : {}
+	});
+	const morning = [...new Set((l?.parts ?? []).map((p) => p.skill).filter((x) => Boolean(x)))];
+	const by = index(skills), at = gym ?? gymFor(s, day);
+	const drill = (buildLesson(skills, s, {
+		day,
+		place: "gym",
+		gym: at
+	})?.parts ?? []).map((p) => p.skill).find((id) => id && !morning.includes(id) && placeOf(by.get(id)) === "gym" && at.addon.includes(categoryOf(by.get(id))));
+	return {
+		morning,
+		gym: drill ? [drill] : []
+	};
+}
 //#endregion
 //#region src/arbor-core/coach.ts
 const STALE_DAYS = 30;
@@ -28421,7 +31280,7 @@ function planDay$1(skills, state, day, gym = gymDayFor(day)) {
 		gym: gymPicks
 	};
 }
-/** Today's plan: the frozen one if a device already published it, else freshly computed. */
+/** Today's plan: the frozen one if a device already published it, else the lesson for your goals, else (no goals chosen) the general rotation. */
 function planFor$1(skills, state, day, gym) {
 	const saved = state.plans[day];
 	return saved ? {
@@ -28431,7 +31290,7 @@ function planFor$1(skills, state, day, gym) {
 		},
 		frozen: true
 	} : {
-		plan: planDay$1(skills, state, day, gym),
+		plan: goalPlan(skills, state, day, gym) ?? planDay$1(skills, state, day, gym),
 		frozen: false
 	};
 }
@@ -37990,8 +40849,19 @@ function buildSnapshot(rows, opts) {
 	const lists = listsOf(sorted);
 	const body = bodyOf(sorted);
 	const vitals = vitalsOf(sorted);
-	const marks = strongMarks(sorted);
-	const arborState = foldArbor(emptyArbor(), settled(rows.filter((e) => e.type === "skill" || e.type === "plan")));
+	const play = playing(rows.map((r) => ({
+		...r,
+		payload: r.payload ?? {}
+	})), today), done = inOrder(play.rows);
+	const marks = strongMarks(done, play.journey);
+	const arborState = foldArbor(emptyArbor(), settled(rows.filter((e) => [
+		"skill",
+		"plan",
+		"arbor_goals",
+		"lesson",
+		"workout",
+		"workout_delete"
+	].includes(e.type))));
 	const shedState = foldShed(emptyShed(), settled(rows.filter((e) => e.type === "guitar" || e.type === "guitar_plan")));
 	const game = foldGame(buildFacts({
 		habits,
@@ -38000,10 +40870,11 @@ function buildSnapshot(rows, opts) {
 		shed: shedState,
 		lists,
 		body,
-		uses: usesOf(sorted),
-		boss: bossOf(sorted),
+		uses: usesOf(done),
+		boss: bossOf(done),
 		marks,
-		journey: journeyFrom(rows),
+		journey: play.journey,
+		...play.save ? { save: play.save } : {},
 		today
 	}));
 	const gameDay = new Map(game.days.map((d) => [d.day, d]));
@@ -38259,6 +41130,7 @@ function gameView(game) {
 			hp: Math.round(game.league.hp),
 			hpMax: game.league.max,
 			wonInBattle: game.league.fight,
+			level: game.league.level ?? null,
 			waiting: game.league.waiting,
 			leadersBeaten: game.league.beaten
 		} : null,
@@ -38334,7 +41206,7 @@ function bodyView(vitals, sorted, from, today) {
 		const v = vitals[d];
 		if (!v) continue;
 		const row = { day: d };
-		for (const k of Object.keys(v).sort((a, b) => (BODY_KEYS.indexOf(a) + 100) % 100 - (BODY_KEYS.indexOf(b) + 100) % 100)) row[k] = v[k];
+		for (const k of Object.keys(v).filter((k) => !k.endsWith("Gone")).sort((a, b) => (BODY_KEYS.indexOf(a) + 100) % 100 - (BODY_KEYS.indexOf(b) + 100) % 100)) row[k] = v[k];
 		nights.push(row);
 	}
 	const manual = {};
@@ -38494,7 +41366,7 @@ function renderMarkdown(s, sections = ALL) {
 		w(`- Partner: **${g.partner.name}** level ${g.partner.level} (${Math.round(g.partner.xpInto)}/${Math.round(g.partner.xpNeed)} XP)${g.partner.shiny ? ", shiny" : ""}; next: ${g.next}.`);
 		w(`- Today: ${g.todayResult.done}/${g.todayResult.total} habits, ${g.todayResult.xp} XP, pillars ${g.todayResult.pillars}${g.todayResult.perfect ? ", perfect day" : ""}. Momentum: ${g.momentum.daysCounted} of the last 7 days counted, ×${g.momentum.multiplier}. Perfect days so far: ${g.perfectDays}.`);
 		w(`- Wallet: ${g.wallet.coins} coins, ${g.wallet.gems} gems; ${g.heldRewards} reward(s) waiting to be collected.`);
-		if (g.league) w(`- Gym league: ${g.league.name}${g.league.waiting ? " (region not open yet)" : `, facing ${g.league.leader} (${g.league.type}), ${g.league.wonInBattle ? `guard ${Math.round(100 * g.league.hp / g.league.hpMax)}% (pillars lower it; the badge is won in a battle in the Pokedex)` : `HP ${g.league.hp}/${g.league.hpMax}`}`}; leagues beaten: ${g.league.leadersBeaten}.`);
+		if (g.league) w(`- Gym league: ${g.league.name}${g.league.waiting ? " (region not open yet)" : `, facing ${g.league.leader} (${g.league.type}), ${g.league.wonInBattle ? `whose team stands at level ${g.league.level} at every try (work trains the user's own team; the badge is won in a battle in the Pokedex)` : `HP ${g.league.hp}/${g.league.hpMax}`}`}; leagues beaten: ${g.league.leadersBeaten}.`);
 		if (g.wild) w(`- Wild Pokemon: ${g.wild.name} (${g.wild.rarity}), HP ${g.wild.hp}/${g.wild.hpMax}${g.wild.leavesInDays !== null ? `, leaves in ${g.wild.leavesInDays} days` : ""}.`);
 		if (g.boss) {
 			w(`- Weekly boss: ${g.boss.name} level ${g.boss.level}${g.boss.mega ? " (Mega)" : ""}, HP ${g.boss.hpLeft}/${g.boss.hpMax}, ${g.boss.daysLeft} day(s) left${g.boss.allTasksDone ? ", card complete" : ""}.`);
