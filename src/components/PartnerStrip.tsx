@@ -35,7 +35,11 @@ function Sprite({ form, shiny, size, dim }: { form: string; shiny?: boolean; siz
  * The game, in one small card: the partner, its XP bar and the week's pace.
  * Everything else (wallet, foes, rewards) lives on the Pokedex site.
  */
-export function PartnerStrip({ game }: { game: Game }) {
+export function PartnerStrip({ game, known = true }: { game: Game; /** false until this device has heard who your partner is */ known?: boolean }) {
+  if (!known) return <section className="dex-card is-lean" aria-label="Your partner" aria-busy="true"><span className="dex-hero" aria-hidden><span className="partner-blank" style={{ width: 56, height: 56 }} /></span><div className="dex-lean-body"><span className="dex-lv">Finding your partner</span></div></section>
+  return <Partner game={game} />
+}
+function Partner({ game }: { game: Game }) {
   const { partner, today, momentum } = game, next = nextUp(game)
   const pct = Math.max(0, Math.min(1, game.into / game.need))
   // the bar has two parts: what was banked before today, and what today added on top

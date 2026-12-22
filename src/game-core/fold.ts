@@ -12,7 +12,7 @@
 import { maxChoices, prizes, summonForm, type MaxChoice } from './special.ts'
 import { chosen, chargeOf, weeklyMoves, MOVES, RUSH_TEAM, type Technique } from './techniques.ts'
 import type { DayFacts, HabitFact } from './facts.ts'
-import { edgesOf, joinLevel, leadsOf, PLACE_IDS, placeOpen, readTrip, ROUTES, setupOf, shinyAt, SCOUT, stoneAt, sumTrips, TRIP_BANK, TRIP_GAP, TRIP_WELCOME, tripsOf, WIND_BANK, WIND_WELCOME, windOf, TRAINED_XP, lossXp, xpWon, type TripLog, type TripRecord, type Trips } from './trips.ts'
+import { edgesOf, joinLevel, leadsOf, PLACE_IDS, placeOpen, readTrip, ROUTES, setupOf, shinyAt, SCOUT, stoneAt, sumTrips, TRIP_BANK, TRIP_GAP, TRIP_WELCOME, tripsOf, WIND_BANK, WIND_WELCOME, windOf, LOSS_PART, LOSS_REACH, TRAINED_XP, lossXp, xpWon, type TripLog, type TripRecord, type Trips } from './trips.ts'
 import { replay, TRIP_BALLS, type Battle, type Entrant } from './battle.ts'
 import { knows } from './moves.ts'
 import { ARENA_COINS, ARENA_IDS, ARENA_PRIZES, ARENAS, arenaFoes, arenaSquadOk, freshArena, HALL_GOLD, isArenaTrip, potOf, prepared, prizeOf, quietRoom, readArenaNumber, roams, roomOf, ROUNDS, hallTier, tradeIn, wornBy, wornSame, type ArenaId, type ArenaKey, type ArenaState } from './arena.ts'
@@ -24,6 +24,7 @@ import { askFor, favourId, favourStep, FRIEND_AT, nightFind, TOWN_IDS, TOWNS, ty
 import { isLairTrip, keyForms, LAIR_LEAST, noQuests, PLACE_GEMS, placeDone, placeState, readLairNumber, REGION_GEMS, startQuest } from './quests.ts'
 import { giantOf, isRaidTrip, raidFoe, raidPrize, readRaidNumber, weekOfRaid, type RaidState } from './raid.ts'
 import { BELL_HEARTS, COIN_MULT, EGG_XP, readPreset, type Preset } from './gear.ts'
+import { readRoom, settleRoom, type RoomRow } from './room.ts'
 import { GYM_GAP, gymFoes, gymLevel, gymNumber, isGymTrip, leaderTeam, readGymNumber } from './gymfight.ts'
 import { emptyFacets, facetsFull, facetTakes, readFacet, type Facets, type Forging } from './facets.ts'
 import { STAR_ENDURE_MIN, STAR_FOCUS, STAR_FRIENDS, STAR_MAX, STAR_PICKUP, STAR_SHARE, nextStarAt, starOptions, starsFor, SIG_CAP, SIG_CHARM, SIG_FLOW, SIG_FORAGE, SIG_INSIGHT, SIG_POWER, TRAINER_LEVELS, didWork, dreamHearts, sigStrength, signatureOf, trainerLevel, PERKS_V21, hasPerkV21, type PerkV21 } from './bond.ts'
@@ -495,6 +496,8 @@ export interface Game {
   megas: RowStone[]
   /** the journey: teams with a name (gear.ts) */
   presets: Preset[]
+  /** the journey: who you are and what stands in your room (room.ts); absent until something is chosen */
+  room?: RoomRow
   /** version 22: each pillar's track: pips toward its prize, whether a prize waits in Collect, tracks filled for life, and for the Gym the routines of Strong's split done so far */
   tracks: Record<MarkTag, { pips: number; of: number; ready: boolean; n: number; kit: string[] }>
   /** version 22: the Lab: everyone not in the party researches (strength), the rank, points toward the next, what today added, and what the next three ranks pay */
@@ -866,6 +869,8 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
   // the league: who is up, and their HP
   /** version 24: teams with a name */
   let presets: Preset[] = []
+  /** version 24: the room as it was last left */
+  let room: RoomRow | null = null
   /** version 24: the search for a legend, and the places finished with */
   const quests = noQuests()
   const raid: RaidState = { week: 0, stars: 0, tries: 0, known: [] }
@@ -1152,6 +1157,8 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
   /** `taught`: for a fight not won, what one at that level takes from it. Without it, half of what a win pays, as it always was. */
   /** A fight seen through and not won pays for the damage done in it; walking out pays nothing. `from`: the share of its HP a lone foe came with. */
   const byDamage = (end: Battle, from = 1) => (lv: number): number => (end.over === 'left' ? 0 : lossXp(end.foes.map((f) => ({ lv: f.lv, max: f.max, hp: f.hp + (1 - from) * f.max })), lv))
+  /** A wild one not caught, or a raid: leaving pays nothing and being beaten pays by the damage. A wild one that went off by itself still pays half: you saw it through. */
+  const byPatience = (end: Battle, from = 1) => (lv: number): number => (end.over === 'fled' ? Math.round(LOSS_PART * xpWon(end.foes.map((f) => ({ lv: Math.min(f.lv, lv + LOSS_REACH) })))) : byDamage(end, from)(lv))
   const learn = (line: TripLog, squad: Mon[], end: Battle, day: string, taught?: (lv: number) => number) => {
     /** what each held as it went in */
     const held = (uid: string) => end.team.find((f) => f.uid === uid)?.gear
@@ -1330,7 +1337,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
       if (!raid.known.includes(giantOf(week))) { raid.known.push(giantOf(week)); see(foe.form, day, false, false) }
       hold(`raid:${week}:${k.star}`, day, `${nameOf(giantOf(week))}, ${k.star + 1} ${k.star ? 'stars' : 'star'}`, p.coins, p.gems, p.items)
     }
-    learn(line, squad, end, day)
+    learn(line, squad, end, day, won || !t.fair ? undefined : byDamage(end))
   }
   /** A favour is done: thanks in Collect, once, and the next is asked in the morning. The fifth in a town is remembered. */
   const favourDone = (f: Favour, day: string) => {
@@ -1420,7 +1427,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
         line.uid = (twin ?? mon).uid
       }
     }
-    learn(line, squad, end, day, kind === 'trainer' && t.fair && !won ? byDamage(end) : undefined)
+    learn(line, squad, end, day, !t.fair || won ? undefined : kind === 'trainer' ? byDamage(end) : byPatience(end, t.hp ?? 1))
     favourTrip(line, squad, day)
     if (kind !== 'here') askPlace(t.place, day)
   }
@@ -1513,6 +1520,11 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
         inv[f.item!] -= f.need
         f.have = f.need
         favourDone(f, day)
+        return
+      }
+      case 'room': {
+        // for show only (room.ts): the last one that can be read stands
+        if (v24On(day)) room = readRoom(u.to) ?? room
         return
       }
       case 'preset': {
@@ -2983,6 +2995,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     },
     megas: megasToday,
     presets: presets.map((p) => ({ ...p, uids: p.uids.filter((id) => uids.has(id)) })),
+    ...(room ? { room: settleRoom(room, { moments, dex, notes, days, mons: [partner, ...queue, ...graduates], trips: { log: trips.log, quests, done: placesDone, towns } }, facts) } : {}),
     partyPower: powerV22(leaderNow?.type ?? ''),
     lab: { strength: labStrength(), members: labMembers().length, rank: research.rank, points: research.points, need: labCost(research.rank), today: research.today, next: [1, 2, 3].map((k) => labReward(research.rank + k).title) },
     egg2: egg2 ? (() => {

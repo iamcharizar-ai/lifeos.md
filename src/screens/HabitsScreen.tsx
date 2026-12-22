@@ -589,6 +589,7 @@ export function HabitsScreen({
   ticks,
   today,
   game,
+  gameKnown,
   facts,
   exercise,
   actions,
@@ -604,6 +605,8 @@ export function HabitsScreen({
   ticks: Ticks
   today: string
   game: Game
+  /** false on a first visit, until the ledger has said who the partner is */
+  gameKnown: boolean
   facts: DayFacts[]
   /** day -> exercise recorded in Google Health */
   exercise: Record<string, ExerciseDay>
@@ -702,7 +705,7 @@ export function HabitsScreen({
 
   return (
     <div className="space-y-4">
-      <PartnerStrip game={game} />
+      <PartnerStrip game={game} known={gameKnown} />
 
       <div className="today-head">
         <div className="flex items-center justify-between gap-3">

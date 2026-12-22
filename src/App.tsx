@@ -523,6 +523,8 @@ export default function App() {
             ticks={ticks}
             today={today}
             game={game}
+            // a phone's first visit has nothing of its own: the game worked out from that would be somebody else's
+            gameKnown={cloud.status !== 'connecting' || Object.keys(ticks).length > 0}
             facts={facts}
             exercise={link.exercise}
             actions={actions}

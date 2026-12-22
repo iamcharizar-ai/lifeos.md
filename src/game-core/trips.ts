@@ -210,7 +210,7 @@ export interface TripRecord {
   owned?: boolean
   /** nobody but the starter was with you yet: a wild one goes easier on them (battle.ts ALONE_HITS). A record from before this has none, and is fought as it was */
   alone?: true
-  /** a loss to this trainer teaches by the damage done (lossXp), and walking out nothing. A record from before this has none, and pays what it paid */
+  /** a fight not won teaches by the damage done (lossXp), and walking out nothing. A record from before this has none, and pays what it paid */
   fair?: true
   edges: Edge[]
   acts: string[]
