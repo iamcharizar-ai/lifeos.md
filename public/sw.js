@@ -10,7 +10,7 @@
 //  • anything else is left to the network
 // Only good responses are cached: ok, HTML for the shell, nothing marked no-store.
 // Bump CACHE when this file's strategy changes; old caches are dropped on activate.
-const CACHE = 'lifeos-shell-v5'
+const CACHE = 'lifeos-shell-v6'
 const PAGE_TIMEOUT_MS = 2500
 
 const cacheable = (res, shell) =>
@@ -32,6 +32,21 @@ const offline = () => new Response('Offline', { status: 503, statusText: 'Offlin
 // A failed cache write (quota, closed cache) must never fail the response it belongs to.
 const put = (req, res) =>
   caches.open(CACHE).then((c) => c.put(req, res)).catch(() => {})
+
+/** Keep a page that came from the network, after everything it cannot start without: a line that drops between a new page and
+ *  its scripts must leave the version that was there, not a page with nothing behind it. */
+async function keepPage(page) {
+  const c = await caches.open(CACHE)
+  const html = await page.clone().text()
+  const needs = [...new Set(html.match(/\/assets\/[^"'\s)<>]+\.(?:js|css)\b/g) || [])]
+  await Promise.all(needs.map(async (a) => {
+    if (await c.match(a)) return
+    const res = await fetch(a)
+    if (!res.ok || !isAssetOk(a, res)) throw new Error(a + ' ' + res.status)
+    if (cacheable(res)) await c.put(a, res)
+  }))
+  await c.put('/', page)
+}
 
 async function precache() {
   const c = await caches.open(CACHE)
@@ -98,7 +113,7 @@ self.addEventListener('fetch', (e) => {
   // (404/500, non-HTML, no-store) must not cost a good navigation or replace the shell
   let write = Promise.resolve()
   const network = fetch(req).then((res) => {
-    if (cacheable(res, true)) write = put('/', res.clone())
+    if (cacheable(res, true)) write = keepPage(res.clone()).catch(() => {})
     return res
   })
   // keep the worker alive until the slow answer is cached, without making the page wait for it
