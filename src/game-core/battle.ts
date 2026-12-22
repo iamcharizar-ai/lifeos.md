@@ -11,7 +11,7 @@ import { SPECIES } from './species.ts'
 import { effect } from './types.ts'
 import { BELT, HELMET, PUNCH, STONE_DEF } from './gear.ts'
 import { MOVE_LIST, kitOf, type MoveRec, type Status } from './moves.ts'
-import { GIANT_HP_UP, GIANT_TURNS, maxMove, RAID_HP, RAID_TURNS, SPLASH, WALL_TAKES, WALLS } from './dynamax.ts'
+import { GIANT_HP_UP, GIANT_TURNS, GMAX_LINGER, GMAX_MEND, gmaxName, maxMove, RAID_HP, RAID_TURNS, SPLASH, WALL_TAKES, WALLS } from './dynamax.ts'
 
 export type Edge = 'gym' | 'steps' | 'code' | 'arbor' | 'guitar' | 'sleep'
 /** What today's work gives every battle today. Each changes a choice; none wins a fight by itself. */
@@ -25,7 +25,7 @@ export const EDGES: Record<Edge, { name: string; icon: string; text: string }> =
 }
 export const EDGE_IDS = Object.keys(EDGES) as Edge[]
 
-export interface Entrant { uid: string; form: string; lv: number; shiny?: boolean; kit?: string[]; /** what it holds (gear.ts) */ gear?: string; /** it can Gigantamax: its own giant form, not only its size */ giga?: string }
+export interface Entrant { uid: string; form: string; lv: number; shiny?: boolean; kit?: string[]; /** what it holds (gear.ts) */ gear?: string; /** it can Gigantamax: its own giant form, not only its size */ giga?: string; /** the Mega forms it has a forged stone for: one may be taken, once a battle, when you say (MEGA_TURNS). A record from before this has none, and one that went in as a Mega already is that form */ megas?: string[]; /** its stone is on the Momentum row today: a Mega lasts the whole battle */ lit?: boolean }
 export interface Setup {
   kind: 'wild' | 'trainer'
   seed: string
@@ -44,6 +44,11 @@ export interface Setup {
 export const GROUND_MULT = 1.25
 /** The last one, when it has no Mega form: this much more HP. */
 export const GIANT_HP = 1.35
+/**
+ * Mega Evolution, once a battle, with the move you make that turn. It moves first, shakes off a status and anything lowered, and is another Pokemon:
+ * other types, other strength. Then the clock runs, but only while it stands in the fight, so it can be called back with turns kept for later.
+ */
+export const MEGA_TURNS = 3
 /** A legend in its lair: above half it hardly looks at a ball; below, it is roused and hits harder, and a ball holds. */
 export const AWE = { above: 0.15, below: 2, hits: 1.2 }
 export interface Fighter {
@@ -63,6 +68,11 @@ export interface Fighter {
   /** raids: it is Dynamaxed now, and the form it goes back to; and its own giant form, if it has one */
   giant?: string
   giga?: string
+  /** Mega forms it may take; while it is one, the form it goes back to and the turns left (99: all battle) */
+  megas?: string[]
+  lit?: boolean
+  base?: string
+  mega?: number
 }
 export type Outcome = 'caught' | 'won' | 'lost' | 'fled' | 'left'
 export interface Battle {
@@ -91,7 +101,9 @@ export interface Battle {
   /** your Pokemon fainted and another has to be sent */
   mustSwitch: boolean
   /** raids only (dynamax.ts): what is left of the wall, how many it has raised, turns of Dynamax left, and whether it has been used */
-  raid?: { wall: number; raised: number; giant: number; used: boolean }
+  raid?: { wall: number; raised: number; giant: number; used: boolean; /** turns a G-Max move keeps hurting it */ linger?: number }
+  /** one of yours has Mega Evolved in this battle */
+  megaUsed?: boolean
 }
 /** What happened, in order, for the screen to play. `who`: 0 yours, 1 the foe. */
 export type Beat =
@@ -114,6 +126,8 @@ export type Beat =
   | { b: 'ball'; ball: string; shakes: number; caught: boolean }
   | { b: 'wall'; n: number; up?: true }
   | { b: 'splash'; hp: number[] }
+  | { b: 'mega'; on: boolean; form: string }
+  | { b: 'mend'; hp: number[] }
   | { b: 'giant'; on: boolean; form: string; hp: number; max: number }
   | { b: 'over'; how: Outcome }
 
@@ -135,14 +149,21 @@ const statsAt = (form: string, lv: number) => {
 const fighter = (e: Entrant): Fighter => {
   const r = SPECIES[e.form], st = statsAt(e.form, e.lv)
   if (e.gear === 'everstone' && r?.e?.length) st.def = Math.round(st.def * STONE_DEF)
-  return { uid: e.uid, form: e.form, lv: e.lv, shiny: Boolean(e.shiny), hp: st.max, ...st, types: [r?.t ?? 'Normal', ...(r?.t2 ? [r.t2] : [])], kit: kitOf(e.form, e.lv, e.kit), used: {}, status: null, sleep: 0, steps: [0, 0, 0], fought: false, ...(e.gear ? { gear: e.gear } : {}), ...(e.giga ? { giga: e.giga } : {}) }
+  return { uid: e.uid, form: e.form, lv: e.lv, shiny: Boolean(e.shiny), hp: st.max, ...st, types: [r?.t ?? 'Normal', ...(r?.t2 ? [r.t2] : [])], kit: kitOf(e.form, e.lv, e.kit), used: {}, status: null, sleep: 0, steps: [0, 0, 0], fought: false, ...(e.gear ? { gear: e.gear } : {}), ...(e.giga ? { giga: e.giga } : {}), ...(e.megas?.length ? { megas: e.megas } : {}), ...(e.lit ? { lit: true } : {}) }
 }
+/** The same Pokemon in another form: its health, its moves and what it holds stay. */
+const reshape = (f: Fighter, form: string): void => { const { atk, def, spe } = statsAt(form, f.lv), r = SPECIES[form]; Object.assign(f, { form, atk, def, spe, types: [r?.t ?? 'Normal', ...(r?.t2 ? [r.t2] : [])] }) }
+const toMega = (f: Fighter, form: string): void => { f.base = f.form; reshape(f, form); f.mega = f.lit ? 99 : MEGA_TURNS; f.status = null; f.sleep = 0; f.steps = f.steps.map((s) => Math.max(0, s)) as Fighter['steps'] }
+/** Can the one standing Mega Evolve now? */
+export const canMega = (b: Battle): boolean => { const f = b.team[b.ti]; return !b.megaUsed && !b.worn && !b.mustSwitch && !f.giant && !f.base && Boolean(f.megas?.length) }
+/** The battle as it would stand with that done: what the screen shows before you say so. */
+export function asMega(b: Battle, which = 0): Battle { const x = structuredClone(b), f = x.team[x.ti], to = f.megas?.[which]; if (canMega(b) && to) toMega(f, to); return x }
 const stepped = (n: number, s: number): number => (s >= 0 ? (n * (2 + s)) / 2 : (n * 2) / (2 - s))
 const speedOf = (f: Fighter): number => stepped(f.spe, f.steps[2]) * (f.status === 'par' ? 0.5 : 1)
 const r3 = (b: Battle, what: string) => rng(`${b.setup.seed}:${b.turn}:${b.spent.length}:${what}`)()
 
 /** A move as it is now: a Dynamaxed Pokemon's are all Max Moves. */
-export const moveNow = (b: Battle, who: 0 | 1, id: string): MoveRec => { const f = who === 0 ? b.team[b.ti] : null; return f?.giant ? maxMove(MOVE_LIST[id], f.giga ? f.giant : null, f.types[0]) : MOVE_LIST[id] }
+export const moveNow = (b: Battle, who: 0 | 1, id: string): MoveRec => { const f = who === 0 ? b.team[b.ti] : null; if (who === 1 && b.raid) return gmaxName(MOVE_LIST[id], b.foes[b.fi].form); return f?.giant ? maxMove(MOVE_LIST[id], f.giga ? f.giant : null, f.types[0]) : MOVE_LIST[id] }
 export const usesLeft = (b: Battle, who: 0 | 1, id: string): number => {
   const m = MOVE_LIST[id] && moveNow(b, who, id), f = who === 0 ? b.team[b.ti] : b.foes[b.fi]
   if (m?.uses === undefined) return Infinity
@@ -155,7 +176,7 @@ export function expected(b: Battle, who: 0 | 1, id: string): { dmg: number; eff:
   if (!m?.p) return { dmg: 0, eff: 1 }
   const eff = effect(m.t, d.types)
   const raw = (((2 * a.lv) / 5 + 2) * m.p * (stepped(a.atk, a.steps[0]) / stepped(d.def, d.steps[1]))) / 50 + 2
-  return { eff, dmg: Math.max(eff > 0 ? 1 : 0, Math.round(raw * (a.types.includes(m.t) ? 1.5 : 1) * eff * (a.status === 'burn' ? 0.75 : 1) * (b.open[who === 0 ? 1 : 0] ? 1.5 : 1) * (who === 1 && b.setup.rule?.id === 'ground' && m.t === b.setup.rule.type ? GROUND_MULT : 1) * (eff > 1 && a.gear === 'expert-belt' ? BELT : 1) * (who === 1 && b.setup.rule?.id === 'awe' && a.hp * 2 <= a.max ? AWE.hits : 1) * (who === 0 && b.raid && b.raid.wall > 0 ? WALL_TAKES : 1))) }
+  return { eff, dmg: Math.max(eff > 0 ? 1 : 0, Math.round(raw * (a.types.includes(m.t) ? 1.5 : 1) * eff * (a.status === 'burn' ? 0.75 : 1) * (b.open[who === 0 ? 1 : 0] ? 1.5 : 1) * (who === 1 && b.setup.rule?.id === 'ground' && m.t === b.setup.rule.type ? GROUND_MULT : 1) * (eff > 1 && a.gear === 'expert-belt' ? BELT : 1) * (who === 1 && b.setup.rule?.id === 'awe' && a.hp * 2 <= a.max ? AWE.hits : 1) * (who === 0 && b.raid && b.raid.wall > 0 && m.g !== 'pierce' ? WALL_TAKES : 1))) }
 }
 
 /** What the foe does next. It is decided before you choose, so you can see it coming. */
@@ -241,18 +262,30 @@ export function step(prev: Battle, act: string): { next: Battle; beats: Beat[]; 
     }
   } else if (b.mustSwitch && act !== 'run') return no
 
+  /** Its three turns are up, or it fell: it is itself again. */
+  const calmDown = () => { const f = me(); if (!f.base) return; reshape(f, f.base); delete f.base; delete f.mega; beats.push({ b: 'mega', on: false, form: f.form }) }
   if (act === 'run') { end('left'); return { next: b, beats, ok: true } }
 
   // Dynamax (raids, once a battle): 'd0' to 'd3' grow it and use that move, all in one turn
   if (act[0] === 'd') {
     const id = me().kit[Number(act.slice(1))]
-    if (!b.raid || b.raid.used || !id) return no
+    if (!b.raid || b.raid.used || !id || me().base) return no
     const f = me()
     b.raid.used = true; b.raid.giant = GIANT_TURNS
     f.giant = f.form; if (f.giga && SPECIES[f.giga]) f.form = f.giga
     f.max = Math.round(f.max * GIANT_HP_UP); f.hp = Math.round(f.hp * GIANT_HP_UP)
     beats.push({ b: 'giant', on: true, form: f.form, hp: f.hp, max: f.max })
     act = 'm' + act.slice(1)
+  }
+  // Mega Evolution: 'g0' to 'g3' take the form and use that move in one turn; 'g0.1' takes the second of two
+  let evolved = false
+  if (act[0] === 'g') {
+    const [, k, w] = /^g(\d)(?:\.(\d))?$/.exec(act) ?? [], to = me().megas?.[Number(w ?? 0)]
+    if (k === undefined || !to || !canMega(b)) return no
+    toMega(me(), to)
+    b.megaUsed = evolved = true
+    beats.push({ b: 'mega', on: true, form: to })
+    act = 'm' + k
   }
   const move = act[0] === 'm' ? me().kit[Number(act.slice(1))] : undefined
   if (act[0] === 'm' && (!move || usesLeft(b, 0, move) <= 0 || b.worn || (moveNow(b, 0, move).kind === 'guard' && b.guardedLast[0]))) return no
@@ -276,6 +309,7 @@ export function step(prev: Battle, act: string): { next: Battle; beats: Beat[]; 
 
   let guard: [boolean, boolean] = [false, false]
   let flinched: [boolean, boolean] = [false, false]
+  let sapped = false
   const hurt = (who: 0 | 1, n: number): number => {
     const f = at(who)
     // a wild Pokemon is never knocked out: at the last of its HP it is worn out, and can be caught for certain
@@ -323,7 +357,7 @@ export function step(prev: Battle, act: string): { next: Battle; beats: Beat[]; 
       if (d.gear === 'rocky-helmet' && before > hp && f.hp > 0) { const was = f.hp, left = hurt(who, Math.max(1, Math.round(f.max * HELMET))); beats.push({ b: 'hit', who, dmg: was - left, hp: left, eff: 1, crit: false, open: false }); if (who === 1 && b.setup.kind === 'wild' && left <= 1) { b.worn = true; beats.push({ b: 'worn' }); return } }
       if (b.raid && e.eff > 0) {
         if (who === 0 && b.raid.wall > 0) {
-          b.raid.wall = Math.max(0, b.raid.wall - (f.giant ? 2 : 1) - (e.eff > 1 ? 1 : 0))
+          b.raid.wall = Math.max(0, b.raid.wall - (m.g === 'break' ? 4 : f.giant ? 2 : 1) - (e.eff > 1 ? 1 : 0))
           beats.push({ b: 'wall', n: b.raid.wall })
           // broken: it reels, wide open, and loses what it was about to do
           if (b.raid.wall === 0) { b.open[1] = true; flinched[1] = true }
@@ -332,6 +366,12 @@ export function step(prev: Battle, act: string): { next: Battle; beats: Beat[]; 
         if (who === 1 && m.kind === 'heavy') { b.team.forEach((x, i) => { if (i !== b.ti && x.hp > 0) x.hp = Math.max(1, x.hp - Math.round(x.max * SPLASH)) }); beats.push({ b: 'splash', hp: b.team.map((x) => x.hp) }) }
       }
       if (e.eff === 0) return
+      // what a Gigantamax does that no other can (dynamax.ts GMAX)
+      if (m.g && b.raid && who === 0) {
+        if (m.g === 'linger') b.raid.linger = GMAX_LINGER + 1
+        else if (m.g === 'mend') { b.team.forEach((x) => { if (x.hp > 0) x.hp = Math.min(x.max, x.hp + Math.round(x.max * GMAX_MEND)) }); beats.push({ b: 'mend', hp: b.team.map((x) => x.hp) }) }
+        else if (m.g === 'sap') sapped = true
+      }
       if (other === 1 && b.setup.kind === 'wild' && hp <= 1) { b.worn = true; beats.push({ b: 'worn' }); return }
       if (hp <= 0) return
       if (m.flinch && r3(b, `flinch${who}`) * 100 < m.flinch) flinched[other] = true
@@ -347,12 +387,12 @@ export function step(prev: Battle, act: string): { next: Battle; beats: Beat[]; 
   }
 
   const plan = b.plan
-  const rank = (who: 0 | 1, id: string) => (moveNow(b, who, id).kind === 'guard' ? 2 : moveNow(b, who, id).first ? 1 : 0) * 1e6 + speedOf(at(who))
+  const rank = (who: 0 | 1, id: string) => (moveNow(b, who, id).kind === 'guard' ? 2 : moveNow(b, who, id).first || (who === 0 && evolved) ? 1 : 0) * 1e6 + speedOf(at(who))
   if (move) {
     const mine = rank(0, move), theirs = rank(1, plan)
     if (mine >= theirs) { act1(0, move); act1(1, plan) } else { act1(1, plan); act1(0, move) }
   } else act1(1, plan)
-  b.lastHeavy = MOVE_LIST[plan].kind === 'heavy'
+  b.lastHeavy = MOVE_LIST[plan].kind === 'heavy' || sapped
   b.guardedLast = guard
 
   // burns and poison, then whoever fell
@@ -363,6 +403,11 @@ export function step(prev: Battle, act: string): { next: Battle; beats: Beat[]; 
       beats.push({ b: 'chip', who, dmg: before - hp, hp, st: f.status })
       if (who === 1 && b.setup.kind === 'wild' && hp <= 1) { b.worn = true; beats.push({ b: 'worn' }) }
     }
+  }
+  if (b.raid?.linger && foe().hp > 0) {
+    b.raid.linger--
+    const before = foe().hp, hp = hurt(1, Math.max(1, Math.round(foe().max / 24)))
+    if (before > hp) beats.push({ b: 'chip', who: 1, dmg: before - hp, hp, st: 'burn' })
   }
   if (foe().hp <= 0) {
     beats.push({ b: 'faint', who: 1, i: b.fi })
@@ -376,6 +421,7 @@ export function step(prev: Battle, act: string): { next: Battle; beats: Beat[]; 
     beats.push({ b: 'send', who: 1, i: b.fi })
   }
   if (b.raid?.giant && (--b.raid.giant === 0 || me().hp <= 0)) shrink()
+  if (me().base && ((me().mega! < 99 && --me().mega! <= 0) || me().hp <= 0)) calmDown()
   if (me().hp <= 0) {
     beats.push({ b: 'faint', who: 0, i: b.ti })
     if (!b.team.some((f) => f.hp > 0)) { end('lost'); return { next: b, beats, ok: true } }

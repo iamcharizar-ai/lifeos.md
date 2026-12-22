@@ -195,7 +195,7 @@ export interface TripRecord {
 }
 const isEntrant = (e: unknown): e is Entrant => {
   const x = e as Entrant
-  return Boolean(x) && (x.gear === undefined || isGear(x.gear)) && (x.giga === undefined || Boolean(SPECIES[x.giga])) && typeof x.uid === 'string' && typeof x.form === 'string' && Boolean(SPECIES[x.form]) && Number.isInteger(x.lv) && x.lv >= 1 && x.lv <= 100 && (x.kit === undefined || (Array.isArray(x.kit) && x.kit.length <= 4 && x.kit.every((k) => typeof k === 'string')))
+  return Boolean(x) && (x.gear === undefined || isGear(x.gear)) && (x.giga === undefined || Boolean(SPECIES[x.giga])) && (x.megas === undefined || (Array.isArray(x.megas) && x.megas.length <= 2 && x.megas.every((f) => (SPECIES[x.form]?.m ?? []).includes(f)))) && typeof x.uid === 'string' && typeof x.form === 'string' && Boolean(SPECIES[x.form]) && Number.isInteger(x.lv) && x.lv >= 1 && x.lv <= 100 && (x.kit === undefined || (Array.isArray(x.kit) && x.kit.length <= 4 && x.kit.every((k) => typeof k === 'string')))
 }
 /** A record read from the ledger, or null when it is not one. */
 export function readTrip(raw: string | undefined): TripRecord | null {

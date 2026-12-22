@@ -1171,7 +1171,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     if (!k || !s || t.way !== 0 || t.pace || k.run !== s.run || k.round !== s.round) return
     const foes = arenaFoes(k)
     if (t.foes.length !== foes.length || t.foes.some((f, i) => f.form !== foes[i].form || f.lv !== foes[i].lv)) return
-    if (!arenaSquadOk(k.id, s, t.squad, (e) => [partner, ...queue, ...graduates].some((m) => m.uid === e.uid && (m.form === e.form || m.megas?.includes(e.form))))) return
+    if (!arenaSquadOk(k.id, s, t.squad, (e) => [partner, ...queue, ...graduates].some((m) => m.uid === e.uid && (m.form === e.form || m.megas?.includes(e.form)) && (e.megas ?? []).every((f) => m.megas?.includes(f))) && !e.lit)) return
     if (k.round === 0) trips.bank--
     const end = replay(setupOf(t, true), t.acts, () => 0), foe = end.foes[end.fi], won = end.over === 'won'
     const line: TripLog = { day, n: t.n, place: t.place, kind: 'trainer', how: end.over ?? 'left', squad: [], form: foe.form, lv: foe.lv, fought: [], xp: 0, arena: k }

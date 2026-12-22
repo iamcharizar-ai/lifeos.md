@@ -20,6 +20,8 @@ export interface MoveRec {
   /** steps up (or down) for the one using it: attack, defence, speed; and for the one it hits */
   me?: [atk: number, def: number, spe: number]
   foe?: [atk: number, def: number, spe: number]
+  /** a G-Max move: what it does that no other move can (dynamax.ts) */
+  g?: 'linger' | 'break' | 'mend' | 'ail' | 'pierce' | 'sap'
   /** gives back this share of the damage, chance to make the foe lose its turn, and whether it always goes first */
   drain?: number
   flinch?: number
