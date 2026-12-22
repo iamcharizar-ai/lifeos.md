@@ -15,6 +15,7 @@ import type { DayFacts, HabitFact } from './facts.ts'
 import { edgesOf, joinLevel, leadsOf, PLACE_IDS, placeOpen, readTrip, setupOf, shinyAt, SCOUT, sumTrips, TRIP_BANK, TRIP_GAP, TRIP_WELCOME, tripsOf, v24On, WIND_BANK, WIND_WELCOME, windOf, xpWon, type TripLog, type Trips } from './trips.ts'
 import { replay, TRIP_BALLS } from './battle.ts'
 import { knows } from './moves.ts'
+import { emptyFacets, facetsFull, facetTakes, readFacet, type Facets, type Forging } from './facets.ts'
 import { STAR_ENDURE_MIN, STAR_FOCUS, STAR_FRIENDS, STAR_MAX, STAR_PICKUP, STAR_SHARE, nextStarAt, starOptions, starsFor, SIG_CAP, SIG_CHARM, SIG_FLOW, SIG_FORAGE, SIG_INSIGHT, SIG_POWER, TRAINER_LEVELS, didWork, dreamHearts, sigStrength, signatureOf, trainerLevel, PERKS_V21, hasPerkV21, type PerkV21 } from './bond.ts'
 import { addDays } from './facts.ts'
 import { LEAGUES, lineup, type Leader } from './gyms.ts'
@@ -99,6 +100,9 @@ export interface Mon {
   kit?: string[]
   nick?: string
   trips?: number
+  /** version 24: the facets set in its unfinished Mega Stones, by Mega form, and how each finished one was made */
+  facets?: Record<string, Facets>
+  forged?: Record<string, Forging>
   /** the level it had when it joined (version 24; before it, everyone joined at 1): the Lab counts only what it has learnt since */
   joined?: number
 }
@@ -1314,6 +1318,30 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
         else if (u.to && m.megas.includes(u.to)) m.preferredMega=u.to
         return
       }
+      case 'facet': {
+        // version 24: one shard set in one place of one stone. A place already filled takes nothing, so the same tap twice, or two devices, is one shard
+        const at = readFacet(u.to), m = [partner, ...queue, ...graduates].find((x) => x.uid === u.uid)
+        if (!v24On(day) || !at || !m || !(rec(m.form).m ?? []).includes(at.mega) || m.megas?.includes(at.mega)) return
+        if (!facetTakes(at.mega, at.place, u.item) || m.facets?.[at.mega]?.[at.place] || (inv[u.item] ?? 0) < 1) return
+        inv[u.item]--
+        const set = [...(m.facets?.[at.mega] ?? emptyFacets())]
+        set[at.place] = { kind: u.item, day }
+        m.facets = { ...m.facets, [at.mega]: set }
+        return
+      }
+      case 'unfacet': {
+        // taken back whole, any time before the forging
+        const at = readFacet(u.to), m = [partner, ...queue, ...graduates].find((x) => x.uid === u.uid), was = at && m?.facets?.[at.mega]?.[at.place]
+        if (!v24On(day) || !at || !m || !was) return
+        inv[was.kind] = (inv[was.kind] ?? 0) + 1
+        const set = m.facets![at.mega].map((f, i) => (i === at.place ? null : f))
+        const rest = { ...m.facets }
+        if (set.some(Boolean)) rest[at.mega] = set
+        else delete rest[at.mega]
+        if (Object.keys(rest).length) m.facets = rest
+        else delete m.facets
+        return
+      }
       case 'forge': {
         const m = [partner, ...queue, ...graduates].find((x) => x.uid === u.uid)
         if (!keyStone || !m || !u.to) return
@@ -1324,9 +1352,20 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
         if (v13On(day)) {
           // version 13: three shards of three different colours, and the X or Y is yours
           // version 23: the stone's own recipe (core/v23.ts), a Comet fitting any place; before it, three shards of three different colours
-          const use = v23On(day) ? forgeRecipe(inv, u.item, recipeOf(u.to)) : forgeFair(inv, u.item || undefined)
+          // version 24: a stone whose three facets are set is forged from them, and nothing more leaves the Bag. (Naming three shards at once, as the old
+          // altar did, still works; whatever had been set in the stone then goes back in the Bag, so no shard is lost between the two)
+          const set = v24On(day) ? m.facets?.[u.to] : undefined, built = !u.item && facetsFull(set) ? set : null
+          const use = built ? [] : v23On(day) ? forgeRecipe(inv, u.item, recipeOf(u.to)) : forgeFair(inv, u.item || undefined)
           if (!use) return
           for (const id of use) inv[id]--
+          if (set) {
+            if (!built) for (const f of set) if (f) inv[f.kind] = (inv[f.kind] ?? 0) + 1
+            const rest = { ...m.facets }
+            delete rest[u.to]
+            if (Object.keys(rest).length) m.facets = rest
+            else delete m.facets
+          }
+          if (v24On(day)) m.forged = { ...m.forged, [u.to]: { day, parts: built ? [...built] : use.map((kind) => ({ kind, day })) } }
           if (v22On(day)) wallet.coins -= FORGE_COINS
         } else {
           const shard = forgeShard(megas.length, megas.indexOf(u.to), m.nature?.up, inv)
