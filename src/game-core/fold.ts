@@ -10,9 +10,9 @@
 //   what KIND of work     → the gym leader's HP (the league)
 // and a day with nothing ticked at all costs something small (see SLIP).
 import { maxChoices, prizes, summonForm, type MaxChoice } from './special.ts'
-import { chosen, chargeOf, weeklyMoves, MOVES, type Technique } from './techniques.ts'
+import { chosen, chargeOf, weeklyMoves, MOVES, RUSH_TEAM, type Technique } from './techniques.ts'
 import type { DayFacts, HabitFact } from './facts.ts'
-import { edgesOf, joinLevel, leadsOf, PLACE_IDS, placeOpen, readTrip, ROUTES, setupOf, shinyAt, SCOUT, stoneAt, sumTrips, TRIP_BANK, TRIP_GAP, TRIP_WELCOME, tripsOf, WIND_BANK, WIND_WELCOME, windOf, xpWon, type TripLog, type TripRecord, type Trips } from './trips.ts'
+import { edgesOf, joinLevel, leadsOf, PLACE_IDS, placeOpen, readTrip, ROUTES, setupOf, shinyAt, SCOUT, stoneAt, sumTrips, TRIP_BANK, TRIP_GAP, TRIP_WELCOME, tripsOf, WIND_BANK, WIND_WELCOME, windOf, TRAINED_XP, lossXp, xpWon, type TripLog, type TripRecord, type Trips } from './trips.ts'
 import { replay, TRIP_BALLS, type Battle, type Entrant } from './battle.ts'
 import { knows } from './moves.ts'
 import { ARENA_COINS, ARENA_IDS, ARENA_PRIZES, ARENAS, arenaFoes, arenaSquadOk, freshArena, HALL_GOLD, isArenaTrip, potOf, prepared, prizeOf, quietRoom, readArenaNumber, roams, roomOf, ROUNDS, hallTier, tradeIn, wornBy, wornSame, type ArenaId, type ArenaKey, type ArenaState } from './arena.ts'
@@ -24,7 +24,7 @@ import { askFor, favourId, favourStep, FRIEND_AT, nightFind, TOWN_IDS, TOWNS, ty
 import { isLairTrip, keyForms, LAIR_LEAST, noQuests, PLACE_GEMS, placeDone, placeState, readLairNumber, REGION_GEMS, startQuest } from './quests.ts'
 import { giantOf, isRaidTrip, raidFoe, raidPrize, readRaidNumber, weekOfRaid, type RaidState } from './raid.ts'
 import { BELL_HEARTS, COIN_MULT, EGG_XP, readPreset, type Preset } from './gear.ts'
-import { CARRY, GYM_GAP, gymNumber, isGymTrip, leaderTeam, LOSS_WEARS, readGymNumber } from './gymfight.ts'
+import { GYM_GAP, gymFoes, gymLevel, gymNumber, isGymTrip, leaderTeam, readGymNumber } from './gymfight.ts'
 import { emptyFacets, facetsFull, facetTakes, readFacet, type Facets, type Forging } from './facets.ts'
 import { STAR_ENDURE_MIN, STAR_FOCUS, STAR_FRIENDS, STAR_MAX, STAR_PICKUP, STAR_SHARE, nextStarAt, starOptions, starsFor, SIG_CAP, SIG_CHARM, SIG_FLOW, SIG_FORAGE, SIG_INSIGHT, SIG_POWER, TRAINER_LEVELS, didWork, dreamHearts, sigStrength, signatureOf, trainerLevel, PERKS_V21, hasPerkV21, type PerkV21 } from './bond.ts'
 import { addDays } from './facts.ts'
@@ -264,8 +264,10 @@ export interface LeagueState {
   slipped: number
   /** Rematch laps finished: 0 on the first journey, 1 once every league has been beaten (the rank shown is lap + 1) */
   lap: number
-  /** version 24: they are beaten in a battle, and the guard is what stands between you; `n` is the challenge's number, `tries` how many were made */
+  /** version 24: they are beaten in a battle and nothing else (`hp` and `weak` say nothing then); `n` is the challenge's number, `tries` how many were made */
   fight: boolean
+  /** the level of the best of their team, the same at every try (gymfight.ts); once the journey has begun */
+  level?: number
   n: number
   tries: number
 }
@@ -671,6 +673,8 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
   const platesGot = new Set<string>()
   /** a claim made before its reward existed (a quest or feat won later the same day): it pays the moment the reward appears */
   const claimedEarly = new Map<string, 0 | 1>() // the key, and which side of a choice was tapped (13 Nov 2026: it was forgotten, so a pick paid the first side)
+  /** there is one of each thing to hold: is it here already, in the Bag or with somebody? */
+  const heldHere = (id: string): boolean => id in HELD_V22 && ((inv[id] ?? 0) > 0 || [partner, ...queue, ...graduates].some((m) => m.held === id))
   /** pay it into the wallet and the bag (not today's tally: that counted when it was earned) */
   const credit = (h: Held, day: string) => {
     wallet.coins += h.coins; wallet.gems += h.gems
@@ -680,6 +684,8 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
       const conv = v22On(day) ? convertV22(id0, n0) : { items: [[id0, n0]] as [string, number][], coins: 0, gems: 0 }
       wallet.coins += conv.coins; wallet.gems += conv.gems
       for (const [id, n] of conv.items) {
+        // version 24: a second of a thing there is only one of (bought while the prize waited) is its price in gems
+        if (v24On(day) && heldHere(id)) { wallet.gems += HELD_V22[id] * n; continue }
         inv[id] = (inv[id] ?? 0) + n
         if (id === 'key-stone' && !keyStone) { keyStone = day; moments.push({ kind: 'key', day }) }
       }
@@ -866,9 +872,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
   const placesDone: Partial<Record<Biome, string>> = {}
   /** version 24: the Battle Tower and the Battle Factory */
   const arena = Object.fromEntries(ARENA_IDS.map((id) => [id, freshArena()])) as Record<ArenaId, ArenaState>
-  /** the first two leaders of a new adventure have less of a guard: a light week should be enough to be ready for the first */
-  const EASE = fresh ? [0.5, 0.75] : []
-  const lg = { index: 0, slot: 0, hp: LEADER_HP * (EASE[0] ?? 1), max: LEADER_HP * (EASE[0] ?? 1), beaten: 0, slipped: 0, lap: 0, /** version 24: challenges made to this leader, and work done past the last one */ tries: 0, carry: 0 }
+  const lg = { index: 0, slot: 0, hp: LEADER_HP, max: LEADER_HP, beaten: 0, slipped: 0, lap: 0, /** version 24: challenges made to this leader */ tries: 0 }
   /** what kind of leader stands in a slot: a gym, the Elite Four, or the Champion */
   const kindAt = (league: number, slot: number): 'gym' | 'elite' | 'champion' => {
     const l = LEAGUES[league]
@@ -876,9 +880,8 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
   }
   /** a new leader steps up: their HP is set by where they stand (version 13), or the old flat 2,000 */
   const freshLeader = (day: string) => {
-    lg.max = v13On(day) ? Math.round(leaderHp(lg.index, kindAt(lg.index, lg.slot), lg.lap) * (lg.index === 0 && lg.lap === 0 ? EASE[lg.slot] ?? 1 : 1)) : LEADER_HP
-    lg.hp = Math.max(Math.ceil(lg.max * (1 - CARRY)), lg.max - lg.carry)
-    lg.carry = 0
+    lg.max = v13On(day) ? Math.round(leaderHp(lg.index, kindAt(lg.index, lg.slot), lg.lap)) : LEADER_HP
+    lg.hp = lg.max
     lg.tries = 0
   }
 
@@ -896,8 +899,10 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
   }
   const owned = () => new Set([partner.base, ...queue.map((m) => m.base), ...graduates.map((m) => m.base)])
   /** Regions only ever open: enough trained partners, and the league before it beaten. */
-  const reopen = (day: string) => {
-    const n = regionsOpen(trainedCount(), lg.beaten)
+  /** `beaten`: the league is enough. The leaders ahead stand at levels that ask for a trained team by themselves; asking for two finished ones as well only kept
+   *  somebody with one strong partner waiting for weeks (tools/long-road.mjs). Earlier histories keep the older rule, and nothing that is open closes. */
+  const reopen = (day: string, beaten = false) => {
+    const n = regionsOpen(beaten ? Infinity : trainedCount(), lg.beaten)
     if (n > regions) {
       regions = n
       moments.push({ kind: 'region', day, n })
@@ -1088,7 +1093,8 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     return { mon, twin }
   }
   /** The leader who is up has been beaten: what they hand over, and who steps up next. */
-  const leaderFalls = (day: string): void => {
+  /** `opens`: a champion beaten in a fight made under the rule of written-down teams opens the next region there and then (goGym). */
+  const leaderFalls = (day: string, opens = false): void => {
     const v13 = v13On(day), v21 = v21On(day), v22 = v22On(day)
     const l = LEAGUES[lg.index]
     const gym = isGym(lg.index, lg.slot)
@@ -1130,28 +1136,41 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
       lg.slot = 0
       if (lg.index < LEAGUES.length) freshLeader(day)
       else if (!v13) lg.hp = LEADER_HP
-      reopen(day)
+      reopen(day, opens)
     }
   }
+  /**
+   * Training for one who is not the partner. The level it is fully trained at is the partner's to reach: anyone else stops just short of it. One who has been
+   * there goes on learning from fights at half the pace, up to the last: leaders do not come down to meet you, so there is always further to train. Returns what it learned.
+   */
+  const teach = (m: Mon, xp: number, pace = TRAINED_XP): number => {
+    const was = m.xp
+    m.xp = Math.max(was, Math.min(m.graduated ? xpForLevel(MAX_LEVEL) : xpForLevel(graduateAt(stagesOf(m))) - 1, was + (m.graduated ? Math.round(xp * pace) : xp)))
+    return m.xp - was
+  }
   /** What a fight teaches those who went, once. */
-  const learn = (line: TripLog, squad: Mon[], end: Battle, day: string) => {
+  /** `taught`: for a fight not won, what one at that level takes from it. Without it, half of what a win pays, as it always was. */
+  /** A fight seen through and not won pays for the damage done in it; walking out pays nothing. `from`: the share of its HP a lone foe came with. */
+  const byDamage = (end: Battle, from = 1) => (lv: number): number => (end.over === 'left' ? 0 : lossXp(end.foes.map((f) => ({ lv: f.lv, max: f.max, hp: f.hp + (1 - from) * f.max })), lv))
+  const learn = (line: TripLog, squad: Mon[], end: Battle, day: string, taught?: (lv: number) => number) => {
     /** what each held as it went in */
     const held = (uid: string) => end.team.find((f) => f.uid === uid)?.gear
     // training: whoever stood in the fight learns the most, the rest of the squad half; a fight not won teaches half, and one never begun nothing
     const won = end.over === 'won' || end.over === 'caught'
-    line.xp = Math.round(xpWon(end.foes) * (won ? 1 : end.over === 'left' && end.turn < 2 ? 0 : 0.5))
+    const lvOf = (uid: string) => end.team.find((f) => f.uid === uid)?.lv ?? 1
+    line.xp = taught ? Math.max(0, ...line.fought.map((u) => taught(lvOf(u)))) : Math.round(xpWon(end.foes) * (won ? 1 : end.over === 'left' && end.turn < 2 ? 0 : 0.5))
     for (const m of squad) {
-      const fought = line.fought.includes(m.uid), xp = Math.round((fought ? line.xp : Math.round(line.xp / 2)) * (held(m.uid) === 'lucky-egg' ? EGG_XP : 1))
+      const fought = line.fought.includes(m.uid), full = taught ? taught(lvOf(m.uid)) : line.xp, xp = Math.round((fought ? full : Math.round(full / 2)) * (held(m.uid) === 'lucky-egg' ? EGG_XP : 1))
       if (won && fought) m.fed = (m.fed ?? 0) + Math.max(0, Math.min(held(m.uid) === 'soothe-bell' ? BELL_HEARTS : 1, HEART_CAP - heartsOf(m)))
       if (m.uid === partner.uid) gain(xp, day)
-      // the last level is the partner's to reach: anyone else stops just short of it
-      else if (!m.graduated) m.xp = Math.max(m.xp, Math.min(xpForLevel(graduateAt(stagesOf(m))) - 1, m.xp + xp))
+      else teach(m, xp)
     }
     noteHearts(day)
   }
   /**
    * A gym leader's challenge. It must be the leader who is up, in the order the challenges were made: one sent twice, or made on two devices at once, is
-   * the first of them. Whether their region was open is asked before the fight, not here, so a later correction never takes a badge back.
+   * the first of them. They stand there with the team that is written down for them (gymfight.ts), whatever the record says of its levels; only a fight made
+   * under the older rule keeps the levels it was fought at. Whether their region was open is asked before the fight, not here, so a later correction never takes a badge back.
    */
   const goGym = (t: TripRecord, squad: Mon[], day: string) => {
     const g = readGymNumber(t.n)!, team = leaderTeam(g.league, g.slot)
@@ -1161,19 +1180,19 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     // before them had been beaten, and is beaten still. Otherwise one unticked habit would strand every badge won after it
     const ahead = ((): number => { let n = 0; for (let l = lg.index, k = lg.slot; n <= GYM_GAP; n++) { if (l === g.league && k === g.slot) return n; if (++k >= lineup(LEAGUES[l]).length) { l++; k = 0 } if (l >= LEAGUES.length) break } return -1 })()
     if (ahead < 0 || (ahead === 0 && g.tries < lg.tries)) return
-    for (let n = 0; n < ahead; n++) leaderFalls(day)
+    const fair = !g.old && !g.flat
+    for (let n = 0; n < ahead; n++) leaderFalls(day, fair)
     trips.bank--
     lg.tries = g.tries + 1
-    const end = replay(setupOf(t, true), t.acts, () => 0), foe = end.foes[end.fi], won = end.over === 'won'
+    const end = replay(setupOf(g.old ? t : { ...t, foes: gymFoes(g) }, true), t.acts, () => 0), foe = end.foes[end.fi], won = end.over === 'won'
     const line: TripLog = {
       day, n: t.n, place: t.place, kind: 'trainer', how: end.over ?? 'left', squad: t.squad.map((e) => e.uid), form: foe.form, lv: foe.lv, fought: end.team.filter((f) => f.fought).map((f) => f.uid), xp: 0,
-      gym: { league: g.league, slot: g.slot, down: end.foes.filter((f) => f.hp <= 0).length, of: end.foes.length, left: Math.max(0, foe.hp) / foe.max },
+      gym: { best: Math.max(...t.squad.map((e) => e.lv)), league: g.league, slot: g.slot, down: end.foes.filter((f) => f.hp <= 0).length, of: end.foes.length, left: Math.max(0, foe.hp) / foe.max },
     }
     trips.log.push(line)
     for (const f of end.foes.slice(0, end.fi + 1)) see(SPECIES[f.form]?.f ?? f.form, day, false, false)
-    learn(line, squad, end, day)
-    if (won) leaderFalls(day)
-    else if (end.over === 'lost') lg.hp = Math.max(0, lg.hp - Math.round(lg.max * LOSS_WEARS))
+    learn(line, squad, end, day, won || !fair ? undefined : byDamage(end))
+    if (won) leaderFalls(day, fair) // and a loss changes nothing about them
   }
   /**
    * Version 24: a trip, as the ledger recorded it. The battle is run again here from its choices, and this is the only place it pays.
@@ -1183,7 +1202,11 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
   const ballHearts = (m: Mon, ball: string | null) => { const n = ball ? BALLS[ball]?.hearts ?? 0 : 0; if (n) m.fed = (m.fed ?? 0) + Math.max(0, Math.min(n, HEART_CAP - heartsOf(m))) }
   /** A run has come this far: the prizes for it, once each, and what a run won to its end leaves in the hall. */
   const farther = (k: ArenaKey, s: ArenaState, wins: number, day: string) => {
-    for (const p of ARENA_PRIZES) if (wins >= p.at && s.best < p.at) hold(`arena:${k.id}:${p.at}`, day, `${ARENAS[k.id].name}: ${p.at} in a row`, 0, p.gems, prizeOf(k.id, p))
+    for (const p of ARENA_PRIZES) if (wins >= p.at && s.best < p.at) {
+      // something to hold that is here already is paid as its price
+      const items = prizeOf(k.id, p), spare = items.filter(([id]) => heldHere(id))
+      hold(`arena:${k.id}:${p.at}`, day, `${ARENAS[k.id].name}: ${p.at} in a row`, 0, p.gems + spare.reduce((n, [id, x]) => n + HELD_V22[id] * x, 0), items.filter((x) => !spare.includes(x)))
+    }
     s.best = Math.max(s.best, wins)
     if (wins < ROUNDS) return
     s.clears++
@@ -1265,19 +1288,19 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
       quests.done.push({ id: q.id, key: q.key, form: q.form, place: q.place, from: q.from, day, tries: q.tries, uid: line.uid })
       quests.now = null
     } else { q.hp = Math.max(LAIR_LEAST, Math.min(q.hp, foe.hp / foe.max)); line.lair!.left = q.hp }
-    learn(line, squad, end, day)
+    learn(line, squad, end, day, k.old || end.over === 'caught' || end.over === 'won' ? undefined : byDamage(end, t.hp ?? 1))
   }
   /** The Max Den (raid.ts): this week's giant at the next star, once for each try. A win pays its star and teaches you that kind's giant form. */
   const trials = noTrials()
   /** A leader's challenge. The next one made, by three of yours at the level everyone has there, made the way it asks; won once. */
   const goTrial = (t: TripRecord, squad: Mon[], day: string) => {
     const k = readTrialNumber(t.n), foes = k && trialFoes(k.id)
-    if (!k || !foes || k.tries !== trials.tries % 10_000 || trials.won[k.id] || badgesNow() < TRIAL_BADGES || t.way !== 0 || t.pace || t.use || squad.length !== 3) return
+    if (!k || !foes || t.place !== TRIALS[k.id].place || t.edges.length || k.tries !== trials.tries % 10_000 || trials.won[k.id] || badgesNow() < TRIAL_BADGES || t.way !== 0 || t.pace || t.use || squad.length !== 3) return
     if (t.squad.some((e) => e.lv !== TRIAL_LV || e.hp !== undefined || e.st || e.mood || !isMine(e)) || t.foes.length !== foes.length || t.foes.some((f, i) => f.form !== foes[i].form || f.lv !== foes[i].lv)) return
     if (!TRIALS[k.id].ok(squad.map(trialMon), { winners: winnersOf(trials) })) return
     trips.bank--
     trials.tries++
-    const end = replay(setupOf(t, true), t.acts, () => 0), foe = end.foes[end.fi], won = end.over === 'won'
+    const end = replay(setupOf({ ...t, foes }, true), t.acts, () => 0), foe = end.foes[end.fi], won = end.over === 'won'
     const line: TripLog = { day, n: t.n, place: t.place, kind: 'trainer', how: end.over ?? 'left', squad: t.squad.map((e) => e.uid), form: foe.form, lv: foe.lv, fought: end.team.filter((f) => f.fought).map((f) => f.uid), xp: 0, trial: k.id }
     trips.log.push(line)
     for (const f of end.foes.slice(0, end.fi + 1)) see(f.form, day, false, false)
@@ -1324,7 +1347,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
   /** What a place asks (quests.ts): walked, a trainer beaten, half of who lives there met. The last of the three pays, once. */
   const askPlace = (b: Biome, day: string) => {
     if (placesDone[b]) return
-    const at = trips.log.filter((l) => l.place === b && !l.gym && !l.arena && !l.lair && !l.raid && l.kind !== 'here'), folk = placeFolk(b).filter((id) => (SPECIES[id].g ?? 9) <= regions)
+    const at = trips.log.filter((l) => l.place === b && !l.gym && !l.arena && !l.lair && !l.raid && !l.trial && l.kind !== 'here'), folk = placeFolk(b).filter((id) => (SPECIES[id].g ?? 9) <= regions)
     if (!placeDone(placeState(b, at.length, at.filter((l) => l.kind === 'trainer' && l.how === 'won').length, folk, (id) => Boolean(dex[id])))) return
     placesDone[b] = day
     hold(`place:${b}`, day, `${ROUTES[b].name}, all of it`, 0, PLACE_GEMS, [[stoneAt(b), 1]])
@@ -1397,7 +1420,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
         line.uid = (twin ?? mon).uid
       }
     }
-    learn(line, squad, end, day)
+    learn(line, squad, end, day, kind === 'trainer' && t.fair && !won ? byDamage(end) : undefined)
     favourTrip(line, squad, day)
     if (kind !== 'here') askPlace(t.place, day)
   }
@@ -1580,7 +1603,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
         return
       }
       case 'revive': {
-        if (item !== 'revive' || !inv[item] || lg.slipped <= 0 || !leaderOf(lg.index, lg.slot)) return
+        if (item !== 'revive' || !inv[item] || v24On(day) || lg.slipped <= 0 || !leaderOf(lg.index, lg.slot)) return
         inv[item]--
         const back = Math.min(lg.slipped, lg.hp - 1)
         lg.hp -= back
@@ -1972,8 +1995,9 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
 
   facts.forEach((f, i) => {
     teamDay = f.day
-    const away = i > 0 ? dayGap(facts[i - 1].day, f.day) - 1 : 0
-    if (away > 0) wake(away)
+    // Only an explicit switch pauses timers. A gap in an older history
+    // still counts as real time, including for Battle Frontier streaks.
+    if (i && f.rested && f.rested > 0) wake(f.rested)
     if (doors && i > 0) { const id = nextDoor(doors, earnedNow()); if (id) openDoor(id, f.day) }
     // version 23: today's Megas are the stones on the days of the row (the seven before today); the first day of it gives the good days already on the row their stones
     if (v23On(f.day)) {
@@ -2024,7 +2048,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     } else if (stakes && !fresh && gone && gone.day >= STAKES_FROM && dayGap(gone.day, f.day) === 2 && emptyDay(gone)) {
       let leader = 0, wildBack = 0
       const lead = leaderOf(lg.index, lg.slot)
-      if (lead && leagueOpen()) { leader = v24On(f.day) && lg.hp <= 0 ? 0 : Math.min(SLIP.leader, lg.max - lg.hp); lg.hp += leader; lg.slipped += leader } // version 24: a guard worn to nothing stays down
+      if (lead && leagueOpen() && !v24On(f.day)) { leader = Math.min(SLIP.leader, lg.max - lg.hp); lg.hp += leader; lg.slipped += leader } // version 24: nothing wears a leader, so there is nothing to win back
       const w: Wild | null = wild
       if (w && !w.caught) { wildBack = Math.min(v22 ? SLIP_WILD_TICKS : SLIP.wild, w.max - w.hp); w.hp += wildBack }
       // only into the level being worked on: a level reached, an evolution and a graduation stay
@@ -2240,8 +2264,8 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     days.push(result)
     if (v24On(f.day)) {
       // what was left overnight is kept up to TRIP_BANK; a day's own trips are never cut
-      trips.bank = Math.min(TRIP_BANK, trips.begun ? trips.bank : TRIP_WELCOME)
-      wind.bank = trips.begun ? Math.min(WIND_BANK, wind.bank) : WIND_WELCOME
+      trips.bank = Math.min(TRIP_BANK, trips.begun ? Math.max(0, trips.bank) : TRIP_WELCOME)
+      wind.bank = trips.begun ? Math.max(0, Math.min(WIND_BANK, wind.bank)) : WIND_WELCOME
       // what the night left. It asks nothing of how you slept; a good night only adds to it
       if (trips.begun) {
         const reach = PLACE_IDS.filter((b) => placeOpen(b, inv, trips.reach))
@@ -2379,7 +2403,11 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     if (Object.keys(boost).length) result.boost = boost
     const megaDay = !v21 && !partner.megas?.length && mDays >= MOMENTUM_WINDOW && pillarTotal > 0 && pillars === pillarTotal
     const leader = leaderOf(lg.index, lg.slot)
-    if (technique?.move === 'rush' && (!leader || !leagueOpen())) technique.amount = 0
+    if (technique?.move === 'rush' && v24On(f.day)) {
+      // version 24: no day's work reaches a leader. Rush trains the three behind the partner instead, a third of it each
+      const each = Math.round(technique.amount / RUSH_TEAM)
+      technique.amount = teamNow().filter((m) => m.uid !== partner.uid).slice(0, RUSH_TEAM).reduce((n, m) => n + teach(m, each, 1), 0)
+    } else if (technique?.move === 'rush' && (!leader || !leagueOpen())) technique.amount = 0
     if (leader && leagueOpen()) {
       const weak = weakDomains(leader.type)
       const edge = beats(typesOf(partner), leader.type)
@@ -2412,14 +2440,16 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
           bump('dynamax')
         }
       }
-      if (technique?.move === 'rush') {
+      if (technique?.move === 'rush' && !v24On(f.day)) {
         technique.amount = Math.min(Math.max(0, lg.hp - Math.round(strike)), technique.amount)
         strike += technique.amount
       }
-      result.strike = Math.min(lg.hp, Math.round(strike))
-      lg.hp -= result.strike
-      if (v24On(f.day)) lg.carry += Math.max(0, Math.round(strike) - result.strike) // they fall in a battle, not to the day: what is over goes on to the next
-      else if (lg.hp <= 0) leaderFalls(f.day)
+      // version 24: they fall in a battle, never to the day's work, which trains you instead
+      if (!v24On(f.day)) {
+        result.strike = Math.min(lg.hp, Math.round(strike))
+        lg.hp -= result.strike
+        if (lg.hp <= 0) leaderFalls(f.day)
+      }
     }
 
     // ── the week, the season, quests ──
@@ -2865,14 +2895,15 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     perfectDays,
     regions,
     league: {
-      index: lg.index, slot: lg.slot, hp: leaderNow ? lg.hp : 0, max: lg.max,
-      weak: leaderNow ? weakDomains(leaderNow.type) : [],
+      index: lg.index, slot: lg.slot, hp: !leaderNow ? 0 : last && v24On(last.day) ? lg.max : lg.hp, max: lg.max,
+      weak: leaderNow && !(last && v24On(last.day)) ? weakDomains(leaderNow.type) : [],
       edge: leaderNow ? beats(typesOf(partner), leaderNow.type) : false,
       waiting: Boolean(leaderNow) && !leagueOpen(),
       beaten: lg.beaten,
-      slipped: lg.slipped,
+      slipped: last && v24On(last.day) ? 0 : lg.slipped,
       lap: lg.lap,
       fight: Boolean(last && v24On(last.day)),
+      ...(last && v24On(last.day) ? { level: gymLevel(lg.index, lg.slot, lg.lap) } : {}),
       n: gymNumber({ league: Math.min(lg.index, LEAGUES.length - 1), slot: lg.slot, lap: lg.lap, tries: lg.tries }),
       tries: lg.tries,
     },

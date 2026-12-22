@@ -98,8 +98,18 @@ export const isDark = (b: Biome): boolean => DARK.includes(b)
 // ── a trip: three ways on, one taken ──
 export type LeadKind = 'wild' | 'rare' | 'trainer' | 'find'
 export interface Lead { kind: LeadKind; foes: Entrant[]; rarity: Rarity; shiny?: boolean; trainer?: { name: string; art: string; says: string }; item?: string; n?: number; coins?: number }
-export interface TripWorld { regions: number; badges: number; own: (form: string) => boolean; /** the strongest Pokemon you have */ best: number; /** a gym leader's: the share of their guard that is left */ guard?: number }
+export interface TripWorld { regions: number; badges: number; own: (form: string) => boolean; /** the strongest Pokemon you have */ best: number }
+/** Once fully trained, a Pokemon goes on learning from fights at half the pace: enough to stay level with the leaders of the next region, never to leave them all behind in a week. */
+export const TRAINED_XP = 0.5
 export const xpWon = (foes: readonly { lv: number }[]): number => foes.reduce((n, f) => n + 18 + f.lv * 3, 0)
+/**
+ * What a lost fight with a leader, a trainer or a legend teaches one of the three: half of what it is worth to beat as much of their team as was beaten, by the HP that is gone. One who is far
+ * below them learns as from somebody LOSS_REACH levels up: the rest went over its head. So a good loss is worth an ordinary trip, never a win, and three small
+ * ones sent in to be flattened learn next to nothing. Walking out teaches nothing at all (fold.ts goGym).
+ */
+export const LOSS_PART = 0.5, LOSS_REACH = 10
+export const lossXp = (foes: readonly { lv: number; hp: number; max: number }[], lv: number): number =>
+  Math.round(LOSS_PART * foes.reduce((n, f) => n + xpWon([{ lv: Math.min(f.lv, lv + LOSS_REACH) }]) * (1 - Math.min(1, Math.max(0, f.hp / f.max))), 0))
 const TRAINERS: { name: string; art: string; says: string }[] = [
   { name: 'Hiker Dale', art: 'hiker', says: 'You walk like someone who means it. Care for a round?' }, { name: 'Lass Wren', art: 'lass', says: 'My team has been bored all day!' },
   { name: 'Ranger Tomo', art: 'pokemonranger', says: 'This path is safe. Mostly because of me.' }, { name: 'Black Belt Iggy', art: 'blackbelt', says: 'Three sets. Then we battle.' },
@@ -130,7 +140,7 @@ export function leadsOf(place: Biome, n: number, w: TripWorld, far = false): Lea
   // a gym leader's challenge: one way, and they are standing in it (gymfight.ts)
   if (isGymTrip(n)) {
     const g = readGymNumber(n)!, l = gymLeader(g)
-    return l ? [{ kind: 'trainer', rarity: 'C', trainer: { name: l.name, art: l.sprite, says: '' }, foes: gymFoes(g, w.best, w.guard ?? 0) }] : []
+    return l ? [{ kind: 'trainer', rarity: 'C', trainer: { name: l.name, art: l.sprite, says: '' }, foes: gymFoes(g) }] : []
   }
   if (isArenaTrip(n)) {
     const k = readArenaNumber(n)
@@ -198,6 +208,10 @@ export interface TripRecord {
   hp?: number
   /** you had caught this species before (a Repeat Ball asks) */
   owned?: boolean
+  /** nobody but the starter was with you yet: a wild one goes easier on them (battle.ts ALONE_HITS). A record from before this has none, and is fought as it was */
+  alone?: true
+  /** a loss to this trainer teaches by the damage done (lossXp), and walking out nothing. A record from before this has none, and pays what it paid */
+  fair?: true
   edges: Edge[]
   acts: string[]
   /** the Pyramid only: what was found and used on whom, before the way was taken */
@@ -219,21 +233,24 @@ export function readTrip(raw: string | undefined): TripRecord | null {
     if (t.pace !== undefined && (t.way === 'here' || (t.pace !== 'far' && t.pace !== 'roads'))) return null
     if (t.use !== undefined && !(Array.isArray(t.use) && t.use.length <= 12 && t.use.every((u) => Array.isArray(u) && u.length === 2 && u.every((x) => typeof x === 'string')))) return null
     if (t.since !== undefined && typeof t.since !== 'string') return null
+    if (t.fair !== undefined && t.fair !== true) return null
     return { ...t, edges: (Array.isArray(t.edges) ? t.edges : []).filter((e) => EDGE_IDS.includes(e)) }
   } catch { return null }
 }
+/** From this level a lone Pokemon can look after itself. */
+export const ALONE_UNTIL = 12
 /** The fight a trip was, as battle.ts wants it. The screen and the fold both make it here, so they run the same one. */
 export function setupOf(t: TripRecord, trainer: boolean): Setup {
   const f = SPECIES[t.foes[0].form], gym = readGymNumber(t.n), rule = gym ? lessonOf(gym.league, gym.slot) : isLairTrip(t.n) ? 'awe' : isRaidTrip(t.n) ? 'raid' : isArenaTrip(t.n) ? ({ arena: 'judge', palace: 'mood' } as const)[readArenaNumber(t.n)?.id as 'arena' | 'palace'] ?? null : null, type = gym ? gymLeader(gym)?.type ?? '' : ''
   return {
     ...(rule === 'speed' || rule === 'ground' || rule === 'relay' || rule === 'giant' || rule === 'awe' || rule === 'raid' || rule === 'judge' || rule === 'mood' ? { rule: { id: rule, type } } : {}),
     kind: trainer ? 'trainer' : 'wild', seed: `trip:${t.n}:${t.place}:${t.way}${t.pace === 'far' ? ':far' : ''}`, foes: t.foes, squad: t.squad, edges: t.edges,
-    ...(trainer ? {} : { rarity: (f?.r ?? SPECIES[f?.b ?? '']?.r ?? 'C') as Rarity, owned: Boolean(t.owned), dark: isDark(t.place), ...(t.way === 'here' || isLairTrip(t.n) ? { hp: t.hp ?? 1 } : {}) }),
+    ...(trainer ? {} : { rarity: (f?.r ?? SPECIES[f?.b ?? '']?.r ?? 'C') as Rarity, owned: Boolean(t.owned), dark: isDark(t.place), ...(t.alone && t.squad.length === 1 && t.squad[0].lv < ALONE_UNTIL ? { alone: true } : {}), ...(t.way === 'here' || isLairTrip(t.n) ? { hp: t.hp ?? 1 } : {}) }),
   }
 }
 export const placeName = (b: Biome): string => ROUTES[b].name
 export { PLACE_INFO, STAYS, type Biome }
 
-export interface TripLog { day: string; n: number; /** a leader's challenge (trials.ts) */ trial?: TrialId; /** a sign of the legend looked for: which one it was */ sign?: number; /** a raid: its week and its star */ raid?: { week: number; star: number }; /** a fight in a legend's lair */ lair?: { quest: number; left: number }; /** a fight in the Battle Frontier (arena.ts) */ arena?: { id: ArenaId; run: number; round: number; /** the Pike and the Pyramid: what was behind the way taken; what was found; halls passed; and, once out, the pot */ room?: string; finds?: string[]; halls?: number; out?: number }; /** a gym leader's challenge: how many of theirs went down, of how many, and the share of HP the one standing had left */ gym?: { league: number; slot: number; down: number; of: number; left: number }; place: Biome; pace?: Pace; /** the places whose roads this trip found */ found?: Biome[]; kind: LeadKind | 'here'; form?: string; shiny?: boolean; lv?: number; how: 'caught' | 'won' | 'lost' | 'fled' | 'left' | 'found'; squad: string[]; fought: string[]; xp: number; coins?: number; item?: string; count?: number; /** the Pokemon caught, or the one it became hearts for */ uid?: string }
+export interface TripLog { day: string; n: number; /** a leader's challenge (trials.ts) */ trial?: TrialId; /** a sign of the legend looked for: which one it was */ sign?: number; /** a raid: its week and its star */ raid?: { week: number; star: number }; /** a fight in a legend's lair */ lair?: { quest: number; left: number }; /** a fight in the Battle Frontier (arena.ts) */ arena?: { id: ArenaId; run: number; round: number; /** the Pike and the Pyramid: what was behind the way taken; what was found; halls passed; and, once out, the pot */ room?: string; finds?: string[]; halls?: number; out?: number }; /** a gym leader's challenge: how many of theirs went down, of how many, the share of HP the one standing had left, and the level of the best of yours that day */ gym?: { league: number; slot: number; down: number; of: number; left: number; best?: number }; place: Biome; pace?: Pace; /** the places whose roads this trip found */ found?: Biome[]; kind: LeadKind | 'here'; form?: string; shiny?: boolean; lv?: number; how: 'caught' | 'won' | 'lost' | 'fled' | 'left' | 'found'; squad: string[]; fought: string[]; xp: number; coins?: number; item?: string; count?: number; /** the Pokemon caught, or the one it became hearts for */ uid?: string }
 /** What the screens read (game.trips). */
 export interface Trips { on: boolean; trials: TrialState; /** what is open in a new adventure (doors.ts); null when everything is */ doors: Doors | null; /** where each Frontier run stands */ arena: Record<ArenaId, ArenaState>; bank: number; n: number; from: Partial<Record<TripSource, number>>; at: Partial<Record<Biome, number>>; /** trips from each place as its roads count them: a second wind spent on the roads counts as SCOUT */ reach: Partial<Record<Biome, number>>; /** second winds waiting, today's, and how many days of the last seven gave one */ wind: { bank: number; today: number; week: number }; open: Biome[]; best: number; badges: number; edges: Edge[]; log: TripLog[]; /** the search for a legend, and those that ended */ quests: Quests; /** the week's raid */ raid: RaidState; /** the three towns: what each asks for now, and how many it has been helped with (towns.ts) */ towns: Record<TownId, TownState>; /** what this morning found by the camp */ night: Night | null; /** the places that have nothing left to ask, and the day each was finished */ done: Partial<Record<Biome, string>> }

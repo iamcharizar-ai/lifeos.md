@@ -45,7 +45,16 @@ export function readTrialNumber(n: number): { id: TrialId; tries: number } | nul
 export const trialFoes = (id: TrialId, up = TRIALS[id].up): Entrant[] => TRIALS[id].foes.map((form, i) => ({ uid: `t${i}`, form, lv: TRIAL_LV + up, kit: kitOf(form, TRIAL_LV + up) }))
 /** Three that would do, the ones named first where they can be; null when there are not three. */
 export function threeFor(id: TrialId, mons: readonly TrialMon[], w: { winners: ReadonlySet<string> }): string[] | null {
-  const t = TRIALS[id], can = mons.filter((m) => !t.one || t.one(m, w)).slice(0, 60)
+  const t = TRIALS[id]
+  const seen = new Set<string>()
+  const can = mons.filter((m) => {
+    if (id !== 'motley') return !t.one || t.one(m, w)
+    // Identical typings cannot be used together in Odd company.
+    const key = types(m.form).sort().join('/')
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
   for (let a = 0; a < can.length; a++) for (let b = a + 1; b < can.length; b++) for (let c = b + 1; c < can.length; c++) if (t.ok([can[a], can[b], can[c]], w)) return [can[a].uid, can[b].uid, can[c].uid]
   return null
 }

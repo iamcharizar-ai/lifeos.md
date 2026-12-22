@@ -38,9 +38,18 @@ export interface Setup {
   hp?: number
   owned?: boolean
   dark?: boolean
+  /** wild only: somebody small, all alone, before anybody else has joined (trips.ts): it goes easier on them (ALONE_HITS) */
+  alone?: boolean
   /** a gym's own rule (gymfight.ts LESSONS), and the type its leader keeps */
   rule?: { id: 'speed' | 'ground' | 'relay' | 'giant' | 'awe' | 'raid' | 'judge' | 'mood'; type: string }
 }
+/**
+ * The first of all fights: one starter, nobody to change places with. A wild one's hits come to this much then, it stays this many turns longer, and a move it
+ * would shrug off is an ordinary one: the first meadow is full of those who resist Water and Grass. So whoever you began with, wearing it down before throwing
+ * is worth it (tools/first-catch.mjs). The ball itself is no surer than any other.
+ */
+export const ALONE_HITS = 0.3
+export const ALONE_STAYS = 1
 /** Home ground: how much harder the leader's own type hits. */
 export const GROUND_MULT = 1.25
 /** The last one, when it has no Mega form: this much more HP. */
@@ -180,9 +189,9 @@ export const usesLeft = (b: Battle, who: 0 | 1, id: string): number => {
 export function expected(b: Battle, who: 0 | 1, id: string): { dmg: number; eff: number } {
   const m = MOVE_LIST[id] && moveNow(b, who, id), a = who === 0 ? b.team[b.ti] : b.foes[b.fi], d = who === 0 ? b.foes[b.fi] : b.team[b.ti]
   if (!m?.p) return { dmg: 0, eff: 1 }
-  const eff = effect(m.t, d.types)
+  const by = effect(m.t, d.types), eff = who === 0 && b.setup.alone && by > 0 ? Math.max(1, by) : by
   const raw = (((2 * a.lv) / 5 + 2) * m.p * (stepped(a.atk, a.steps[0]) / stepped(d.def, d.steps[1]))) / 50 + 2
-  return { eff, dmg: Math.max(eff > 0 ? 1 : 0, Math.round(raw * (a.types.includes(m.t) ? 1.5 : 1) * eff * (a.status === 'burn' ? 0.75 : 1) * (b.open[who === 0 ? 1 : 0] ? 1.5 : 1) * (who === 1 && b.setup.rule?.id === 'ground' && m.t === b.setup.rule.type ? GROUND_MULT : 1) * (eff > 1 && a.gear === 'expert-belt' ? BELT : 1) * (who === 1 && b.setup.rule?.id === 'awe' && a.hp * 2 <= a.max ? AWE.hits : 1) * (who === 0 && b.raid && b.raid.wall > 0 && m.g !== 'pierce' ? WALL_TAKES : 1))) }
+  return { eff, dmg: Math.max(eff > 0 ? 1 : 0, Math.round(raw * (a.types.includes(m.t) ? 1.5 : 1) * eff * (a.status === 'burn' ? 0.75 : 1) * (b.open[who === 0 ? 1 : 0] ? 1.5 : 1) * (who === 1 && b.setup.rule?.id === 'ground' && m.t === b.setup.rule.type ? GROUND_MULT : 1) * (eff > 1 && a.gear === 'expert-belt' ? BELT : 1) * (who === 1 && b.setup.rule?.id === 'awe' && a.hp * 2 <= a.max ? AWE.hits : 1) * (who === 1 && b.setup.alone ? ALONE_HITS : 1) * (who === 0 && b.raid && b.raid.wall > 0 && m.g !== 'pierce' ? WALL_TAKES : 1))) }
 }
 
 /** What the foe does next. It is decided before you choose, so you can see it coming. */
@@ -220,7 +229,7 @@ export function begin(setup: Setup): Battle {
   team[first].fought = true
   const b: Battle = {
     setup, foes, fi: 0, team, ti: first, turn: 1, plan: '', lastHeavy: false, guardedLast: [false, false], open: [false, false], worn: false, calm: 1,
-    stays: setup.kind === 'wild' ? STAYS[setup.rarity ?? 'C'] + (setup.edges.includes('steps') ? 2 : 0) : raid ? RAID_TURNS + (setup.edges.includes('steps') ? 2 : 0) : 99,
+    stays: setup.kind === 'wild' ? STAYS[setup.rarity ?? 'C'] + (setup.edges.includes('steps') ? 2 : 0) + (setup.alone ? ALONE_STAYS : 0) : raid ? RAID_TURNS + (setup.edges.includes('steps') ? 2 : 0) : 99,
     freeSwitch: setup.edges.includes('arbor'), shield: setup.edges.includes('sleep'), spent: [], thrown: null, over: null, mustSwitch: false, ...(raid ? { raid: { wall: 0, raised: 0, giant: 0, used: false } } : {}),
   }
   b.plan = decide(b)

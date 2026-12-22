@@ -4,15 +4,21 @@
 // its lair. What a fight takes off it stays off, so it is worn down over as many tries as it takes; it is never lost and there is no hurry. A search can be put
 // down and the key comes back. Every legend already caught, and every key already held, is as it was.
 //
-// A fight in the lair travels as a trip with a number of its own (LAIR_N and up: which search it is and which try), as gyms and the Frontier do.
+// A fight in the lair travels as a trip with a number of its own (LAIR_FAIR_N and up: which search it is and which try), as gyms and the Frontier do.
 import { LEGEND_KEYS } from './economy.ts'
 import { biomeOfForm, type Biome } from './places.ts'
 
 export const LAIR_N = 20_000_000_000
+/** From here on a try that fails teaches by the damage it did (trips.ts lossXp). A number below is a try from before, and pays what it paid. */
+export const LAIR_FAIR_N = 25_000_000_000
 const TRIES = 1000
 export const isLairTrip = (n: number): boolean => n >= LAIR_N && n < 30_000_000_000
-export const lairNumber = (quest: number, tries: number): number => LAIR_N + quest * TRIES + (tries % TRIES)
-export const readLairNumber = (n: number): { quest: number; tries: number } | null => (isLairTrip(n) ? { quest: Math.floor((n - LAIR_N) / TRIES), tries: (n - LAIR_N) % TRIES } : null)
+export const lairNumber = (quest: number, tries: number, old = false): number => (old ? LAIR_N : LAIR_FAIR_N) + quest * TRIES + (tries % TRIES)
+export function readLairNumber(n: number): { quest: number; tries: number; old?: true } | null {
+  if (!isLairTrip(n)) return null
+  const old = n < LAIR_FAIR_N, x = n - (old ? LAIR_N : LAIR_FAIR_N)
+  return { quest: Math.floor(x / TRIES), tries: x % TRIES, ...(old ? { old: true as const } : {}) }
+}
 
 /** Signs to find before the lair: more for the two whose stories hold the others together. */
 export const signsFor = (key: string): number => (key === 'red-chain' || key === 'azure-flute' ? 5 : 3)

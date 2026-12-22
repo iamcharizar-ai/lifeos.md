@@ -5,6 +5,8 @@ import { v22On } from './rules.ts'
 
 export const MOVES = ['pursuit', 'focus', 'rush'] as const
 export type Move = typeof MOVES[number]
+/** The journey: how many of those behind the partner Rush trains. */
+export const RUSH_TEAM = 3
 export const moveNames = { pursuit: 'Pursuit', focus: 'Focus', rush: 'Rush' }
 export interface Technique {
   move: Move

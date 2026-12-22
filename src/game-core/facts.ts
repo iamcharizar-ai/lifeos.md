@@ -128,6 +128,8 @@ export interface DayFacts {
   journey?: true
   /** a day of an adventure begun as a new one (core/adventure.ts), and who it began with */
   fresh?: string
+  /** Days explicitly allocated to another adventure since the preceding day. */
+  rested?: number
 }
 
 /** The Monday of the week a day is in. */
@@ -276,10 +278,12 @@ export function factsFor(input: FactsInput, day: string, band: string | null = b
 export function buildFacts(input: FactsInput): DayFacts[] {
   const out: DayFacts[] = []
   const band = bandFrom(input)
+  let rested = 0
   const save = input.save, mine = (d: string): boolean => !save || save.spans.some((s) => d >= s.from && (s.to === null || d < s.to))
   for (let day = GAME_START; day <= input.today; day = addDays(day, 1)) {
-    if (!mine(day)) continue
+    if (!mine(day)) { if (out.length) rested++; continue }
     const f = factsFor(input, day, band)
+    if (rested) { f.rested = rested; rested = 0 }
     out.push(input.journey && day >= input.journey ? { ...f, journey: true, ...(save?.starter ? { fresh: save.starter } : {}) } : f)
   }
   return out

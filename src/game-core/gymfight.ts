@@ -1,28 +1,31 @@
-// A gym as a battle (version 24): who a leader sends out, what the gym teaches, and how strong they are today. Pure.
+// A gym as a battle (version 24): who a leader sends out, at what level, and what the gym teaches. Pure.
 //
-// Two things meet here. The work of each day still wears the leader's guard down, as it always has (fold.ts); and the badge itself is now won by fighting them.
-// The guard is levels: a leader nobody has worn at stands GUARD_LV above their mark, one worn to nothing stands at it. So work makes the fight fair, and
-// playing it well can win it sooner.
+// A leader is the same every time. Their team and its levels are written down here by league, place and lap, and nothing changes them: not a loss, not a day's
+// work, not a day off, not how strong you are. You train, you come back, and you beat the very ones who beat you. The badge is won by that fight and nothing else.
 //
 // A challenge travels in the ledger as an ordinary trip whose number says which leader it was (GYM_N and up), so the same battle screen plays it and the same
 // code replays it.
-import { baseOf } from './basestats.ts'
-import { rng } from './economy.ts'
 import { LEAGUES, lineup, type Leader } from './gyms.ts'
 import { biomeOf, type Biome } from './places.ts'
-import { SPECIES } from './species.ts'
 import type { Entrant } from './battle.ts'
 
 export const GYM_N = 1_000_000
+/**
+ * Challenges made since the teams were written down count from here. A number below it is a fight against the older rule, whose levels followed yours and fell
+ * with your work: the record holds the levels it was fought at, so it is replayed and paid exactly as it was.
+ */
+export const GYM_FIXED_N = 5_000_000_000
+/** From here a loss teaches by how far it got (trips.ts lossXp). A number between the two is a fight whose loss paid half a win however it went, and still does. */
+export const GYM_FAIR_N = 7_000_000_000
 const SLOTS = 16, TRIES = 1000
-export interface GymKey { league: number; slot: number; lap: number; tries: number }
+export interface GymKey { league: number; slot: number; lap: number; tries: number; /** fought under the older rule (GYM_FIXED_N) */ old?: true; /** a loss that paid the same however it went (GYM_FAIR_N) */ flat?: true }
 /** Below the Frontier's numbers (arena.ts). */
 export const isGymTrip = (n: number): boolean => n >= GYM_N && n < 10_000_000_000
-export const gymNumber = (g: GymKey): number => GYM_N + ((g.lap * LEAGUES.length + g.league) * SLOTS + g.slot) * TRIES + (g.tries % TRIES)
+export const gymNumber = (g: GymKey): number => (g.old ? GYM_N : g.flat ? GYM_FIXED_N : GYM_FAIR_N) + ((g.lap * LEAGUES.length + g.league) * SLOTS + g.slot) * TRIES + (g.tries % TRIES)
 export function readGymNumber(n: number): GymKey | null {
   if (!isGymTrip(n)) return null
-  const x = n - GYM_N, at = Math.floor(x / TRIES), l = Math.floor(at / SLOTS)
-  return { league: l % LEAGUES.length, slot: at % SLOTS, lap: Math.floor(l / LEAGUES.length), tries: x % TRIES }
+  const old = n < GYM_FIXED_N, flat = !old && n < GYM_FAIR_N, x = n - (old ? GYM_N : flat ? GYM_FIXED_N : GYM_FAIR_N), at = Math.floor(x / TRIES), l = Math.floor(at / SLOTS)
+  return { league: l % LEAGUES.length, slot: at % SLOTS, lap: Math.floor(l / LEAGUES.length), tries: x % TRIES, ...(old ? { old: true as const } : flat ? { flat: true as const } : {}) }
 }
 export const gymLeader = (g: Pick<GymKey, 'league' | 'slot'>): Leader | null => { const l = LEAGUES[g.league]; return l ? lineup(l)[g.slot] ?? null : null }
 /** Where they are fought: the place their type belongs to. */
@@ -52,73 +55,170 @@ export function lessonOf(league: number, slot: number): Lesson {
 }
 
 // ── the team ──
-/** The Pokemon each is known for, in the order of their league's lineup. */
-const ACES: string[][] = [
-  ['onix', 'starmie', 'raichu', 'vileplume', 'weezing', 'alakazam', 'arcanine', 'rhydon', 'lapras', 'machamp', 'gengar', 'dragonite', 'pidgeot'],
-  ['blastoise', 'dewgong', 'venusaur', 'alakazam', 'dragonite'],
-  ['pidgeot', 'scizor', 'miltank', 'gengar', 'poliwrath', 'steelix', 'mamoswine', 'kingdra', 'xatu', 'crobat', 'machamp', 'houndoom', 'dragonite'],
-  ['probopass', 'hariyama', 'manectric', 'torkoal', 'slaking', 'altaria', 'solrock', 'milotic', 'absol', 'dusknoir', 'walrein', 'salamence', 'metagross'],
-  ['rampardos', 'roserade', 'lucario', 'floatzel', 'mismagius', 'bastiodon', 'froslass', 'electivire', 'drapion', 'hippowdon', 'magmortar', 'bronzong', 'garchomp'],
-  ['simisage', 'watchog', 'leavanny', 'zebstrika', 'excadrill', 'swanna', 'beartic', 'haxorus', 'chandelure', 'bisharp', 'gothitelle', 'conkeldurr', 'volcarona'],
-  ['vivillon', 'tyrantrum', 'lucario', 'gogoat', 'heliolisk', 'sylveon', 'slowking', 'avalugg', 'pyroar', 'clawitzer', 'aegislash', 'noivern', 'gardevoir'],
-  ['gumshoos', 'araquanid', 'salazzle', 'lurantis', 'vikavolt', 'ribombee', 'persian-alola', 'mudsdale', 'crabominable', 'lycanroc', 'palossand', 'toucannon', 'lycanroc'],
-  ['eldegoss', 'drednaw', 'centiskorch', 'machamp', 'alcremie', 'coalossal', 'obstagoon', 'duraludon', 'gengar', 'lapras', 'grimmsnarl', 'dubwool', 'charizard'],
-  ['lokix', 'sudowoodo', 'bellibolt', 'crabominable', 'dudunsparce', 'houndstone', 'espathra', 'cetitan', 'clodsire', 'tinkaton', 'flamigo', 'baxcalibur', 'glimmora'],
+/**
+ * Every leader's team, and the level of the one they are known for (the last). Written down, never worked out: the same three stand there however often you
+ * come back, whatever you did meanwhile and however strong you are. What changes between two tries is you.
+ * A record of a win names this team, so a team already met must not be changed.
+ */
+const TEAMS: string[][] = [
+  [ // Kanto
+    'geodude onix 10', // Brock
+    'psyduck staryu 13', // Misty
+    'elekid magnemite raichu 17', // Lt. Surge
+    'parasect weepinbell vileplume 20', // Erika
+    'weepinbell beedrill weezing 22', // Koga
+    'hypno starmie alakazam 24', // Sabrina
+    'ninetales flareon arcanine 28', // Blaine
+    'nidoqueen golem rhydon 33', // Giovanni
+    'glaceon dewgong lapras 35', // Lorelei
+    'poliwrath hitmontop machamp 38', // Bruno
+    'dusknoir froslass gengar 41', // Agatha
+    'flygon kingdra dragonite 43', // Lance
+    'slowbro marowak pidgeot-mega 46', // Blue
+  ],
+  [ // Orange Islands
+    'omastar kabutops blastoise 47', // Cissy
+    'delibird glalie dewgong 48', // Danny
+    'victreebel parasect venusaur 49', // Rudy
+    'slowking hypno alakazam 50', // Luana
+    'slowking exeggutor dragonite-mega 53', // Drake
+  ],
+  [ // Johto
+    'ledian jumpluff pidgeot 50', // Falkner
+    'ariados butterfree scizor 51', // Bugsy
+    'farfetchd furret miltank 52', // Whitney
+    'mismagius froslass gengar 53', // Morty
+    'hitmontop hitmonchan poliwrath 54', // Chuck
+    'mawile forretress steelix 55', // Jasmine
+    'delibird lapras mamoswine 56', // Pryce
+    'altaria dragalge kingdra 58', // Clair
+    'slowking slowbro xatu 59', // Will
+    'nidoking victreebel crobat 60', // Koga
+    'poliwrath hitmontop machamp 61', // Bruno
+    'absol crawdaunt houndoom 62', // Karen
+    'magnezone fearow dragonite-mega 64', // Lance
+  ],
+  [ // Hoenn
+    'shuckle sudowoodo probopass 57', // Roxanne
+    'medicham blaziken hariyama 58', // Brawly
+    'raichu lanturn manectric 59', // Wattson
+    'camerupt magcargo torkoal 60', // Flannery
+    'linoone noctowl slaking 61', // Norman
+    'masquerain delibird altaria 62', // Winona
+    'lunatone mrmime solrock 63', // Tate & Liza
+    'ludicolo sharpedo milotic 65', // Wallace
+    'crawdaunt cacturne absol 66', // Sidney
+    'spiritomb rotom dusknoir 67', // Phoebe
+    'froslass dewgong walrein 67', // Glacia
+    'flygon kingdra salamence 68', // Drake
+    'alakazam octillery metagross-mega 68', // Steven
+  ],
+  [ // Sinnoh
+    'probopass omastar rampardos 63', // Roark
+    'abomasnow exeggutor roserade 64', // Gardenia
+    'medicham hitmonchan lucario 65', // Maylene
+    'tentacruel gorebyss floatzel 66', // Crasher Wake
+    'dusknoir spiritomb mismagius 67', // Fantina
+    'forretress bronzong bastiodon 68', // Byron
+    'cloyster abomasnow froslass-mega 69', // Candice
+    'magnezone lanturn electivire 71', // Volkner
+    'forretress vespiquen drapion 72', // Aaron
+    'dugtrio flygon hippowdon 73', // Bertha
+    'blaziken camerupt magmortar 73', // Flint
+    'slowking hypno bronzong 74', // Lucian
+    'swampert torterra garchomp-mega 76', // Cynthia
+  ],
+  [ // Unova
+    'amoonguss victreebel simisage 69', // Cilan
+    'farfetchd wigglytuff watchog 70', // Lenora
+    'masquerain escavalier leavanny 71', // Burgh
+    'raichu emolga zebstrika 72', // Elesa
+    'sandslash claydol excadrill 73', // Clay
+    'mothim tropius swanna 74', // Skyla
+    'glalie cloyster beartic 75', // Brycen
+    'flygon altaria haxorus 77', // Drayden
+    'gengar spiritomb chandelure 78', // Shauntal
+    'spiritomb scrafty bisharp 79', // Grimsley
+    'beheeyem lunatone gothitelle 79', // Caitlin
+    'hitmontop breloom conkeldurr 80', // Marshal
+    'claydol aerodactyl volcarona 82', // Alder
+  ],
+  [ // Kalos
+    'beautifly mothim vivillon 75', // Viola
+    'armaldo probopass tyrantrum 76', // Grant
+    'toxicroak hitmonlee lucario 77', // Korrina
+    'tropius roserade gogoat 78', // Ramos
+    'lanturn rotom heliolisk 79', // Clemont
+    'dedenne mrmime sylveon 80', // Valerie
+    'chimecho bronzong slowking 81', // Olympia
+    'delibird jynx avalugg 82', // Wulfric
+    'magcargo heatmor pyroar 83', // Malva
+    'qwilfish basculin clawitzer 84', // Siebold
+    'skarmory forretress aegislash 84', // Wikstrom
+    'druddigon kingdra noivern 85', // Drasna
+    'serperior malamar gardevoir-mega 87', // Diantha
+  ],
+  [ // Alola
+    'kecleon diggersby gumshoos 80', // Ilima
+    'whiscash toxapex araquanid 81', // Lana
+    'torkoal magcargo salazzle 82', // Kiawe
+    'tropius ferrothorn lurantis 83', // Mallow
+    'emolga ampharos vikavolt 84', // Sophocles
+    'azumarill dedenne ribombee 85', // Mina
+    'crawdaunt cacturne persian-alola 86', // Nanu
+    'quagsire dugtrio-alola mudsdale 87', // Hapu
+    'hitmonchan hitmonlee crabominable 88', // Hala
+    'crustle armaldo lycanroc 88', // Olivia
+    'aegislash cofagrigus palossand 89', // Acerola
+    'skarmory vespiquen toucannon 89', // Kahili
+    'tentacruel klefki lycanroc 91', // Kukui
+  ],
+  [ // Galar
+    'maractus cherrim eldegoss 85', // Milo
+    'araquanid dracovish drednaw 86', // Nessa
+    'salazzle turtonator centiskorch 86', // Kabu
+    'lucario throh machamp 87', // Bea
+    'wigglytuff aromatisse alcremie 88', // Opal
+    'probopass corsola coalossal 89', // Gordie
+    'sableye cacturne obstagoon 90', // Piers
+    'dracozolt flapple duraludon 91', // Raihan
+    'aegislash cofagrigus gengar 92', // Allister
+    'sandslash-alola crabominable lapras 92', // Melony
+    'persian-alola skuntank grimmsnarl 93', // Marnie
+    'raticate castform dubwool 93', // Hop
+    'raticate-alola cacturne charizard-megax 95', // Leon
+  ],
+  [ // Paldea
+    'illumise vivillon lokix 89', // Katy
+    'wormadam parasect sudowoodo 90', // Brassius
+    'plusle toxtricity bellibolt 91', // Iono
+    'mantine bibarel crabominable 92', // Kofu
+    'linoone zoroark-hisui dudunsparce 93', // Larry
+    'trevenant aegislash houndstone 94', // Ryme
+    'gothitelle veluza espathra 95', // Tulip
+    'aurorus arctozolt cetitan 96', // Grusha
+    'stunfisk-galar quagsire clodsire 97', // Rika
+    'forretress bronzong tinkaton 97', // Poppy
+    'oricorio cramorant flamigo 98', // Larry
+    'appletun dracovish baxcalibur 98', // Hassel
+    'bronzong runerigus glimmora-mega 100', // Geeta
+  ],
 ]
-/** The first two gyms, where a new trainer has two or three small Pokemon. */
-const FIRST: Record<number, string[]> = { 0: ['geodude', 'onix'], 1: ['psyduck', 'staryu'] }
-const lineOf = (id: string) => SPECIES[SPECIES[id].b ?? id] ?? SPECIES[id]
-/** Everyone a leader of this type could send: whole species of that type, no legends and no passing forms. */
-const ofType = (type: string, gen: number): string[] => Object.keys(SPECIES).filter((id) => {
-  const s = SPECIES[id]
-  return !s.f && (s.t === type || s.t2 === type) && (lineOf(id).g ?? 99) <= gen && lineOf(id).r !== 'L'
-})
-const bulk = (id: string): number => baseOf(id).reduce((a, b) => a + b, 0)
-const teams = new Map<string, string[]>()
+const read = (league: number, slot: number): { team: string[]; lv: number } | null => { const x = TEAMS[league]?.[slot]?.split(' '); return x ? { lv: Number(x.pop()), team: x } : null }
 /** Who they send, in order; the last is the one they are known for. Two for the first two gyms, three after. */
-export function leaderTeam(league: number, slot: number): string[] {
-  const key = `${league}:${slot}`, was = teams.get(key)
-  if (was) return was
-  const l = gymLeader({ league, slot })
-  if (!l) return []
-  const gen = LEAGUES[league].region ?? 1, r = rng(`gym:${key}`)
-  const first = league === 0 ? FIRST[slot] : undefined
-  if (first) { teams.set(key, first); return first }
-  const named = ACES[league]?.[slot], ace = named && SPECIES[named] ? named : ofType(l.type, gen).sort((a, b) => bulk(b) - bulk(a))[0] ?? 'snorlax'
-  const lesson = lessonOf(league, slot), want = 2, out: string[] = []
-  // the ones before it are a little weaker than it, and early on are not grown yet
-  const early = league === 0 && slot < 3, high = slot >= (LEAGUES[league]?.gyms.length ?? 8), champion = slot >= lineup(LEAGUES[league]).length - 1
-  const fits = (id: string) => id !== ace && lineOf(id) !== lineOf(ace) && (early ? Boolean(SPECIES[id].e) && bulk(id) <= 290 : bulk(id) <= Math.max(bulk(ace), 320) && bulk(id) >= (high ? 280 : 230) && (!SPECIES[id].e || (league === 0 && slot < 5)))
-  // a champion keeps no one type; and where a region has too few of a type, the leader has travelled
-  const kinds = champion ? [...new Set(LEAGUES[league].gyms.map((x) => x.type))] : [l.type]
-  let from: string[] = []
-  for (let g = gen; g <= 9 && from.length < 3; g++) from = [...new Set(kinds.flatMap((k) => ofType(k, g)))].filter(fits)
-  while (out.length < want && from.length) {
-    // the gym about cover sends one of two types; the whole team of the last gym does too
-    const two = lesson === 'cover' || lesson === 'whole' ? from.filter((id) => SPECIES[id].t2 && !out.includes(id)) : []
-    const pool = two.length ? two : from
-    out.push(pool.splice(Math.floor(r() * pool.length), 1)[0])
-    const at = from.indexOf(out[out.length - 1])
-    if (at >= 0) from.splice(at, 1)
-  }
-  const mega = lesson === 'giant' ? SPECIES[ace].m?.[0] : undefined
-  const team = [...out, mega ?? ace]
-  teams.set(key, team)
-  return team
-}
+export const leaderTeam = (league: number, slot: number): string[] => read(league, slot)?.team ?? []
 
 // ── how strong ──
-export const GUARD_LV = 6
-/** The mark: higher along the road, but always near what you have, as every place on the map is. */
-export const gymLevel = (league: number, slot: number, lap: number, best: number): number => Math.max(4, best - (league === 0 && slot === 0 ? 10 : league === 0 && slot === 1 ? 7 : 4), Math.min(best, 10 + slot * 3 + league * 12 + lap * 20))
-/** Their team as it stands: `share` is how much of the guard is left (1 untouched, 0 worn to nothing). */
-export function gymFoes(g: Pick<GymKey, 'league' | 'slot' | 'lap'>, best: number, share: number): Entrant[] {
-  const team = leaderTeam(g.league, g.slot), top = Math.min(100, gymLevel(g.league, g.slot, g.lap, best) + Math.round(GUARD_LV * Math.min(1, Math.max(0, share))))
+/** The level of a leader's best. A Rematch begins near the top of what anybody can reach, and ends at it. */
+export function gymLevel(league: number, slot: number, lap = 0): number {
+  const l = LEAGUES[league], at = read(league, slot)
+  if (!l || !at) return 0
+  return lap === 0 ? at.lv : Math.min(100, 90 + lap * 4 + (slot >= l.gyms.length ? 2 : 0) + (slot >= lineup(l).length - 1 ? 2 : 0))
+}
+/** Their team as it stands, today and every day: the ones before the best are a level or two under it. */
+export function gymFoes(g: Pick<GymKey, 'league' | 'slot' | 'lap'>): Entrant[] {
+  const team = leaderTeam(g.league, g.slot), top = gymLevel(g.league, g.slot, g.lap)
   return team.map((form, i) => ({ uid: `foe-${i}`, form, lv: Math.max(2, top - (team.length - 1 - i)) }))
 }
-/** After a loss they have seen you fight, and you them: this much of the guard goes too. */
-export const LOSS_WEARS = 0.15
 /** How many leaders ahead of the count a win may stand (fold.ts goGym): what correcting a day or two can take back, not a mistake in a record. */
 export const GYM_GAP = 3
-/** Work past what a leader had left goes on to the next, up to half of theirs. */
-export const CARRY = 0.5
