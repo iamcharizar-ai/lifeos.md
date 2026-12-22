@@ -17,6 +17,8 @@ import type { DayFacts } from '../game-core/facts.ts'
 import type { ExerciseDay } from '../game-core/events.ts'
 import { nameOf, type Game } from '../game-core/fold.ts'
 import { SLEEP_HABIT, TAGS, tierXp, type Tag } from '../game-core/rules.ts'
+import { WeekReview, type WeekCtx } from '../components/WeekReview'
+import { AREA_NAME, type Aim } from '../lib/weekReview'
 import { ArborTile, GuitarTile, PillarTile, SleepTile, StrongTile, type LinkedCtx } from '../components/LinkedTiles'
 import { VitalTile } from '../components/VitalTile'
 import { TrackMark, trackMarkFor, type TrackMarkData } from '../components/TrackMark'
@@ -279,8 +281,6 @@ function ChecklistRow({
   const pillar = !link && habit.tier === 'pillar'
   const run = useMemo(() => (pillar ? runOf(ticks, habit.id, today) : 0), [pillar, ticks, habit.id, today])
   const strongLinked = useStrongLinked()
-  const session = linked.guitar.session
-  const played = session.filter((id) => linked.guitar.shed.logs[id]?.[today]?.done).length
 
   return (
     <Reorder.Item
@@ -335,7 +335,7 @@ function ChecklistRow({
         ) : link === 'steps' || link === 'water' ? (
           <VitalTile kind={link} name={habit.name} emoji={habit.emoji} reading={link === 'steps' ? linked.vitals.steps : linked.vitals.waterMl} ticked={ticked} xp={xp} />
         ) : link === 'woodshed' ? (
-          <GuitarTile name={habit.name} xp={xp} ticked={ticked} done={played} total={session.length} />
+          <GuitarTile xp={xp} ticked={ticked} card={linked.guitar} />
         ) : pillar ? (
           <PillarTile name={habit.name} emoji={habit.emoji} xp={xp} ticked={ticked} run={run} onToggle={() => actions.onToggle(habit.id)} xpRef={xpEl} />
         ) : (
@@ -594,6 +594,8 @@ export function HabitsScreen({
   actions,
   linked,
   weekly,
+  week,
+  aim,
 }: {
   /** whole registry, in order */
   habits: Habit[]
@@ -609,6 +611,9 @@ export function HabitsScreen({
   linked: LinkedCtx
   /** month-end review + Sunday reset — the not-every-day blocks */
   weekly: WeeklyCtx
+  /** last week, looked back on, and what this one is aimed at */
+  week: WeekCtx
+  aim: (Aim & { have: number }) | null
 }) {
   const [openId, setOpenId] = useState<string | null>(null)
   const [shelfOpen, setShelfOpen] = useState(false)
@@ -698,14 +703,6 @@ export function HabitsScreen({
   return (
     <div className="space-y-4">
       <PartnerStrip game={game} />
-      <ConditionCard facts={facts} exercise={exercise} today={today} />
-
-      {weekly.reviews.length>0 && <details className="neo-card px-3">
-        <summary className="cursor-pointer py-3 text-sm font-bold">
-          Monthly reviews · {weekly.reviews.filter(r=>!r.done).length} open
-        </summary>
-        <MonthReviews reviews={weekly.reviews} onToggle={weekly.onToggleReview} onOpen={weekly.onOpenMonth}/>
-      </details>}
 
       <div className="today-head">
         <div className="flex items-center justify-between gap-3">
@@ -742,6 +739,7 @@ export function HabitsScreen({
                 <i key={h.id} className={isDone(h.id) ? (h.tier === 'pillar' ? 'on is-pillar' : 'on') : h.tier === 'pillar' ? 'is-pillar' : ''} data-tag={h.tier === 'pillar' ? domainOf(h) : undefined} />
               ))}
             </div>
+            {aim && <p className="day-aim"><b>{AREA_NAME[aim.area]}</b> on {aim.days} {aim.days === 1 ? 'day' : 'days'} this week: {aim.have >= aim.days ? 'met' : `${aim.have} so far`}</p>}
             <p className="day-caption">
               {doneCount === live.length
                 ? 'Perfect day. Everything on the list is done.'
@@ -798,6 +796,17 @@ export function HabitsScreen({
           Hide done ones
         </button>
       )}
+
+      <ConditionCard facts={facts} exercise={exercise} today={today} />
+
+      <WeekReview {...week} />
+
+      {weekly.reviews.length>0 && <details className="neo-card px-3">
+        <summary className="cursor-pointer py-3 text-sm font-bold">
+          Monthly reviews · {weekly.reviews.filter(r=>!r.done).length} open
+        </summary>
+        <MonthReviews reviews={weekly.reviews} onToggle={weekly.onToggleReview} onOpen={weekly.onOpenMonth}/>
+      </details>}
 
       <SundayPanel
         tasks={weekly.sunday.tasks}

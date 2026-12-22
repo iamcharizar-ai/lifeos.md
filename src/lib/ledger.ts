@@ -7,6 +7,8 @@ export interface DayMetrics {
   weight?: string
   kcal?: string
   protein?: string
+  /** what a week is aimed at, on its Monday (lib/weekReview.ts) */
+  'week-aim'?: string
 }
 
 export interface DayHealth {

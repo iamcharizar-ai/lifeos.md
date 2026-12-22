@@ -38,6 +38,11 @@ import { REVIEW_ID, reviewDay, reviewsToShow } from './lib/monthReview'
 import { commitSundayTasks, isSunday, useSundayTasks, type SundayTask } from './lib/sundayTasks'
 import { ARBOR_HABIT, applyArborEvents, isLocked, planToday, useArbor } from './lib/arborLink'
 import { arborCard, arborDone } from './lib/arborDay'
+import { guitarCard } from './lib/guitarDay'
+import { allDeeds, gainsOf } from './lib/gains'
+import { AIM_KEY, WEEK_REVIEW_ID, aimNow, aimText, readAim, reviewWeek, weekOf } from './lib/weekReview'
+import { mondayOf } from './game-core/facts.ts'
+import type { WeekCtx } from './components/WeekReview'
 import { GUITAR_HABIT, applyShedEvents, sessionToday, useShed } from './lib/guitarLink'
 import { useGame } from './lib/game'
 import { applyGameEvents, getGameLink, sleepMeasured, sleepState, useGameLink } from './lib/gameLink'
@@ -410,6 +415,29 @@ export default function App() {
     else cloud.emit('tick', { habitId: REVIEW_ID, at }, day)
   }
 
+  // ── the week: looked back on once it has ended, with one thing to aim at in the next ──
+  const guitarToday = useMemo(() => guitarCard(shed, session, today), [shed, session, today])
+  const gains = useMemo(() => gainsOf(allDeeds(arbor, shed), link.marks), [arbor, shed, link.marks])
+  const lookBack = reviewWeek(today), nextMonday = addDays(lookBack, 7)
+  const setDayTick = (day: string, id: string, on: boolean) => {
+    const at = new Date().toISOString()
+    setTicks((prev) => { const d = { ...(prev[day] ?? {}) }; if (on) d[id] = at; else delete d[id]; return { ...prev, [day]: d } })
+    if (on) cloud.emit('tick', { habitId: id, at }, day)
+    else cloud.emit('untick', { habitId: id }, day)
+  }
+  const week: WeekCtx = {
+    week: useMemo(() => weekOf(facts, link.exercise, gains, lookBack, today), [facts, link.exercise, gains, lookBack, today]),
+    closed: Boolean(ticks[lookBack]?.[WEEK_REVIEW_ID]),
+    aim: readAim(metrics[nextMonday]?.[AIM_KEY]),
+    onClose: (a) => {
+      const value = a ? aimText(a) : ''
+      if ((metrics[nextMonday]?.[AIM_KEY] ?? '') !== value) { setMetrics((prev) => ({ ...prev, [nextMonday]: { ...prev[nextMonday], [AIM_KEY]: value } })); cloud.emit('metric', { key: AIM_KEY, value }, nextMonday) }
+      setDayTick(lookBack, WEEK_REVIEW_ID, true)
+    },
+    onReopen: () => setDayTick(lookBack, WEEK_REVIEW_ID, false),
+  }
+  const aim = readAim(metrics[mondayOf(today)]?.[AIM_KEY])
+
   const saveSundayTasks = (tasks: SundayTask[]) => {
     const next = commitSundayTasks(tasks)
     cloud.emit('sunday', { tasks: JSON.stringify(next.tasks) })
@@ -461,6 +489,7 @@ export default function App() {
           <b>{new Date(today + 'T12:00:00').toLocaleDateString('en-IN', { weekday: 'long' })}</b>
           <span>{new Date(today + 'T12:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
         </div>
+        {(cloud.pending > 0 || cloud.status === 'error') && <span className="sync-say" role="status">{cloud.pending > 0 ? `${cloud.pending} to send` : 'Offline'}</span>}
         <span
           className={`sync-dot is-${cloud.status}`}
           role="img"
@@ -496,8 +525,10 @@ export default function App() {
             facts={facts}
             exercise={link.exercise}
             actions={actions}
-            linked={{ workout: workouts[today], gymNext: nextGymDay(workouts, today).name, arbor: arborToday, guitar: { shed, session }, sleep: { state: sleepState(link, today), night: link.nights[today], check: sleepCheck }, vitals: { steps: link.body[today]?.steps, waterMl: link.water[today] } }}
+            linked={{ workout: workouts[today], gymNext: nextGymDay(workouts, today).name, arbor: arborToday, guitar: guitarToday, sleep: { state: sleepState(link, today), night: link.nights[today], check: sleepCheck }, vitals: { steps: link.body[today]?.steps, waterMl: link.water[today] } }}
             weekly={weekly}
+            week={week}
+            aim={aim ? { ...aim, have: aimNow(aim, facts, link.exercise, today) } : null}
           />
         )}
         {tab === 'monthly' && (
@@ -506,15 +537,6 @@ export default function App() {
       </motion.main>
 
       <Moments game={game} today={today} ready={settled} told={toldKeys} onTold={tellOnce} />
-
-      <footer className="hud-label mt-8 border-none text-center !text-[10px] !text-neo-gray-dark">
-        v2.1 · habit tracker ·{' '}
-        {cloud.status === 'live' && '☁️ cloud sync live'}
-        {cloud.status === 'connecting' && '☁️ connecting…'}
-        {cloud.status === 'error' && '☁️ sync error'}
-        {cloud.status === 'off' && 'cloud sync off (local storage active)'}
-        {cloud.pending > 0 && ` · ${cloud.pending} queued`}
-      </footer>
 
       <TabBar
         tab={tab}

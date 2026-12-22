@@ -450,13 +450,6 @@ body {
 /* lean: sprite on the left, XP bar and the week's pace on the right */
 .dex-card.is-lean { grid-template-columns: auto 1fr; align-items: center; gap: 4px 14px; padding: 10px 16px 10px 10px; }
 .dex-card.is-lean .dex-hero { width: 76px; height: 76px; }
-.garden-summary { grid-column:1/-1; display:grid; grid-template-columns:1fr 1fr auto; gap:6px; align-items:center; padding-top:9px; margin-top:4px; border-top:1px solid currentColor; font-size:12px; }
-.garden-summary strong,.garden-summary span {display:block}
-.garden-summary strong {font-size:13px}
-.garden-summary a {color:inherit;text-decoration:underline; font-weight:bold;padding:9px 3px}
-.garden-summary details {grid-column:1/-1}
-.garden-summary summary {font-weight:bold;cursor:pointer}
-.garden-summary p {line-height:1.5;margin-top:4px}
 .dex-move { justify-self: start; font-size: 13px; font-weight: 700; color: inherit; text-underline-offset: 3px; }
 .dex-lean-body { display: grid; gap: 10px; min-width: 0; }
 .dex-lean-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -641,3 +634,24 @@ body {
 .cond-foot { font-size: 11.5px; color: #4b5563; }
 
 @media (max-width: 350px) { .dex-week { gap: 3px; } }
+
+/* ── the daily page: the partner in one line, today's list, then the week ── */
+.dex-card.is-lean { padding: 7px 14px 7px 8px; gap: 2px 12px; }
+.dex-card.is-lean .dex-hero { width: 58px; height: 58px; }
+.dex-lean-body { gap: 6px; }
+.dex-lv { font-family: 'Outfit Variable', sans-serif; font-weight: 700; font-size: 15px; color: #fff; white-space: nowrap; } .dex-lv b { font-family: 'Lilita One', sans-serif; font-weight: 400; color: var(--dex-gold); margin-left: 4px; }
+.shed-row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 10px 0; color: inherit; text-decoration: none; }
+.shed-words { flex: 1; min-width: 0; font: 500 13.5px/1.35 'Outfit Variable', sans-serif; color: #d6e3e4; } .shed-words > b { display: block; font: 900 21px/1.05 'Big Shoulders Display', 'Arial Narrow', sans-serif; letter-spacing: .02em; color: #f2e9d2; } .shed-words > span { display: block; margin-top: 2px; } .shed-words small { display: block; margin-top: 4px; font-size: 13px; color: #ffd98a; }
+.shed-end { flex: none; display: grid; justify-items: end; gap: 6px; } .shed-end i { font-style: normal; font-size: 12.5px; padding: 1px 7px; border: 1.5px solid #f2e9d2; border-radius: 99px; }
+.day-aim { font-size: 14px; } .sync-say { font-size: 13px; font-weight: 700; padding: 2px 7px; background: var(--color-neo-yellow); border: 2px solid #111; white-space: nowrap; }
+.app-head .sync-say + .sync-dot { margin-left: -4px; }
+.week summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; font-size: 15px; } .week summary::-webkit-details-marker { display: none; } .week summary span { color: #4b5563; font-size: 13.5px; } .week summary::after { content: '+'; margin-left: auto; font-size: 20px; font-weight: 700; } .week[open] summary::after { content: '−'; }
+.week-in { border-top: 2px solid #111; padding: 12px 14px 14px; } .week h3 { margin: 16px 0 6px; font-size: 15px; font-weight: 700; } .week-line { margin-top: 8px; font-size: 14px; color: #374151; }
+.week-areas li { display: grid; grid-template-columns: 58px 1fr auto; align-items: center; gap: 10px; min-height: 30px; font-size: 14px; } .week-areas em { font-style: normal; font-size: 13px; color: #374151; }
+.week-pips { display: flex; gap: 3px; } .week-pips i { flex: 1; max-width: 18px; height: 14px; background: #e5e7eb; border: 1.5px solid #111; } .week-pips .on { background: var(--c, #63c6ff); }
+.week-gains li { display: flex; gap: 10px; align-items: baseline; padding: 6px 0; border-top: 1px solid #d1d5db; font-size: 14px; } .week-gains b { flex: 1; font-weight: 600; } .week-gains small { font-size: 13px; color: #4b5563; }
+.week-pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 6px; margin-top: 8px; } .week-pick button, .week-days button { min-height: 44px; border: 2px solid #111; background: #fff; font-weight: 700; font-size: 14.5px; } .week-pick [aria-pressed=true] { background: #111; color: #fff; }
+.week-days { display: grid; grid-template-columns: 48px 1fr 48px; align-items: center; gap: 8px; margin-top: 8px; text-align: center; font-size: 15px; } .week-days button { font-size: 20px; } .week-days button:disabled { opacity: .35; }
+.week-close { width: 100%; min-height: 48px; margin-top: 14px; font-size: 15px; font-weight: 700; }
+.week-closed { text-align: center; font-size: 13.5px; color: #374151; } .week-closed button { min-height: 44px; text-decoration: underline; font-weight: 700; }
+.day-caption { font-size: 13px; }

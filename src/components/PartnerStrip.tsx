@@ -1,4 +1,3 @@
-import { moveNames } from '../game-core/techniques.ts'
 // The game, in one card: the partner, its XP bar and the week's pace.
 // Everything else lives on the Pokedex site.
 import { useEffect, useRef, useState } from 'react'
@@ -51,12 +50,12 @@ export function PartnerStrip({ game }: { game: Game }) {
   return (
     <section className={`dex-card is-lean ${game.aura ? `aura-${game.aura}` : ''}`} aria-label="Your partner">
       <a href={POKEDEX_URL || undefined} target="_blank" rel="noreferrer" className="dex-hero" title={`${nameOf(game.display)}: open the Pokedex`}>
-        <Sprite form={game.display} shiny={partner.shiny} size={72} dim={game.asleep} />
+        <Sprite form={game.display} shiny={partner.shiny} size={56} dim={game.asleep} />
         {game.asleep && <span className="partner-zzz" aria-hidden>z z z</span>}
       </a>
       <div className="dex-lean-body">
         <div className="dex-lean-row">
-          <span className="dex-lv">Lv {game.level}</span>
+          <span className="dex-lv">{nameOf(game.display)} <b>Lv {game.level}</b></span>
           <div
             className="dex-xp"
             data-reward-target="xp"
@@ -83,24 +82,7 @@ export function PartnerStrip({ game }: { game: Game }) {
           <b className={`dex-mult ${momentum.mult > 1 ? 'is-hot' : ''}`}>×{momentum.mult}</b>
         </div>
         {next && POKEDEX_URL && <a href={goTo(POKEDEX_URL, next.go)} className="dex-move" target="_blank" rel="noreferrer">{next.say} ↗</a>}
-        {POKEDEX_URL && !game.trips.on && !!game.moveCharge && (
-          <a href={POKEDEX_URL} className="dex-move" target="_blank" rel="noreferrer">
-            {today.technique
-              ? moveNames[today.technique.move]+' · '+(today.technique.move==='focus'?'+'+today.technique.amount+' XP':'−'+today.technique.amount+' HP')
-              : game.moveCharge+'/4 charged · Choose a move'} ↗
-          </a>
-        )}
       </div>
-      {game.v23 && !game.trips.on && <div className="garden-summary">
-        <div><strong>Berry garden</strong>
-          <span>{today.garden?.berry?'Picked':(today.garden?.waterMl??0)>0?'Ready to pick':'Waiting for water'}</span></div>
-        <div><strong>Picnic</strong>
-          <span>{today.garden?.picnic?'Shared':today.garden?.meal?'Ready to share':'Waiting for food'}</span></div>
-        {POKEDEX_URL && <a href={POKEDEX_URL+'/#garden'} target="_blank" rel="noreferrer">Open ↗</a>}
-        <details><summary>Log in Google Health</summary>
-          <p>Health → Nutrition → Add → Hydration or Food. The first water entry and first food entry with energy unlock one reward each. If neither updates, check Nutrition read access.</p>
-        </details>
-      </div>}
     </section>
   )
 }

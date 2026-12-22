@@ -13,7 +13,7 @@ import { getGameLink } from '../lib/gameLink'
 const practiceUrl = (app:string, today:string) => app+'/?day='+today+'&start='+startsAt(getGameLink())
 import { ARBOR_URL, STRONG_URL } from '../lib/arborLink'
 import { WOODSHED_URL } from '../lib/guitarLink'
-import type { ShedState } from '../woodshed-core/model.ts'
+import type { GuitarCard } from '../lib/guitarDay'
 import type { DayWorkout } from '../lib/ledger'
 import type { SleepNight } from '../game-core/events.ts'
 import type { SleepState } from '../lib/gameLink'
@@ -24,11 +24,7 @@ export interface LinkedCtx {
   /** name of the session that is next in the split (follows the last workout, not the calendar) */
   gymNext: string
   arbor: ArborCard
-  guitar: {
-    shed: ShedState
-    /** today's session: item ids, in order */
-    session: string[]
-  }
+  guitar: GuitarCard
   /** last night: measured by the band, waiting for its reading, or no band in use */
   sleep: { state: SleepState; night: SleepNight | undefined; check?: CheckAnswer | null }
   /** today's readings from Google Health, for the Steps and Water tiles (absent = nothing reported yet) */
@@ -156,28 +152,17 @@ export function ArborTile({ today, xp, ticked, card }: { today: string; xp: numb
   )
 }
 
-/**
- * The Woodshed row when Woodshed has a URL: like Gym, it opens the app, and the
- * habit ticks itself when the day's session is logged there. No panel here.
- */
-export function GuitarTile({ name, xp, ticked, done, total }: { name: string; xp: number; ticked: boolean; done: number; total: number }) {
+/** The Woodshed row: what is next and where you stopped. One tap opens Woodshed there, and the habit ticks itself when the session is logged. */
+export function GuitarTile({ xp, ticked, card }: { xp: number; ticked: boolean; card: GuitarCard }) {
   return (
-    <a
-      href={WOODSHED_URL}
-      target="_blank"
-      rel="noreferrer"
-      title={ticked ? 'Logged in Woodshed' : 'Practise in Woodshed and this ticks itself'}
-      className="flex min-w-0 flex-1 items-center gap-3 py-2 no-underline"
-    >
+    <a href={WOODSHED_URL ? WOODSHED_URL + '/#resume' : undefined} target="_blank" rel="noreferrer" className="shed-row" aria-label={`${card.title}. ${card.line}. Open in Woodshed`}>
       <span className="shed-frets" aria-hidden="true" />
-      <span className="min-w-0 flex-1">
-        <span className="shed-title block truncate">{name}</span>
-        <span className="block truncate text-[11px] opacity-80">
-          {total === 0 ? 'Nothing in rotation' : ticked ? 'Session done' : `${done}/${total} practised`}{!ticked && ' ↗'}
-        </span>
+      <span className="shed-words">
+        <b>{card.title}</b>
+        <span>{card.line}</span>
+        {(card.gain ?? card.stopped) && <small>{card.gain ?? card.stopped}</small>}
       </span>
-      <span className="shed-count num shrink-0">{done}/{total}</span>
-      <span className="num shrink-0 text-base font-bold">{ticked ? `+${xp}` : xp}</span>
+      <span className="shed-end"><b className="num">{ticked ? `+${xp}` : xp}</b>{card.of > 0 && <i className="num">{card.done}/{card.of}</i>}</span>
     </a>
   )
 }
