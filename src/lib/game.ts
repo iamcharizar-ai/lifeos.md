@@ -14,6 +14,7 @@ import type { ArborState } from '../arbor-core/model.ts'
 import type { ShedState } from '../woodshed-core/model.ts'
 import { isGym, leaderOf } from '../game-core/fold.ts'
 import { newsKey } from '../game-core/events.ts'
+import { DOORS } from '../game-core/doors.ts'
 import { LEAGUES, lineup } from '../game-core/gyms.ts'
 import { itemName as shopName } from '../game-core/economy.ts'
 import { REGIONS, v22On } from '../game-core/rules.ts'
@@ -27,7 +28,8 @@ export const spriteUrl = (form: string, shiny = false): string => POKEDEX_URL + 
 export function useGame(habits: Habit[], ticks: Ticks, arbor: ArborState, shed: ShedState, link: GameLink, today: string): { game: Game; facts: DayFacts[] } {
   return useMemo(
     () => {
-      const facts = buildFacts({ habits, ticks, arbor, shed, lists: link.lists, body: link.body, uses: link.uses, boss: link.boss, marks: link.marks, journey: link.journey, today })
+      const { uses, boss, marks, journey, save } = link.game(today)
+      const facts = buildFacts({ habits, ticks, arbor, shed, lists: link.lists, body: link.body, uses, boss, marks, journey, ...(save ? { save } : {}), today })
       return { game: foldGame(facts), facts }
     },
     [habits, ticks, arbor, shed, link, today],
@@ -138,6 +140,8 @@ export function momentText(m: Moment): { title: string; line: string; form?: str
         : m.what === 'catch' ? { title: 'Boss caught!', line: `${m.shiny ? 'A shiny ' : ''}${nameOf(m.form)} is in your Box.`, form: m.form, shiny: m.shiny }
         : m.what === 'miss' ? { title: 'It broke free', line: `${nameOf(m.form)} shook off throw ${m.n}.`, form: m.form }
         : { title: 'The boss left', line: `${nameOf(m.form)} is gone. Another comes on Monday.`, form: m.form }
+    case 'door':
+      return { title: `${DOORS[m.id].name} is open`, line: `${DOORS[m.id].news} In the Pokedex.` }
     case 'review':
       return { title: 'Month reviewed', line: 'A Comet Shard is yours. It fits any Mega: three forge a stone.' }
     case 'flee':

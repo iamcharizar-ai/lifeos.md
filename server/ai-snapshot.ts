@@ -9,7 +9,7 @@ import { bodyOf, listsOf, usesOf } from '../src/game-core/events.ts'
 import { addDays, buildFacts } from '../src/game-core/facts.ts'
 import { LEAGUES } from '../src/game-core/gyms.ts'
 import { foldGame, leaderOf, nameOf } from '../src/game-core/fold.ts'
-import { journeyFrom } from '../src/game-core/journey.ts'
+import { playing } from '../src/game-core/adventure.ts'
 import { bossOf } from '../src/game-core/boss.ts'
 import { strongMarks } from '../src/game-core/strong.ts'
 import { GAME_START, SLEEP_DONE, SLEEP_HABIT, V13_START } from '../src/game-core/rules.ts'
@@ -245,12 +245,14 @@ export function buildSnapshot(rows: Row[], opts: Options): Snapshot {
   const lists = listsOf(sorted)
   const body = bodyOf(sorted)
   const vitals = vitalsOf(sorted)
-  const marks = strongMarks(sorted, journeyFrom(rows))
+  // the adventure today belongs to, as Life OS and the Pokedex read it
+  const play = playing(rows.map((r) => ({ ...r, payload: r.payload ?? {} })), today), done = inOrder(play.rows)
+  const marks = strongMarks(done, play.journey)
 
   // the game, exactly as Life OS folds it
   const arborState = foldArbor(emptyArbor(), settled(rows.filter((e) => ['skill', 'plan', 'arbor_goals', 'lesson', 'workout', 'workout_delete'].includes(e.type))) as unknown as ArborEvent[])
   const shedState = foldShed(emptyShed(), settled(rows.filter((e) => e.type === 'guitar' || e.type === 'guitar_plan')) as unknown as ShedEvent[])
-  const game = foldGame(buildFacts({ habits, ticks, arbor: arborState, shed: shedState, lists, body, uses: usesOf(sorted), boss: bossOf(sorted), marks, journey: journeyFrom(rows), today }))
+  const game = foldGame(buildFacts({ habits, ticks, arbor: arborState, shed: shedState, lists, body, uses: usesOf(done), boss: bossOf(done), marks, journey: play.journey, ...(play.save ? { save: play.save } : {}), today }))
   const gameDay = new Map(game.days.map((d) => [d.day, d]))
 
   const byId = new Map(habits.map((h) => [h.id, h]))

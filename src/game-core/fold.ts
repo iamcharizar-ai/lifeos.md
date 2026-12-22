@@ -17,6 +17,8 @@ import { replay, TRIP_BALLS, type Battle, type Entrant } from './battle.ts'
 import { knows } from './moves.ts'
 import { ARENA_COINS, ARENA_IDS, ARENA_PRIZES, ARENAS, arenaFoes, arenaSquadOk, freshArena, HALL_GOLD, isArenaTrip, potOf, prepared, prizeOf, quietRoom, readArenaNumber, roams, roomOf, ROUNDS, hallTier, tradeIn, wornBy, wornSame, type ArenaId, type ArenaKey, type ArenaState } from './arena.ts'
 import { PACK_MAX, POT_KEPT, type RoomKind } from './halls.ts'
+import { SHARD_KINDS } from './legacy/economy.ts'
+import { doorsOf, earnedDoor, FIRST_EGG, nextDoor, townShut, type DoorId, type Earned } from './doors.ts'
 import { askFor, favourId, favourStep, FRIEND_AT, nightFind, TOWN_IDS, TOWNS, type Favour, type Night, type TownId, type TownState } from './towns.ts'
 import { isLairTrip, keyForms, LAIR_LEAST, noQuests, PLACE_GEMS, placeDone, placeState, readLairNumber, REGION_GEMS, startQuest } from './quests.ts'
 import { giantOf, isRaidTrip, raidFoe, raidPrize, readRaidNumber, weekOfRaid, type RaidState } from './raid.ts'
@@ -147,6 +149,8 @@ export type Moment =
   | { kind: 'boss'; day: string; week: string; form: string; level: number; what: 'appear' | 'kill' | 'catch' | 'miss' | 'left'; n?: number; shiny?: boolean; uid?: string }
   /** a month-end review was done and paid a Comet Shard; `n` counts reviews for life */
   | { kind: 'review'; day: string; n: number }
+  /** a new adventure: something opened (doors.ts) */
+  | { kind: 'door'; day: string; id: DoorId }
   /** a Strong workout dropped a piece of training gear, and a full set of seven turned into a Red Shard (`n` counts sets for life) */
   | { kind: 'gear'; day: string; item: string }
   | { kind: 'kit'; day: string; n: number; shard: boolean }
@@ -557,6 +561,10 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
   // the journey begins where the facts say it does (core/journey.ts), and not before
   const journey = facts.find((f) => f.journey)?.day
   const v24On = (day: string): boolean => journey !== undefined && day >= journey
+  // an adventure begun as a new one: who it began with, and what is open in it (doors.ts). null: everything is
+  const fresh = facts[0]?.fresh
+  const doors: Set<DoorId> | null = fresh ? new Set() : null
+  const shut = (id: DoorId): boolean => doors !== null && !doors.has(id)
   const moments: Moment[] = []
   const dex: Record<string, DexEntry> = {}
   const queue: Mon[] = []
@@ -578,6 +586,8 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
   const wallet = { coins: 0, gems: 0, coinsToday: 0, gemsToday: 0, marks: zeroMarks(), marksToday: zeroMarks(), bp: 0, bpToday: 0 }
   // ── version 13 ──
   let guard = false
+  /** a new adventure: the days nothing was done since the one by the camp came */
+  let quietStay = 0
   let lastEndure: string | null = null
   const fr: Record<string, { cur: number; best: number; wins: number; last: string; silver: string | null; gold: string | null }> = Object.fromEntries(FACILITIES.map((x) => [x.id, { cur: 0, best: 0, wins: 0, last: '', silver: null, gold: null }]))
   const v13On = (day: string): boolean => day >= V13_START
@@ -854,7 +864,9 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
   const placesDone: Partial<Record<Biome, string>> = {}
   /** version 24: the Battle Tower and the Battle Factory */
   const arena = Object.fromEntries(ARENA_IDS.map((id) => [id, freshArena()])) as Record<ArenaId, ArenaState>
-  const lg = { index: 0, slot: 0, hp: LEADER_HP, max: LEADER_HP, beaten: 0, slipped: 0, lap: 0, /** version 24: challenges made to this leader, and work done past the last one */ tries: 0, carry: 0 }
+  /** the first two leaders of a new adventure have less of a guard: a light week should be enough to be ready for the first */
+  const EASE = fresh ? [0.5, 0.75] : []
+  const lg = { index: 0, slot: 0, hp: LEADER_HP * (EASE[0] ?? 1), max: LEADER_HP * (EASE[0] ?? 1), beaten: 0, slipped: 0, lap: 0, /** version 24: challenges made to this leader, and work done past the last one */ tries: 0, carry: 0 }
   /** what kind of leader stands in a slot: a gym, the Elite Four, or the Champion */
   const kindAt = (league: number, slot: number): 'gym' | 'elite' | 'champion' => {
     const l = LEAGUES[league]
@@ -862,7 +874,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
   }
   /** a new leader steps up: their HP is set by where they stand (version 13), or the old flat 2,000 */
   const freshLeader = (day: string) => {
-    lg.max = v13On(day) ? leaderHp(lg.index, kindAt(lg.index, lg.slot), lg.lap) : LEADER_HP
+    lg.max = v13On(day) ? Math.round(leaderHp(lg.index, kindAt(lg.index, lg.slot), lg.lap) * (lg.index === 0 && lg.lap === 0 ? EASE[lg.slot] ?? 1 : 1)) : LEADER_HP
     lg.hp = Math.max(Math.ceil(lg.max * (1 - CARRY)), lg.max - lg.carry)
     lg.carry = 0
     lg.tries = 0
@@ -914,7 +926,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     return START_SPECIES
   }
 
-  let partner = make(START_SPECIES, 'starter', facts[0]?.day ?? '')
+  let partner = make(fresh && SPECIES[fresh] ? fresh : START_SPECIES, 'starter', facts[0]?.day ?? '')
   partner.started = partner.from
   see(partner.form, partner.from, false)
   /** how the partner did on each tag since its last evolution: picks the branch */
@@ -1183,7 +1195,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
    */
   const goArena = (t: TripRecord, day: string) => {
     const k = readArenaNumber(t.n), s = k && arena[k.id]
-    if (!k || !s || t.pace || k.run !== s.run || k.round !== s.round) return
+    if (!k || !s || t.pace || k.run !== s.run || k.round !== s.round || shut('frontier')) return
     if (roams(k.id)) { goHall(t, k, s, day); return }
     if (t.way !== 0 || t.use) return
     const foes = arenaFoes(k, hallTier(s))
@@ -1256,6 +1268,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
   /** The Max Den (raid.ts): this week's giant at the next star, once for each try. A win pays its star and teaches you that kind's giant form. */
   const goRaid = (t: TripRecord, squad: Mon[], day: string) => {
     const k = readRaidNumber(t.n), week = weekOfRaid(day)
+    if (shut('boss')) return
     if (raid.week !== week) { raid.week = week; raid.stars = 0; raid.tries = 0 }
     if (!k || k.week !== week || k.star !== raid.stars || k.tries < raid.tries || t.way !== 0 || t.pace || t.foes.length !== 1 || t.foes[0].form !== raidFoe(k, 1).form) return
     // only what has been beaten here, and is fully trained, takes its own giant form
@@ -1401,6 +1414,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
         const hit = offerFor(named, item, day, dealsFor(inv))
         if (!hit) return
         const { shop, offer } = hit
+        if (shut('dewfall')) return
         if (shop === 'mart' && !v22On(day) && sold.has(`${day}:${item}`)) return
         if (ONCE.has(item) && (inv[item] || partner.held === item || (v24On(day) && [...queue, ...graduates].some((m) => m.held === item)))) return
         const marks = isMarkTag(shop) ? wallet.marks[shop] : shop === 'bp' ? wallet.bp : 0
@@ -1441,7 +1455,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
       }
       case 'quest': {
         // a Legend key begins the search; with no key named, the one under way is put down and its key comes back
-        if (!v24On(day)) return
+        if (!v24On(day) || shut('quests')) return
         if (!item) { if (quests.now) { inv[quests.now.key] = (inv[quests.now.key] ?? 0) + 1; quests.now = null } return }
         if (quests.now || !inv[item] || !u.to || !keyForms(item).includes(u.to)) return
         inv[item]--
@@ -1859,7 +1873,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
 
   const leagueOpen = (): boolean => {
     const l = LEAGUES[lg.index]
-    return Boolean(l) && (lg.lap > 0 || l.region === null || l.region <= regions)
+    return !shut('gym') && Boolean(l) && (lg.lap > 0 || l.region === null || l.region <= regions)
   }
 
   /** The task that stood for the most of the boss's HP: its colour is the shard a kill pays. */
@@ -1906,8 +1920,40 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
   /** the partner, and its XP, as today began: what the bar showed before anything was ticked */
   let dayStart = { uid: partner.uid, xp: partner.xp }
 
+  /** what has been done in a new adventure, as its doors count it */
+  const earnedNow = (): Earned => {
+    const own = 1 + queue.length + graduates.length
+    return {
+      caught: own - 1, company: own, trips: trips.n, favours: towns.dewfall.done, badges: badgesNow(),
+      shards: SHARD_KINDS.some((s) => (inv[s] ?? 0) > 0) || keyStone ? 1 : 0, keys: quests.begun > 0 || Object.keys(LEGEND_KEYS).some((k) => (inv[k] ?? 0) > 0) ? 1 : 0,
+    }
+  }
+  const openDoor = (id: DoorId, day: string) => {
+    doors!.add(id)
+    if (id === 'nursery') inv[FIRST_EGG] = (inv[FIRST_EGG] ?? 0) + 1
+    if (id === 'dewfall') towns.dewfall.now ??= askFor('dewfall', 0, PLACE_IDS.filter((b) => placeOpen(b, inv, trips.reach)), day)
+    moments.push({ kind: 'door', day, id })
+  }
+  /** the village does not wait for the morning: it opens with the first catch */
+  const village = (day: string) => { if (shut('dewfall') && earnedDoor('dewfall', earnedNow())) openDoor('dewfall', day) }
+  /**
+   * An adventure that rested goes on as it was left: whatever counts the days since something is moved on by the days it was away, so nothing ran out,
+   * left or was broken while another was played.
+   */
+  const wake = (away: number) => {
+    const on = (d: string): string => (d ? addDays(d, away) : d)
+    if (wild) wild.from = on(wild.from)
+    for (const r of Object.values(runs)) r.last = on(r.last)
+    for (const r of Object.values(fr)) r.last = on(r.last)
+    for (const h of held.values()) h.day = on(h.day)
+    if (lastEndure) lastEndure = on(lastEndure)
+  }
+
   facts.forEach((f, i) => {
     teamDay = f.day
+    const away = i > 0 ? dayGap(facts[i - 1].day, f.day) - 1 : 0
+    if (away > 0) wake(away)
+    if (doors && i > 0) { const id = nextDoor(doors, earnedNow()); if (id) openDoor(id, f.day) }
     // version 23: today's Megas are the stones on the days of the row (the seven before today); the first day of it gives the good days already on the row their stones
     if (v23On(f.day)) {
       if (!v23Begun) {
@@ -1945,7 +1991,8 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     // settled once that grace is over, and only the work still in progress pays for it.
     const gone = facts[i - 2]
     // version 13: the bond's Endure (one empty day a week), the Focus Sash, or a Guard Spec standing guard: the day costs nothing
-    const shield = !(stakes && gone && gone.day >= STAKES_FROM && dayGap(gone.day, f.day) === 2 && emptyDay(gone)) || !v13 ? null
+    // in a new adventure an empty day costs nothing at all, and nothing has to be spent to make it so
+    const shield = !(stakes && !fresh && gone && gone.day >= STAKES_FROM && dayGap(gone.day, f.day) === 2 && emptyDay(gone)) || !v13 ? null
       : partner.held === 'focus-sash' ? 'sash' as const
         : (f.day >= V21_FIX ? perkOn(f.day, 'endure') : hasPerk(perkLevel(f.day), 'endure')) && (!lastEndure || dayGap(lastEndure, f.day) >= endureDays()) ? 'endure' as const
           : guard ? 'guard' as const : null
@@ -1953,7 +2000,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
       if (shield === 'endure') lastEndure = f.day
       if (shield === 'guard') guard = false
       moments.push({ kind: 'endure', day: f.day, empty: gone.day, how: shield })
-    } else if (stakes && gone && gone.day >= STAKES_FROM && dayGap(gone.day, f.day) === 2 && emptyDay(gone)) {
+    } else if (stakes && !fresh && gone && gone.day >= STAKES_FROM && dayGap(gone.day, f.day) === 2 && emptyDay(gone)) {
       let leader = 0, wildBack = 0
       const lead = leaderOf(lg.index, lg.slot)
       if (lead && leagueOpen()) { leader = v24On(f.day) && lg.hp <= 0 ? 0 : Math.min(SLIP.leader, lg.max - lg.hp); lg.hp += leader; lg.slipped += leader } // version 24: a guard worn to nothing stays down
@@ -2166,7 +2213,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     if (v21 && !v22 && E > 0) earn(0, DAY_GEMS[tier] + FIRST_PILLAR.gems)
     const result: DayResult = { day: f.day, base: Math.round(base), mult, xp, pillars, pillarTotal, done, total, counts, perfect, share, ticked, ball, hit: 0, strike: 0, pay }
     if (technique) result.technique = technique
-    if (v23On(f.day) && (f.body?.waterMl !== undefined || f.body?.foodLogged !== undefined)) {
+    if (v23On(f.day) && !shut('dewfall') && (f.body?.waterMl !== undefined || f.body?.foodLogged !== undefined)) {
       result.garden = { waterMl:f.body.waterMl, meal:f.body.foodLogged===1 }
     }
     days.push(result)
@@ -2183,7 +2230,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
         if (night.kind === 'coins') earn(night.n ?? 0, 0)
         if (night.well) inv[night.well] = (inv[night.well] ?? 0) + 1
       }
-      for (const id of TOWN_IDS) towns[id].now ??= askFor(id, towns[id].done, PLACE_IDS.filter((b) => placeOpen(b, inv, trips.reach)), f.day)
+      for (const id of TOWN_IDS) if (!townShut(doors, id)) towns[id].now ??= askFor(id, towns[id].done, PLACE_IDS.filter((b) => placeOpen(b, inv, trips.reach)), f.day)
       trips.begun = true
       trips.from = tripsOf(f)
       trips.bank += sumTrips(trips.from)
@@ -2216,7 +2263,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     const study = () => {
       if (v22) {
         // version 22 (5.4): a day's research is the pillars done times (the base and the Lab's strength); every rank pays, and there is no last one
-        research.today = p22!.done.length > 0 ? Math.round(p22!.done.length * (LAB_BASE + labStrength())) : 0
+        research.today = p22!.done.length > 0 && !shut('lab') ? Math.round(p22!.done.length * (LAB_BASE + labStrength())) : 0
         research.points += research.today
         while (research.points >= labCost(research.rank)) {
           research.points -= labCost(research.rank)
@@ -2248,7 +2295,9 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
 
     // ── how many: the wild Pokemon ──
     // stakes: one that has stayed its days is gone by morning, and the next one stands in its place
-    if (stakes && wild && !wild.caught && dayGap(wild.from, f.day) >= WILD_STAY[wild.rarity] + (wild.repel ?? 0)) {
+    // (in a new adventure it waits out the days you did nothing)
+    if (fresh && i > 0 && emptyDay(facts[i - 1])) quietStay++
+    if (stakes && wild && !wild.caught && dayGap(wild.from, f.day) >= WILD_STAY[wild.rarity] + (wild.repel ?? 0) + quietStay) {
       moments.push({ kind: 'flee', day: f.day, form: wild.form, rarity: wild.rarity })
       fledToday = wild.form
       bump('fled')
@@ -2265,6 +2314,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
       // version 22: a fixed HP in ticks by rarity; nothing the Lab has learnt takes any off
       const wildHp = v22 ? WILD_TICKS[rarity] : Math.round(WILD_HP[rarity] * (v14On(f.day) ? 1 - researchCut(research.rank) : 1))
       wild = { form, rarity, hp: wildHp, max: wildHp, from: f.day, shiny: false, caught: false }
+      quietStay = 0
       see(form, f.day, false, false)
       moments.push({ kind: 'appear', day: f.day, form, rarity })
     }
@@ -2485,7 +2535,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
       }
       noteHearts(f.day)
     }
-    if (v13) {
+    if (v13 && !shut('frontier')) {
       const won: Record<string, boolean> = { tower: counts, code: unit.code, fitness: unit.fitness, guitar: unit.guitar, arbor: unit.arbor, sleep: unit.sleep, perfect: v22 ? tier === 4 : perfect }
       for (const fac of FACILITIES) {
         if (!won[fac.win]) continue
@@ -2561,7 +2611,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     evalFeats(f.day)
     for (const u of f.uses ?? []) {
       if (u.what === 'technique') continue
-      if (u.what === 'trip') { if (v24On(f.day)) { goTrip(u.to, f.day); payQuests(); evalFeats(f.day) } continue }
+      if (u.what === 'trip') { if (v24On(f.day)) { goTrip(u.to, f.day); village(f.day); payQuests(); evalFeats(f.day) } continue }
       // Only the first valid choice survives a replay or a second device.
       if (u.what === 'harvest') {
         const garden=result.garden
@@ -2874,7 +2924,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     row,
     ring,
     trips: {
-      arena,
+      arena, doors: doors && doorsOf(doors, earnedNow()),
       on: Boolean(last && v24On(last.day)), bank: Math.max(0, trips.bank), n: trips.n, from: trips.from, at: trips.at, reach: trips.reach, wind: { bank: Math.max(0, wind.bank), today: wind.today, week: wind.days.length }, open: PLACE_IDS.filter((b) => placeOpen(b, inv, trips.reach)),
       best: Math.max(...[partner, ...queue, ...graduates].map((m) => levelOf(m.xp))), badges: badgesNow(),
       edges: edgesOf(facts[facts.length - 1]), log: trips.log, quests, towns, night, done: placesDone, raid: last && weekOfRaid(last.day) !== raid.week ? { ...raid, week: weekOfRaid(last.day), stars: 0, tries: 0 } : raid,

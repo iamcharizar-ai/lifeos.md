@@ -19,16 +19,19 @@ export const isOptIn = (e: JourneyRow): boolean => e.type === USE_EVENT && e.pay
 /** The payload for beginning now. `tz` is minutes east of Greenwich, so the server's stamp can be read as the player's own date. */
 export const optIn = (now: Date): { uid: string; what: string; tz: number } => ({ uid: '', what: JOURNEY, tz: -now.getTimezoneOffset() })
 
+/** The morning a choice opens: the one after the server took it, read as the player's own date. For a row that has a stamp. */
+export function opensOn(e: JourneyRow): string {
+  const tz = Number(e.payload?.tz), off = Number.isFinite(tz) ? Math.max(-840, Math.min(840, tz)) : 0
+  const there = new Date(Date.parse(e.inserted_at!) + off * 60_000).toISOString().slice(0, 10)
+  // a device whose clock runs ahead has already begun a later day; one that is far out is not believed
+  return addDays(DAY.test(e.day) && e.day > there && e.day <= addDays(there, 1) ? e.day : there, 1)
+}
 /** The first day of the journey, or null while there is none (not chosen, or not yet on the server). */
 export function journeyFrom(events: readonly JourneyRow[]): string | null {
   const rows = events.filter(isOptIn).map((e) => ({ e, at: Date.parse(e.inserted_at ?? '') })).filter((x) => Number.isFinite(x.at))
   if (!rows.length) return null
   rows.sort((a, b) => a.at - b.at || ((a.e.id ?? '') < (b.e.id ?? '') ? -1 : 1))
-  const { e, at } = rows[0], tz = Number(e.payload!.tz), off = Number.isFinite(tz) ? Math.max(-840, Math.min(840, tz)) : 0
-  const there = new Date(at + off * 60_000).toISOString().slice(0, 10)
-  // a device whose clock runs ahead has already begun a later day; one that is far out is not believed
-  const own = DAY.test(e.day) && e.day > there && e.day <= addDays(there, 1) ? e.day : there
-  return addDays(own, 1)
+  return opensOn(rows[0].e)
 }
 /** Chosen, but the server has not stamped it yet. */
 export const journeyWaiting = (events: readonly JourneyRow[]): boolean => journeyFrom(events) === null && events.some(isOptIn)

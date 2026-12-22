@@ -33,11 +33,11 @@ test('a row that waited offline opens the journey after it arrives, so no badge 
   assert.deepEqual([waited.league!.name, waited.league!.leader], [prompt.league!.name, prompt.league!.leader])
 })
 test('the app’s own link reads the same first day, from the row the server sent back', () => {
-  assert.equal(getGameLink().journey, null)
+  assert.equal(getGameLink().game('2027-01-20').journey, null)
   applyGameEvents([{ ...chosen('2027-01-15'), inserted_at: undefined }] as never)
-  assert.equal(getGameLink().journey, null, 'not until the server has it')
+  assert.equal(getGameLink().game('2027-01-20').journey, null, 'not until the server has it')
   applyGameEvents([chosen('2027-01-15', 2)] as never)
-  assert.equal(getGameLink().journey, '2027-01-16')
+  assert.equal(getGameLink().game('2027-01-20').journey, '2027-01-16')
 })
 test('a row with nothing in it is read as saying nothing', () => {
   const rows = ledger('2026-12-01'), odd = [...rows, ...['vitals', 'item_use', 'day_list', 'tick', 'workout', 'config', 'boss_day'].map((t) => row(t, '2026-12-01', null))]

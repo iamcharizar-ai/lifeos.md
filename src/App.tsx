@@ -45,7 +45,7 @@ import { mondayOf } from './game-core/facts.ts'
 import type { WeekCtx } from './components/WeekReview'
 import { GUITAR_HABIT, applyShedEvents, sessionToday, useShed } from './lib/guitarLink'
 import { useGame } from './lib/game'
-import { applyGameEvents, getGameLink, sleepMeasured, sleepState, useGameLink } from './lib/gameLink'
+import { applyGameEvents, getGameLink, sealUse, sleepMeasured, sleepState, useGameLink } from './lib/gameLink'
 import { useHealthCheck, useVitalsRefresh } from './lib/healthCheck'
 import { listAdds, toldOf, toldPayload } from './game-core/events.ts'
 import { SLEEP_DONE, SLEEP_HABIT, V13_START } from './game-core/rules.ts'
@@ -270,12 +270,13 @@ export default function App() {
   useVitalsRefresh(live.some((h) => isVitalHabit(h.id)))
   const { game, facts } = useGame(habits, ticks, arbor, shed, link, today)
   // news told once, in whichever app told it first (game-core/events.ts): what the Pokedex has told is not announced here, and what is announced here is recorded for it
-  const toldKeys = useMemo(() => toldOf(link.uses), [link.uses])
+  const toldKeys = useMemo(() => toldOf(link.game(today).uses), [link, today])
   const tellOnce = useCallback((keys: string[]) => {
-    const payload = toldPayload(keys, toldOf(getGameLink().uses))
+    const payload = toldPayload(keys, toldOf(getGameLink().game(today).uses))
     if (!payload) return
-    applyGameEvents([{ type: 'item_use', day: today, at: new Date().toISOString(), payload }])
-    cloud.emit('item_use', payload, today)
+    const sent = sealUse(today, payload)
+    applyGameEvents([{ type: 'item_use', day: today, at: new Date().toISOString(), payload: sent }])
+    cloud.emit('item_use', sent, today)
   }, [today, cloud])
 
   // Record today's habit list, with each habit's tier and domain. From rules
@@ -417,7 +418,7 @@ export default function App() {
 
   // ── the week: looked back on once it has ended, with one thing to aim at in the next ──
   const guitarToday = useMemo(() => guitarCard(shed, session, today), [shed, session, today])
-  const gains = useMemo(() => gainsOf(allDeeds(arbor, shed), link.marks), [arbor, shed, link.marks])
+  const gains = useMemo(() => gainsOf(allDeeds(arbor, shed), link.game(today).marks), [arbor, shed, link, today])
   const lookBack = reviewWeek(today), nextMonday = addDays(lookBack, 7)
   const setDayTick = (day: string, id: string, on: boolean) => {
     const at = new Date().toISOString()

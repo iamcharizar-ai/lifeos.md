@@ -2,6 +2,7 @@
 //
 // One rule: walking and habits earn trips; a trip is one outing to a place on the map. Nothing is taken for not going: trips wait (up to
 // TRIP_BANK overnight), so a week away is a full bag, not a debt.
+import type { Doors } from './doors.ts'
 import type { DayFacts } from './facts.ts'
 import { FREE_PLACE, PLACE_INFO, placeFolk, sceneItem, type Biome } from './places.ts'
 import { EDGE_IDS, STAYS, type Edge, type Entrant, type Setup } from './battle.ts'
@@ -26,6 +27,7 @@ export const TRIP_BANK = 6
 export const TRIP_GAP = 60
 /** The first morning starts with this many. */
 export const TRIP_WELCOME = 3
+export type { Doors } from './doors.ts'
 export type TripSource = 'steps' | 'code' | 'fitness' | 'arbor' | 'guitar' | 'chores'
 /** Today's trips by where they came from: one for each 5,000 steps (two at most), one for each effort pillar done, one for half the chores. */
 export function tripsOf(f: Pick<DayFacts, 'habits' | 'body'>): Partial<Record<TripSource, number>> {
@@ -231,4 +233,4 @@ export { PLACE_INFO, STAYS, type Biome }
 
 export interface TripLog { day: string; n: number; /** a sign of the legend looked for: which one it was */ sign?: number; /** a raid: its week and its star */ raid?: { week: number; star: number }; /** a fight in a legend's lair */ lair?: { quest: number; left: number }; /** a fight in the Battle Frontier (arena.ts) */ arena?: { id: ArenaId; run: number; round: number; /** the Pike and the Pyramid: what was behind the way taken; what was found; halls passed; and, once out, the pot */ room?: string; finds?: string[]; halls?: number; out?: number }; /** a gym leader's challenge: how many of theirs went down, of how many, and the share of HP the one standing had left */ gym?: { league: number; slot: number; down: number; of: number; left: number }; place: Biome; pace?: Pace; /** the places whose roads this trip found */ found?: Biome[]; kind: LeadKind | 'here'; form?: string; shiny?: boolean; lv?: number; how: 'caught' | 'won' | 'lost' | 'fled' | 'left' | 'found'; squad: string[]; fought: string[]; xp: number; coins?: number; item?: string; count?: number; /** the Pokemon caught, or the one it became hearts for */ uid?: string }
 /** What the screens read (game.trips). */
-export interface Trips { on: boolean; /** where each Frontier run stands */ arena: Record<ArenaId, ArenaState>; bank: number; n: number; from: Partial<Record<TripSource, number>>; at: Partial<Record<Biome, number>>; /** trips from each place as its roads count them: a second wind spent on the roads counts as SCOUT */ reach: Partial<Record<Biome, number>>; /** second winds waiting, today's, and how many days of the last seven gave one */ wind: { bank: number; today: number; week: number }; open: Biome[]; best: number; badges: number; edges: Edge[]; log: TripLog[]; /** the search for a legend, and those that ended */ quests: Quests; /** the week's raid */ raid: RaidState; /** the three towns: what each asks for now, and how many it has been helped with (towns.ts) */ towns: Record<TownId, TownState>; /** what this morning found by the camp */ night: Night | null; /** the places that have nothing left to ask, and the day each was finished */ done: Partial<Record<Biome, string>> }
+export interface Trips { on: boolean; /** what is open in a new adventure (doors.ts); null when everything is */ doors: Doors | null; /** where each Frontier run stands */ arena: Record<ArenaId, ArenaState>; bank: number; n: number; from: Partial<Record<TripSource, number>>; at: Partial<Record<Biome, number>>; /** trips from each place as its roads count them: a second wind spent on the roads counts as SCOUT */ reach: Partial<Record<Biome, number>>; /** second winds waiting, today's, and how many days of the last seven gave one */ wind: { bank: number; today: number; week: number }; open: Biome[]; best: number; badges: number; edges: Edge[]; log: TripLog[]; /** the search for a legend, and those that ended */ quests: Quests; /** the week's raid */ raid: RaidState; /** the three towns: what each asks for now, and how many it has been helped with (towns.ts) */ towns: Record<TownId, TownState>; /** what this morning found by the camp */ night: Night | null; /** the places that have nothing left to ask, and the day each was finished */ done: Partial<Record<Biome, string>> }

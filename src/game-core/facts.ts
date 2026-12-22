@@ -71,6 +71,8 @@ export interface FactsInput {
   boss?: BossInput
   /** the first day of the journey, from the ledger (journey.ts); without one there is none */
   journey?: string | null
+  /** which days are this adventure's, and who it began with (adventure.ts); without one every day is */
+  save?: { spans: { from: string; to: string | null }[]; starter?: string }
   today: string
 }
 
@@ -124,6 +126,8 @@ export interface DayFacts {
   live?: Tag[]
   /** version 24: a day of the journey (core/journey.ts). Absent on every day before it, and those fold exactly as they always did. */
   journey?: true
+  /** a day of an adventure begun as a new one (core/adventure.ts), and who it began with */
+  fresh?: string
 }
 
 /** The Monday of the week a day is in. */
@@ -272,6 +276,11 @@ export function factsFor(input: FactsInput, day: string, band: string | null = b
 export function buildFacts(input: FactsInput): DayFacts[] {
   const out: DayFacts[] = []
   const band = bandFrom(input)
-  for (let day = GAME_START; day <= input.today; day = addDays(day, 1)) { const f = factsFor(input, day, band); out.push(input.journey && day >= input.journey ? { ...f, journey: true } : f) }
+  const save = input.save, mine = (d: string): boolean => !save || save.spans.some((s) => d >= s.from && (s.to === null || d < s.to))
+  for (let day = GAME_START; day <= input.today; day = addDays(day, 1)) {
+    if (!mine(day)) continue
+    const f = factsFor(input, day, band)
+    out.push(input.journey && day >= input.journey ? { ...f, journey: true, ...(save?.starter ? { fresh: save.starter } : {}) } : f)
+  }
   return out
 }
