@@ -12,7 +12,7 @@
 import { maxChoices, prizes, summonForm, type MaxChoice } from './special.ts'
 import { chosen, chargeOf, weeklyMoves, MOVES, type Technique } from './techniques.ts'
 import type { DayFacts, HabitFact } from './facts.ts'
-import { edgesOf, leadsOf, PLACE_IDS, placeOpen, readTrip, setupOf, shinyAt, sumTrips, TRIP_BANK, TRIP_WELCOME, tripsOf, v24On, xpWon, type TripLog, type Trips } from './trips.ts'
+import { edgesOf, joinLevel, leadsOf, PLACE_IDS, placeOpen, readTrip, setupOf, shinyAt, sumTrips, TRIP_BANK, TRIP_WELCOME, tripsOf, v24On, xpWon, type TripLog, type Trips } from './trips.ts'
 import { replay } from './battle.ts'
 import { knows } from './moves.ts'
 import { STAR_ENDURE_MIN, STAR_FOCUS, STAR_FRIENDS, STAR_MAX, STAR_PICKUP, STAR_SHARE, nextStarAt, starOptions, starsFor, SIG_CAP, SIG_CHARM, SIG_FLOW, SIG_FORAGE, SIG_INSIGHT, SIG_POWER, TRAINER_LEVELS, didWork, dreamHearts, sigStrength, signatureOf, trainerLevel, PERKS_V21, hasPerkV21, type PerkV21 } from './bond.ts'
@@ -99,6 +99,8 @@ export interface Mon {
   kit?: string[]
   nick?: string
   trips?: number
+  /** the level it had when it joined (version 24; before it, everyone joined at 1): the Lab counts only what it has learnt since */
+  joined?: number
 }
 
 export type Moment =
@@ -799,7 +801,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     return [...queue, ...graduates].filter((m) => !party.has(m.uid))
   }
   /** version 22 (5.4): what each is worth to the Lab: its level, more in its last form, half as much again when shiny */
-  const labStrength = (): number => labMembers().reduce((n, m) => n + labWorth(levelOf(m.xp), (rec(m.form).e?.length ?? 0) === 0, m.shiny) * (v23On(teamDay) && megaNow.has(m.uid) ? LAB_MEGA_X : 1), 0)
+  const labStrength = (): number => labMembers().reduce((n, m) => n + labWorth(levelOf(m.xp) - (m.joined ?? 1) + 1, (rec(m.form).e?.length ?? 0) === 0, m.shiny) * (v23On(teamDay) && megaNow.has(m.uid) ? LAB_MEGA_X : 1), 0)
   /** the Old Charm: always on before version 22, a held item from it (9.4) */
   const oldCharm = (day: string): boolean => (v22On(day) ? partner.held === 'old-charm' : Boolean(inv['old-charm']))
   /** Fully trained Pokemon, counting a partner that was fully trained and leads again (version 14) */
@@ -1016,10 +1018,12 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     wild = null
     return mon
   }
+  const badgesNow = (): number => moments.filter((m) => m.kind === 'gym' && isGym(m.league, m.slot)).length
   /** A Pokemon caught, wherever it stood (by the camp, or on a trip): into the Box, or hearts for the one of its line you have. */
   const keep = (form: string, day: string, shiny: boolean, ball: Ball, how: 'perfect' | 'worn' | 'ball', thrown?: string): { mon: Mon; twin: Mon | null } => {
     const mon = make(form, 'catch', day, shiny)
     mon.ball = ball
+    if (v24On(day)) { mon.joined = joinLevel(badgesNow()); mon.xp = xpForLevel(mon.joined) }
     const twin = twinOf(mon, day)
     if (!twin) queue.push(mon)
     catches++
@@ -1084,8 +1088,8 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
         line.uid = (twin ?? mon).uid
       }
     }
-    // training: whoever stood in the fight learns the most, the rest of the squad half; a fight not finished teaches half
-    line.xp = Math.round(xpWon(end.foes) * (won ? 1 : 0.5))
+    // training: whoever stood in the fight learns the most, the rest of the squad half; a fight not won teaches half, and one never begun nothing
+    line.xp = Math.round(xpWon(end.foes) * (won ? 1 : end.over === 'left' && end.turn < 2 ? 0 : 0.5))
     for (const m of squad as Mon[]) {
       const fought = line.fought.includes(m.uid), xp = fought ? line.xp : Math.round(line.xp / 2)
       if (won && fought) m.fed = (m.fed ?? 0) + Math.max(0, Math.min(1, HEART_CAP - heartsOf(m)))
@@ -2554,7 +2558,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     ring,
     trips: {
       on: Boolean(last && v24On(last.day)), bank: Math.max(0, trips.bank), n: trips.n, from: trips.from, at: trips.at, open: PLACE_IDS.filter((b) => placeOpen(b, inv, trips.at)),
-      best: Math.max(...[partner, ...queue, ...graduates].map((m) => levelOf(m.xp))), badges: moments.filter((m) => m.kind === 'gym' && isGym(m.league, m.slot)).length,
+      best: Math.max(...[partner, ...queue, ...graduates].map((m) => levelOf(m.xp))), badges: badgesNow(),
       edges: edgesOf(facts[facts.length - 1]), log: trips.log,
     },
     megas: megasToday,

@@ -88,6 +88,9 @@ const grown = (base: string, lv: number, r: () => number): string => {
   for (const at of [18, 38]) { const e = SPECIES[id]?.e; if (lv >= at && e?.length) id = e[Math.floor(r() * e.length)] }
   return SPECIES[id] ? id : base
 }
+/** The level a caught Pokemon joins at: a little higher with every badge, always short of its first evolution, so raising it is still yours to do. */
+export const joinLevel = (badges: number): number => Math.min(15, 5 + badges)
+
 /** Level of what is met there: the place's own, higher with badges, never far past the strongest you have, and never so far below it that there is no fight. */
 export const levelAt = (b: Biome, w: Pick<TripWorld, 'badges' | 'best'>): number => Math.max(2, w.best - 5, Math.min(ROUTES[b].lv + w.badges * 3, w.best + 1, 60))
 

@@ -29,10 +29,21 @@ export function happenedAt(e: Stamped): number {
   return ins - at < LIVE_WINDOW_MS ? ins : at
 }
 
+/**
+ * Each event's time, and its settled copy, worked out once. The whole ledger is put in order again on every change, and reading ten thousand dates
+ * each time was most of the wait on a phone. An entry holds only while the event's own stamps are the ones it was made from.
+ */
+const known = new WeakMap<Stamped, { at: string; ins?: string; t: number; out?: Stamped }>()
+function timeOf(e: Stamped): { t: number; out?: Stamped } {
+  let k = known.get(e)
+  if (!k || k.at !== e.at || k.ins !== e.inserted_at) { k = { at: e.at, ins: e.inserted_at, t: happenedAt(e) }; known.set(e, k) }
+  return k
+}
+
 /** A copy sorted oldest first. Ties keep their incoming order. */
 export function inOrder<T extends Stamped>(events: readonly T[]): T[] {
   return events
-    .map((e, i) => ({ e, i, t: happenedAt(e) }))
+    .map((e, i) => ({ e, i, t: timeOf(e).t }))
     .sort((a, b) => a.t - b.t || a.i - b.i)
     .map((x) => x.e)
 }
@@ -44,7 +55,8 @@ export function inOrder<T extends Stamped>(events: readonly T[]): T[] {
  */
 export function settled<T extends Stamped>(events: readonly T[]): T[] {
   return inOrder(events).map((e) => {
-    const t = happenedAt(e)
-    return Number.isNaN(t) ? e : { ...e, at: new Date(t).toISOString() }
+    const k = timeOf(e)
+    if (Number.isNaN(k.t)) return e
+    return (k.out ??= { ...e, at: new Date(k.t).toISOString() }) as T
   })
 }
