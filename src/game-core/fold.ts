@@ -12,11 +12,11 @@
 import { maxChoices, prizes, summonForm, type MaxChoice } from './special.ts'
 import { chosen, chargeOf, weeklyMoves, MOVES, type Technique } from './techniques.ts'
 import type { DayFacts, HabitFact } from './facts.ts'
-import { edgesOf, joinLevel, leadsOf, PLACE_IDS, placeOpen, readTrip, setupOf, shinyAt, SCOUT, sumTrips, TRIP_BANK, TRIP_GAP, TRIP_WELCOME, tripsOf, v24On, WIND_BANK, WIND_WELCOME, windOf, xpWon, type TripLog, type TripRecord, type Trips } from './trips.ts'
+import { edgesOf, joinLevel, leadsOf, PLACE_IDS, placeOpen, readTrip, setupOf, shinyAt, SCOUT, sumTrips, TRIP_BANK, TRIP_GAP, TRIP_WELCOME, tripsOf, WIND_BANK, WIND_WELCOME, windOf, xpWon, type TripLog, type TripRecord, type Trips } from './trips.ts'
 import { replay, TRIP_BALLS, type Battle } from './battle.ts'
 import { knows } from './moves.ts'
 import { ARENA_COINS, ARENA_PRIZES, ARENAS, arenaFoes, arenaSquadOk, freshArena, isArenaTrip, readArenaNumber, ROUNDS, tradeIn } from './arena.ts'
-import { CARRY, gymNumber, isGymTrip, leaderTeam, LOSS_WEARS, readGymNumber } from './gymfight.ts'
+import { CARRY, GYM_GAP, gymNumber, isGymTrip, leaderTeam, LOSS_WEARS, readGymNumber } from './gymfight.ts'
 import { emptyFacets, facetsFull, facetTakes, readFacet, type Facets, type Forging } from './facets.ts'
 import { STAR_ENDURE_MIN, STAR_FOCUS, STAR_FRIENDS, STAR_MAX, STAR_PICKUP, STAR_SHARE, nextStarAt, starOptions, starsFor, SIG_CAP, SIG_CHARM, SIG_FLOW, SIG_FORAGE, SIG_INSIGHT, SIG_POWER, TRAINER_LEVELS, didWork, dreamHearts, sigStrength, signatureOf, trainerLevel, PERKS_V21, hasPerkV21, type PerkV21 } from './bond.ts'
 import { addDays } from './facts.ts'
@@ -547,6 +547,9 @@ export function canCandy(g: Pick<Game, 'partner' | 'queue' | 'graduates'>, uid: 
 }
 
 export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): Game {
+  // the journey begins where the facts say it does (core/journey.ts), and not before
+  const journey = facts.find((f) => f.journey)?.day
+  const v24On = (day: string): boolean => journey !== undefined && day >= journey
   const moments: Moment[] = []
   const dex: Record<string, DexEntry> = {}
   const queue: Mon[] = []
@@ -1120,8 +1123,13 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
    */
   const goGym = (t: TripRecord, squad: Mon[], day: string) => {
     const g = readGymNumber(t.n)!, team = leaderTeam(g.league, g.slot)
-    if (t.way !== 0 || t.pace || g.league !== lg.index || g.slot !== lg.slot || g.lap !== lg.lap || g.tries < lg.tries) return
+    if (t.way !== 0 || t.pace || g.lap !== lg.lap) return
     if (t.foes.length !== team.length || t.foes.some((f, k) => f.form !== team[k])) return
+    // a day before the journey, corrected since, may have taken back a leader who had fallen when this fight was made: the player stood here, so whoever was
+    // before them had been beaten, and is beaten still. Otherwise one unticked habit would strand every badge won after it
+    const ahead = ((): number => { let n = 0; for (let l = lg.index, k = lg.slot; n <= GYM_GAP; n++) { if (l === g.league && k === g.slot) return n; if (++k >= lineup(LEAGUES[l]).length) { l++; k = 0 } if (l >= LEAGUES.length) break } return -1 })()
+    if (ahead < 0 || (ahead === 0 && g.tries < lg.tries)) return
+    for (let n = 0; n < ahead; n++) leaderFalls(day)
     trips.bank--
     lg.tries = g.tries + 1
     const end = replay(setupOf(t, true), t.acts, () => 0), foe = end.foes[end.fi], won = end.over === 'won'

@@ -115,5 +115,7 @@ export function gymFoes(g: Pick<GymKey, 'league' | 'slot' | 'lap'>, best: number
 }
 /** After a loss they have seen you fight, and you them: this much of the guard goes too. */
 export const LOSS_WEARS = 0.15
+/** How many leaders ahead of the count a win may stand (fold.ts goGym): what correcting a day or two can take back, not a mistake in a record. */
+export const GYM_GAP = 3
 /** Work past what a leader had left goes on to the next, up to half of theirs. */
 export const CARRY = 0.5

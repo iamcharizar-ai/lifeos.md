@@ -55,9 +55,13 @@ async function ask(name, argv) {
     if (name !== 'exercise') return JSON.parse(stdout)
     // exercise comes as the API sends it, a page at a time; one page short is a failed read, not a shorter day
     const all = []
+    let unread = 0
     for (let raw = JSON.parse(stdout), n = 0; ; n++) {
-      all.push(...simplify('exercise', raw).dataPoints)
-      if (!raw.nextPageToken) return { dataPoints: all }
+      if (!raw || typeof raw !== 'object' || 'error' in raw || ('dataPoints' in raw && !Array.isArray(raw.dataPoints))) throw new Error('not a list')
+      const some = simplify('exercise', raw)
+      all.push(...some.dataPoints)
+      unread += some.unread ?? 0
+      if (!raw.nextPageToken) return { dataPoints: all, ...(unread ? { unread } : {}) }
       if (n >= 20) throw new Error('too many pages')
       raw = JSON.parse((await run(BIN, [...argv, '--page-token', raw.nextPageToken], { maxBuffer: 64 * 1024 * 1024 })).stdout)
     }

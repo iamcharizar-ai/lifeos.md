@@ -21,12 +21,29 @@ const EXERCISE = ['cardioMin', 'cardioN', 'cardioM', 'cardioKinds', 'walkMin', '
  * Every day the read covered is worked out again whole, so a session corrected, moved or deleted in Google Health takes its minutes with it.
  * A day with no session is a measured 0 only when something shows the band was heard from that day (it has steps), or when a session was
  * there before. Otherwise nothing is written: "not synced yet" must never read as "did nothing".
+ *
+ * Taking a session away needs more than one silent answer. Google leaves an empty list out of its reply altogether, so "deleted" and "not there just
+ * now" look the same. A day with fewer sessions than the ledger holds is only marked (`exerciseGone`), and its minutes go when a read GONE_MS later still
+ * does not have them. If the session is back, the mark goes instead. A list with a session nobody could read says nothing about what is missing.
  */
-function settleExercise(fresh: Record<string, DayPayload>, known: VitalsState, c: ReadContext): void {
+export const GONE_MS = 6 * 3_600_000
+const OTHER = ['walkMin', 'mixedMin', 'unsortedMin'] as const
+function settleExercise(fresh: Record<string, DayPayload>, known: VitalsState, c: ReadContext, at: string, unread: boolean): void {
   for (let day = c.from; day <= c.to; day = addDays(day, 1)) {
     const now = (fresh[day] ?? {}) as Record<string, unknown>, was = (known.days[day] ?? {}) as Record<string, unknown>
     const heard = EXERCISE.some((k) => was[k] !== undefined || now[k] !== undefined) || (now.steps ?? was.steps) !== undefined
     if (!heard) continue
+    const count = (d: Record<string, unknown>) => Number(d.cardioN ?? (Number(d.cardioMin) > 0 ? 1 : 0))
+    const lost = count(now) < count(was) || OTHER.some((k) => Number(was[k]) > 0 && now[k] === undefined)
+    const since = Date.parse(String(was.exerciseGone ?? ''))
+    if (lost && (unread || !(Date.parse(at) - since >= GONE_MS))) {
+      for (const k of EXERCISE) delete now[k]
+      if (!unread && !Number.isFinite(since)) now.exerciseGone = `${at.slice(0, 13)}:00:00.000Z` // to the hour, so two syncs at once write one row
+      if (Object.keys(now).length) fresh[day] = now as DayPayload
+      else delete fresh[day]
+      continue
+    }
+    if (was.exerciseGone !== undefined) now.exerciseGone = null
     const settled: Record<string, unknown> = { ...now, cardioMin: now.cardioMin ?? 0 }
     // null takes back what an earlier read said and this one no longer does
     for (const k of EXERCISE) if (settled[k] === undefined && was[k] !== undefined) settled[k] = null
@@ -39,7 +56,7 @@ export function planWrites(read: SimpleSet, known: LedgerEvent[], at: string, ct
   const fresh = toVitals(read, ctx?.strong)
   const state = foldVitals(emptyVitals(), known)
   // only a read that succeeded settles anything: a refused or half-read list leaves every day as it was
-  if (read.exercise && ctx) settleExercise(fresh, state, ctx)
+  if (read.exercise && ctx) settleExercise(fresh, state, ctx, at, Boolean(read.exercise.unread))
   const scores: Record<string, { sleepScore?: number; recovery?: number }> = {}
   for (const r of known) for (const k of ['sleepScore', 'recovery'] as const) if (typeof r.payload?.[k] === 'number') (scores[r.day] ??= {})[k] = r.payload[k] as number
   const out = rowsToWrite(fresh, state, scores)

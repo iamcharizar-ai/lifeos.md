@@ -149,7 +149,11 @@ export function simplify(kind: Kind, raw: unknown): Simple {
   }
   const rows = Array.isArray(r.dataPoints) ? (r.dataPoints as unknown[]) : []
   // reduced to type, times and distance here, before anything else sees it: notes and heart rate go no further
-  if (kind === 'exercise') return { dataPoints: rows.flatMap((row) => { const s = sessionOf(row); return s ? [s as unknown as Obj] : [] }) }
+  if (kind === 'exercise') {
+    const read = rows.flatMap((row) => { const s = sessionOf(row); return s ? [s as unknown as Obj] : [] })
+    // one still going, or in a shape not known here: counted, so nothing is taken away on the word of a list that was only partly understood
+    return { dataPoints: read, ...(read.length < rows.length ? { unread: rows.length - read.length } : {}) }
+  }
   return {
     dataPoints: rows.map((row) => {
       const o = obj(row)
@@ -188,19 +192,24 @@ export async function readHealth(token: string, from: string, to: string, fetche
   await Promise.all(kinds.map(async (kind) => {
     try {
       const all: unknown[] = []
+      let unread = 0
       let page: string | undefined
       for (let i = 0; i < 20; i++) {
         const req = requestFor(kind, from, to, page, base)
         const res = await fetcher(req.url, { method: req.method, headers: { Authorization: `Bearer ${token}`, ...(req.body ? { 'Content-Type': 'application/json' } : {}) }, body: req.body })
         if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 160)}`)
         const json = obj(await res.json())
-        all.push(...(simplify(kind, json)?.dataPoints ?? []))
+        // an answer that is not a list (an error sent with a 200, a gateway's page) is a failed read. Google leaves the key out when the list is empty
+        if (kind === 'exercise' && ('error' in json || ('dataPoints' in json ? !Array.isArray(json.dataPoints) : Object.keys(json).some((k) => k !== 'nextPageToken')))) throw new Error('not a list')
+        const some = simplify(kind, json)
+        all.push(...(some?.dataPoints ?? []))
+        unread += some?.unread ?? 0
         page = typeof json.nextPageToken === 'string' && json.nextPageToken ? json.nextPageToken : undefined
         if (!page) break
       }
       // still more to read after the page cap: the newest days would be silently missing
       if (page) throw new Error('too many pages')
-      out.data[kind] = { dataPoints: all as Record<string, unknown>[] }
+      out.data[kind] = { dataPoints: all as Record<string, unknown>[], ...(unread ? { unread } : {}) }
       out.counts[kind] = all.length
     } catch (err) {
       out.failed[kind] = err instanceof Error ? err.message : String(err)

@@ -8,6 +8,7 @@ import { useSyncExternalStore } from 'react'
 import { BODY_EVENT, LIST_EVENT, USE_EVENT, bodyOf, exerciseOf, listsOf, sleepOf, usesOf, type ExerciseDay, type GameEvent, type SleepNight } from '../game-core/events.ts'
 import { bandFrom, type BodyFacts, type ItemUse } from '../game-core/facts.ts'
 import { BOSS_DAY_EVENT, CARD_EVENT, bossOf, type BossInput } from '../game-core/boss.ts'
+import { isOptIn, journeyFrom } from '../game-core/journey.ts'
 import { inOrder } from '../game-core/order.ts'
 import { SLEEP_HABIT } from '../game-core/rules.ts'
 import { DAY_START_EVENT } from '../game-core/day.ts'
@@ -35,6 +36,8 @@ export interface GameLink {
   water: Record<string, number>
   /** day → exercise recorded in Google Health, for the condition strip (the game reads the cardio minutes from `body`) */
   exercise: Record<string, ExerciseDay>
+  /** the first day of the Pokedex's journey, once it has been chosen there (game-core/journey.ts) */
+  journey: string | null
 }
 
 const KEY = 'lifeos.gamelink.v1'
@@ -72,7 +75,7 @@ const seen = new Set(events.map(keyOf))
 const derive = (): GameLink => {
   const sorted = inOrder(events)
   const body = bodyOf(sorted)
-  return { water: waterOf(sorted), exercise: exerciseOf(sorted), body, uses: usesOf(sorted), lists: listsOf(sorted), band: bandFrom({ habits: [], ticks: {}, today: '', body }), nights: sleepOf(sorted), boss: bossOf(sorted), started: [...new Set(sorted.filter((e) => e.type === DAY_START_EVENT).map((e) => e.day))], marks: strongMarks(sorted) }
+  return { water: waterOf(sorted), exercise: exerciseOf(sorted), body, uses: usesOf(sorted), journey: journeyFrom(events), lists: listsOf(sorted), band: bandFrom({ habits: [], ticks: {}, today: '', body }), nights: sleepOf(sorted), boss: bossOf(sorted), started: [...new Set(sorted.filter((e) => e.type === DAY_START_EVENT).map((e) => e.day))], marks: strongMarks(sorted) }
 }
 let state: GameLink = derive()
 
@@ -83,9 +86,12 @@ export const useGameLink = (): GameLink =>
 /** Fold ledger events (remote or replayed at boot) in. Idempotent. */
 export function applyGameEvents(fresh: Stored[]): void {
   const add = fresh.filter((e) => relevant(e) && !seen.has(keyOf(e)))
-  if (!add.length) return
+  // the same row again, now with the server's stamp: when the journey begins is read from it (journey.ts)
+  const stamps = new Map(fresh.filter((e) => e.inserted_at && isOptIn(e)).map((e) => [keyOf(e), e]))
+  const stamped = events.some((e) => !e.inserted_at && stamps.has(keyOf(e)))
+  if (!add.length && !stamped) return
   for (const e of add) seen.add(keyOf(e))
-  events = [...events, ...add]
+  events = [...(stamped ? events.map((e) => (e.inserted_at ? e : stamps.get(keyOf(e)) ?? e)) : events), ...add]
   state = derive()
   try {
     localStorage.setItem(KEY, JSON.stringify(events))

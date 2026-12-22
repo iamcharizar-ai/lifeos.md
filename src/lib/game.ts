@@ -27,7 +27,7 @@ export const spriteUrl = (form: string, shiny = false): string => POKEDEX_URL + 
 export function useGame(habits: Habit[], ticks: Ticks, arbor: ArborState, shed: ShedState, link: GameLink, today: string): { game: Game; facts: DayFacts[] } {
   return useMemo(
     () => {
-      const facts = buildFacts({ habits, ticks, arbor, shed, lists: link.lists, body: link.body, uses: link.uses, boss: link.boss, marks: link.marks, today })
+      const facts = buildFacts({ habits, ticks, arbor, shed, lists: link.lists, body: link.body, uses: link.uses, boss: link.boss, marks: link.marks, journey: link.journey, today })
       return { game: foldGame(facts), facts }
     },
     [habits, ticks, arbor, shed, link, today],

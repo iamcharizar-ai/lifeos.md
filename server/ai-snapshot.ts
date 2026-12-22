@@ -9,6 +9,7 @@ import { bodyOf, listsOf, usesOf } from '../src/game-core/events.ts'
 import { addDays, buildFacts } from '../src/game-core/facts.ts'
 import { LEAGUES } from '../src/game-core/gyms.ts'
 import { foldGame, leaderOf, nameOf } from '../src/game-core/fold.ts'
+import { journeyFrom } from '../src/game-core/journey.ts'
 import { bossOf } from '../src/game-core/boss.ts'
 import { strongMarks } from '../src/game-core/strong.ts'
 import { GAME_START, SLEEP_DONE, SLEEP_HABIT, V13_START } from '../src/game-core/rules.ts'
@@ -202,7 +203,7 @@ interface GameView {
   todayResult: { done: number; total: number; xp: number; perfect: boolean; pillars: string }
   perfectDays: number
   wallet: { coins: number; gems: number }
-  league: { name: string; leader: string; type: string; hp: number; hpMax: number; waiting: boolean; leadersBeaten: number } | null
+  league: { name: string; leader: string; type: string; hp: number; hpMax: number; wonInBattle: boolean; waiting: boolean; leadersBeaten: number } | null
   wild: { name: string; hp: number; hpMax: number; rarity: string; leavesInDays: number | null } | null
   boss: { name: string; level: number; hpLeft: number; hpMax: number; mega: boolean; daysLeft: number; allTasksDone: boolean; tasks: { text: string; progress: number }[] } | null
   team: string[]
@@ -237,7 +238,8 @@ interface ShedView {
 export function buildSnapshot(rows: Row[], opts: Options): Snapshot {
   const days = Math.max(1, Math.min(MAX_DAYS, Math.floor(opts.days ?? DEFAULT_DAYS)))
   const today = todayIn(opts.tz, opts.now)
-  const sorted = inOrder(rows)
+  // a row can come with nothing in it: it says nothing, and is read as an empty one
+  const sorted = inOrder(rows).map((r) => ({ ...r, payload: r.payload ?? {} }))
   const habits = libraryOf(sorted)
   const ticks = ticksOf(sorted)
   const lists = listsOf(sorted)
@@ -248,7 +250,7 @@ export function buildSnapshot(rows: Row[], opts: Options): Snapshot {
   // the game, exactly as Life OS folds it
   const arborState = foldArbor(emptyArbor(), settled(rows.filter((e) => e.type === 'skill' || e.type === 'plan')) as unknown as ArborEvent[])
   const shedState = foldShed(emptyShed(), settled(rows.filter((e) => e.type === 'guitar' || e.type === 'guitar_plan')) as unknown as ShedEvent[])
-  const game = foldGame(buildFacts({ habits, ticks, arbor: arborState, shed: shedState, lists, body, uses: usesOf(sorted), boss: bossOf(sorted), marks, today }))
+  const game = foldGame(buildFacts({ habits, ticks, arbor: arborState, shed: shedState, lists, body, uses: usesOf(sorted), boss: bossOf(sorted), marks, journey: journeyFrom(rows), today }))
   const gameDay = new Map(game.days.map((d) => [d.day, d]))
 
   const byId = new Map(habits.map((h) => [h.id, h]))

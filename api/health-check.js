@@ -15,7 +15,7 @@ const CARDIO = {
 	multi: words("TRIATHLON DUATHLON AQUATHLON MULTISPORT"),
 	sport: words("SOCCER FUTSAL BASKETBALL TENNIS BADMINTON SQUASH RACQUETBALL HANDBALL HOCKEY FIELD_HOCKEY LACROSSE RUGBY NETBALL WATER_POLO ULTIMATE_FRISBEE FOOTBALL_AUSTRALIAN GAELIC_FOOTBALL HURLING CAMOGIE KABADDI SPEED_SKATING ROLLERBLADING")
 };
-const OTHER = {
+const OTHER$1 = {
 	walk: words("WALKING TREADMILL_WALK POWER_WALKING INCLINE_WALK DOG_WALKING STROLLER_WALK NORDIC_WALKING RACE_WALKING WALK_WITH_WEIGHTS HIKING RUCKING BACKPACKING SNOWSHOEING"),
 	strength: words("STRENGTH_TRAINING FUNCTIONAL_STRENGTH_TRAINING WEIGHTLIFTING OLYMPIC_WEIGHTLIFTING POWERLIFTING WEIGHTS FREE_WEIGHTS WEIGHT_MACHINES RESISTANCE_BANDS BODY_WEIGHT CORE_TRAINING ISOMETRIC_TRAINING SANDBAG_TRAINING TRX SLED_PUSH"),
 	mixed: words("CIRCUIT_TRAINING CROSS_TRAINING CROSSFIT HIIT INTERVAL_WORKOUT TABATA_WORKOUT BOOTCAMP F45_TRAINING ORANGETHEORY HYROX BARRYS BODY_FIT_TRAINING CARDIO_SCULPT BATTLE_ROPES PLYOMETRICS OBSTACLE_COURSE_RACING LES_MILLS_BODY_COMBAT ONE_REBEL"),
@@ -25,7 +25,7 @@ const OTHER = {
 /** Kinds that name no particular activity: a band's "workout" over a Strong session is that session, not a second one. */
 const GENERIC = /* @__PURE__ */ new Set(["CARDIO_WORKOUT", "AEROBIC_WORKOUT"]);
 const KIND_OF = new Map(Object.entries(CARDIO).flatMap(([k, ts]) => ts.map((t) => [t, k])));
-const SORT_OF = new Map([...[...KIND_OF.keys()].map((t) => [t, "cardio"]), ...Object.entries(OTHER).flatMap(([s, ts]) => ts.map((t) => [t, s]))]);
+const SORT_OF = new Map([...[...KIND_OF.keys()].map((t) => [t, "cardio"]), ...Object.entries(OTHER$1).flatMap(([s, ts]) => ts.map((t) => [t, s]))]);
 [...SORT_OF.keys()];
 /** A type this does not know (Google adds them) is `unsorted`: shown as waiting to be named, never guessed at. */
 const sortOf = (type) => SORT_OF.get(type) ?? "unsorted";
@@ -340,10 +340,16 @@ function simplify(kind, raw) {
 		};
 	}) };
 	const rows = Array.isArray(r.dataPoints) ? r.dataPoints : [];
-	if (kind === "exercise") return { dataPoints: rows.flatMap((row) => {
-		const s = sessionOf(row);
-		return s ? [s] : [];
-	}) };
+	if (kind === "exercise") {
+		const read = rows.flatMap((row) => {
+			const s = sessionOf(row);
+			return s ? [s] : [];
+		});
+		return {
+			dataPoints: read,
+			...read.length < rows.length ? { unread: rows.length - read.length } : {}
+		};
+	}
 	return { dataPoints: rows.map((row) => {
 		const o = obj(row);
 		if (kind === "sleep") {
@@ -383,6 +389,7 @@ async function readHealth(token, from, to, fetcher, base = HEALTH_BASE, kinds = 
 	await Promise.all(kinds.map(async (kind) => {
 		try {
 			const all = [];
+			let unread = 0;
 			let page;
 			for (let i = 0; i < 20; i++) {
 				const req = requestFor(kind, from, to, page, base);
@@ -396,12 +403,18 @@ async function readHealth(token, from, to, fetcher, base = HEALTH_BASE, kinds = 
 				});
 				if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 160)}`);
 				const json = obj(await res.json());
-				all.push(...simplify(kind, json)?.dataPoints ?? []);
+				if (kind === "exercise" && ("error" in json || ("dataPoints" in json ? !Array.isArray(json.dataPoints) : Object.keys(json).some((k) => k !== "nextPageToken")))) throw new Error("not a list");
+				const some = simplify(kind, json);
+				all.push(...some?.dataPoints ?? []);
+				unread += some?.unread ?? 0;
 				page = typeof json.nextPageToken === "string" && json.nextPageToken ? json.nextPageToken : void 0;
 				if (!page) break;
 			}
 			if (page) throw new Error("too many pages");
-			out.data[kind] = { dataPoints: all };
+			out.data[kind] = {
+				dataPoints: all,
+				...unread ? { unread } : {}
+			};
 			out.counts[kind] = all.length;
 		} catch (err) {
 			out.failed[kind] = err instanceof Error ? err.message : String(err);
@@ -515,7 +528,8 @@ const NUMERIC = [
 const TEXT = [
 	"bed",
 	"wake",
-	"cardioKinds"
+	"cardioKinds",
+	"exerciseGone"
 ];
 const emptyVitals = () => ({
 	days: {},
@@ -795,15 +809,26 @@ const EXERCISE = [
 	"mixedMin",
 	"unsortedMin"
 ];
-/**
-* Every day the read covered is worked out again whole, so a session corrected, moved or deleted in Google Health takes its minutes with it.
-* A day with no session is a measured 0 only when something shows the band was heard from that day (it has steps), or when a session was
-* there before. Otherwise nothing is written: "not synced yet" must never read as "did nothing".
-*/
-function settleExercise(fresh, known, c) {
+const OTHER = [
+	"walkMin",
+	"mixedMin",
+	"unsortedMin"
+];
+function settleExercise(fresh, known, c, at, unread) {
 	for (let day = c.from; day <= c.to; day = addDays(day, 1)) {
 		const now = fresh[day] ?? {}, was = known.days[day] ?? {};
 		if (!(EXERCISE.some((k) => was[k] !== void 0 || now[k] !== void 0) || (now.steps ?? was.steps) !== void 0)) continue;
+		const count = (d) => Number(d.cardioN ?? (Number(d.cardioMin) > 0 ? 1 : 0));
+		const lost = count(now) < count(was) || OTHER.some((k) => Number(was[k]) > 0 && now[k] === void 0);
+		const since = Date.parse(String(was.exerciseGone ?? ""));
+		if (lost && (unread || !(Date.parse(at) - since >= 216e5))) {
+			for (const k of EXERCISE) delete now[k];
+			if (!unread && !Number.isFinite(since)) now.exerciseGone = `${at.slice(0, 13)}:00:00.000Z`;
+			if (Object.keys(now).length) fresh[day] = now;
+			else delete fresh[day];
+			continue;
+		}
+		if (was.exerciseGone !== void 0) now.exerciseGone = null;
 		const settled = {
 			...now,
 			cardioMin: now.cardioMin ?? 0
@@ -816,7 +841,7 @@ function settleExercise(fresh, known, c) {
 function planWrites(read, known, at, ctx) {
 	const fresh = toVitals(read, ctx?.strong);
 	const state = foldVitals(emptyVitals(), known);
-	if (read.exercise && ctx) settleExercise(fresh, state, ctx);
+	if (read.exercise && ctx) settleExercise(fresh, state, ctx, at, Boolean(read.exercise.unread));
 	const scores = {};
 	for (const r of known) for (const k of ["sleepScore", "recovery"]) if (typeof r.payload?.[k] === "number") (scores[r.day] ??= {})[k] = r.payload[k];
 	const out = rowsToWrite(fresh, state, scores);

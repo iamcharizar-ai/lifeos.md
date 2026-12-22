@@ -4104,7 +4104,13 @@ function factsFor(input, day, band = bandFrom(input)) {
 function buildFacts(input) {
 	const out = [];
 	const band = bandFrom(input);
-	for (let day = GAME_START; day <= input.today; day = addDays(day, 1)) out.push(factsFor(input, day, band));
+	for (let day = GAME_START; day <= input.today; day = addDays(day, 1)) {
+		const f = factsFor(input, day, band);
+		out.push(input.journey && day >= input.journey ? {
+			...f,
+			journey: true
+		} : f);
+	}
 	return out;
 }
 //#endregion
@@ -17665,9 +17671,6 @@ const LOSS_WEARS = .15;
 const CARRY = .5;
 //#endregion
 //#region src/game-core/trips.ts
-/** The first day of version 24. Every earlier day folds exactly as before. A `let` only so a test can set it. */
-let V24_START = "2026-12-22";
-const v24On = (day) => day >= V24_START;
 const STEPS_PER_TRIP = 5e3;
 /** Today's trips by where they came from: one for each 5,000 steps (two at most), one for each effort pillar done, one for half the chores. */
 function tripsOf(f) {
@@ -18456,6 +18459,8 @@ function canCandy(g, uid, day) {
 	return m !== void 0 && levelOf(m.xp) < 100;
 }
 function foldGame(facts, opts = {}) {
+	const journey = facts.find((f) => f.journey)?.day;
+	const v24On = (day) => journey !== void 0 && day >= journey;
 	const moments = [];
 	const dex = {};
 	const queue = [];
@@ -19274,8 +19279,22 @@ function foldGame(facts, opts = {}) {
 	*/
 	const goGym = (t, squad, day) => {
 		const g = readGymNumber(t.n), team = leaderTeam(g.league, g.slot);
-		if (t.way !== 0 || t.pace || g.league !== lg.index || g.slot !== lg.slot || g.lap !== lg.lap || g.tries < lg.tries) return;
+		if (t.way !== 0 || t.pace || g.lap !== lg.lap) return;
 		if (t.foes.length !== team.length || t.foes.some((f, k) => f.form !== team[k])) return;
+		const ahead = (() => {
+			let n = 0;
+			for (let l = lg.index, k = lg.slot; n <= 3; n++) {
+				if (l === g.league && k === g.slot) return n;
+				if (++k >= lineup(LEAGUES[l]).length) {
+					l++;
+					k = 0;
+				}
+				if (l >= LEAGUES.length) break;
+			}
+			return -1;
+		})();
+		if (ahead < 0 || ahead === 0 && g.tries < lg.tries) return;
+		for (let n = 0; n < ahead; n++) leaderFalls(day);
 		trips.bank--;
 		lg.tries = g.tries + 1;
 		const end = replay(setupOf(t, true), t.acts, () => 0), foe = end.foes[end.fi], won = end.over === "won";
@@ -21581,6 +21600,20 @@ function statsOf$1(facts) {
 	};
 }
 const nameOf = (form) => SPECIES[form]?.n ?? form;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const isOptIn = (e) => e.type === "item_use" && e.payload?.what === "journey";
+/** The first day of the journey, or null while there is none (not chosen, or not yet on the server). */
+function journeyFrom(events) {
+	const rows = events.filter(isOptIn).map((e) => ({
+		e,
+		at: Date.parse(e.inserted_at ?? "")
+	})).filter((x) => Number.isFinite(x.at));
+	if (!rows.length) return null;
+	rows.sort((a, b) => a.at - b.at || ((a.e.id ?? "") < (b.e.id ?? "") ? -1 : 1));
+	const { e, at } = rows[0], tz = Number(e.payload.tz);
+	const there = new Date(at + (Number.isFinite(tz) ? Math.max(-840, Math.min(840, tz)) : 0) * 6e4).toISOString().slice(0, 10);
+	return addDays(DAY.test(e.day) && e.day > there && e.day <= addDays(there, 1) ? e.day : there, 1);
+}
 //#endregion
 //#region src/game-core/strong.ts
 const parse$1 = (raw) => {
@@ -37372,7 +37405,10 @@ function workoutsOf(sorted) {
 function buildSnapshot(rows, opts) {
 	const days = Math.max(1, Math.min(120, Math.floor(opts.days ?? 14)));
 	const today = todayIn(opts.tz, opts.now);
-	const sorted = inOrder(rows);
+	const sorted = inOrder(rows).map((r) => ({
+		...r,
+		payload: r.payload ?? {}
+	}));
 	const habits = libraryOf(sorted);
 	const ticks = ticksOf(sorted);
 	const lists = listsOf(sorted);
@@ -37391,6 +37427,7 @@ function buildSnapshot(rows, opts) {
 		uses: usesOf(sorted),
 		boss: bossOf(sorted),
 		marks,
+		journey: journeyFrom(rows),
 		today
 	}));
 	const gameDay = new Map(game.days.map((d) => [d.day, d]));

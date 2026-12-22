@@ -12,11 +12,6 @@ import { gymFoes, gymLeader, isGymTrip, lessonOf, readGymNumber } from './gymfig
 import { BERRY_OF, rng } from './economy.ts'
 import { SHINY_ODDS_WORN, type Rarity } from './rules.ts'
 
-/** The first day of version 24. Every earlier day folds exactly as before. A `let` only so a test can set it. */
-export let V24_START = '2026-12-22'
-export const setV24Start = (day: string): void => { V24_START = day }
-export const v24On = (day: string): boolean => day >= V24_START
-
 // ── earning trips ──
 export const STEPS_PER_TRIP = 5000
 export const STEP_TRIPS = 2

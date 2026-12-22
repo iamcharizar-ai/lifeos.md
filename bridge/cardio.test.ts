@@ -129,16 +129,45 @@ test('a corrected session replaces the old numbers, field by field', () => {
 })
 
 test('a deleted session takes its minutes with it, once', () => {
-  const first = plan([rec('RUNNING', `${D}T07:00`, 40, { km: 5 })]), gone = plan([], first, { at: '2026-12-20T22:00:00.000Z' })
-  assert.deepEqual(state(first, gone)[D], { cardioMin: 0 })
-  assert.deepEqual(plan([], [...first, ...gone], { at: '2026-12-20T23:00:00.000Z' }), [])
+  const first = plan([rec('RUNNING', `${D}T07:00`, 40, { km: 5 })]), missing = plan([], first, { at: '2026-12-20T22:00:00.000Z' })
+  assert.deepEqual(missing.map((e) => e.payload), [{ exerciseGone: '2026-12-20T22:00:00.000Z' }], 'one empty answer only marks it')
+  assert.equal(state(first, missing)[D].cardioMin, 40)
+  assert.deepEqual(plan([], [...first, ...missing], { at: '2026-12-21T03:00:00.000Z' }), [], 'nor does another soon after')
+  const gone = plan([], [...first, ...missing], { at: '2026-12-21T04:00:00.000Z' })
+  assert.deepEqual(state(first, missing, gone)[D], { cardioMin: 0 })
+  assert.deepEqual(plan([], [...first, ...missing, ...gone], { at: '2026-12-21T12:00:00.000Z' }), [])
+})
+
+test('a session missing from one read and back in the next was never gone', () => {
+  const run = rec('RUNNING', `${D}T07:00`, 40), first = plan([run]), missing = plan([], first, { at: '2026-12-20T22:00:00.000Z' })
+  const back = plan([run], [...first, ...missing], { at: '2026-12-21T09:00:00.000Z' })
+  assert.deepEqual(back.map((e) => e.payload), [{ exerciseGone: null }])
+  // and if it goes missing again later, the wait begins again
+  assert.equal(state(first, missing, back, plan([], [...first, ...missing, ...back], { at: '2026-12-21T10:00:00.000Z' }))[D].cardioMin, 40)
+})
+
+test('one of two missing waits as well, and a new one that day is not lost by it', () => {
+  const run = rec('RUNNING', `${D}T07:00`, 40, { id: 'a' }), ride = rec('BIKING', `${D}T18:00`, 30, { id: 'b' }), first = plan([run, ride])
+  const less = plan([run], first, { at: '2026-12-20T22:00:00.000Z' })
+  assert.equal(state(first, less)[D].cardioMin, 70)
+  assert.equal(state(first, less, plan([run], [...first, ...less], { at: '2026-12-21T06:00:00.000Z' }))[D].cardioMin, 40)
+  const walk = plan([rec('WALKING', `${D}T07:00`, 40)]), none = plan([], walk, { at: '2026-12-20T22:00:00.000Z' })
+  assert.equal(state(walk, none)[D].walkMin, 40)
+})
+
+test('steps that arrive while a run is missing are written, and the run is kept', () => {
+  const first = plan([rec('RUNNING', `${D}T07:00`, 40)]), then = plan([], first, { at: '2026-12-20T22:00:00.000Z', steps: { [D]: 9000 } })
+  assert.deepEqual([state(first, then)[D].steps, state(first, then)[D].cardioMin], [9000, 40])
 })
 
 test('one moved to another day leaves the old day', () => {
   const o = { from: '2026-12-19', to: D }
-  const first = plan([rec('RUNNING', '2026-12-19T07:00', 40, { id: 'x' })], [], o), then = plan([rec('RUNNING', `${D}T07:00`, 40, { id: 'x' })], first, { ...o, at: '2026-12-20T22:00:00.000Z' })
-  assert.equal(state(first, then)['2026-12-19'].cardioMin, 0)
+  const moved = [rec('RUNNING', `${D}T07:00`, 40, { id: 'x' })]
+  const first = plan([rec('RUNNING', '2026-12-19T07:00', 40, { id: 'x' })], [], o), then = plan(moved, first, { ...o, at: '2026-12-20T22:00:00.000Z' })
   assert.equal(state(first, then)[D].cardioMin, 40)
+  const later = plan(moved, [...first, ...then], { ...o, at: '2026-12-21T07:00:00.000Z' })
+  assert.equal(state(first, then, later)['2026-12-19'].cardioMin, 0)
+  assert.equal(state(first, then, later)[D].cardioMin, 40)
 })
 
 test('no reading is not a zero: a day the band was not heard from says nothing', () => {
@@ -158,6 +187,25 @@ test('pages are followed; a refused or endless list changes no day', async () =>
     assert.ok(r.failed.exercise)
     assert.deepEqual(planWrites(r.data, known, '2026-12-20T22:00:00.000Z', { from: D, to: D }), [])
   }
+})
+
+test('an answer that is not a list, or holds a session nobody can read, takes nothing away', async () => {
+  const known = plan([rec('RUNNING', `${D}T07:00`, 40)]), late = '2026-12-22T22:00:00.000Z', ctx = { from: D, to: D }
+  const marked = [...known, ...plan([], known, { at: '2026-12-20T22:00:00.000Z' })]
+  const serve = (body: unknown): FetchLike => async () => ({ ok: true, status: 200, json: async () => body, text: async () => '' })
+  for (const body of [{ error: { code: 503 } }, { dataPoints: null }, { dataPoints: 'x' }, { message: 'try later' }]) {
+    const r = await readHealth('t', D, D, serve(body), undefined, ['exercise'])
+    assert.ok(r.failed.exercise, JSON.stringify(body))
+    assert.deepEqual(planWrites(r.data, marked, late, ctx), [])
+  }
+  // a session still going has no end yet
+  const going = rec('BIKING', `${D}T18:00`, 30, { id: 'g' }) as { exercise: { interval: { endTime?: string } } }
+  delete going.exercise.interval.endTime
+  const r = await readHealth('t', D, D, serve({ dataPoints: [going] }), undefined, ['exercise'])
+  assert.equal(r.data.exercise?.unread, 1)
+  assert.deepEqual(planWrites(r.data, marked, late, ctx), [])
+  // an empty list, which Google sends as nothing at all, is an answer
+  assert.deepEqual((await readHealth('t', D, D, serve({}), undefined, ['exercise'])).failed, {})
 })
 
 test('distinct does not depend on the order records arrive in', () => {

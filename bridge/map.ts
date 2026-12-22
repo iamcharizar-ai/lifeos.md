@@ -9,7 +9,7 @@ import { exerciseDays, type Session, type Span } from './cardio.ts'
 import { recovery, sleepScoreOn, type VitalsDay, type VitalsState } from './model.ts'
 
 type Point = Record<string, unknown>
-export type Simple = { dataPoints?: Point[] } | null | undefined
+export type Simple = { dataPoints?: Point[]; /** records that came but could not be read */ unread?: number } | null | undefined
 export type SimpleSet = Partial<Record<Kind, Simple>>
 export type Kind = 'steps' | 'distance' | 'calories' | 'zoneMinutes' | 'hydration' | 'nutrition' | 'sleep' | 'restingHr' | 'hrv' | 'spo2' | 'respRate' | 'tempDev' | 'vo2max' | 'weight' | 'exercise'
 export type DayPayload = { [K in keyof VitalsDay]?: VitalsDay[K] }

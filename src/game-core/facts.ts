@@ -68,6 +68,8 @@ export interface FactsInput {
   marks?: Record<string, DayMarks>
   /** the weekly boss: each week's card and each day's progress on it, as written to the ledger (boss.ts) */
   boss?: BossInput
+  /** the first day of the journey, from the ledger (journey.ts); without one there is none */
+  journey?: string | null
   today: string
 }
 
@@ -119,6 +121,8 @@ export interface DayFacts {
   boss?: { card: BossCard; p: number[] }
   /** version 18: the kinds of work with a habit on this day's list. Absent before version 18 and while the list is empty (nothing is shelved then). */
   live?: Tag[]
+  /** version 24: a day of the journey (core/journey.ts). Absent on every day before it, and those fold exactly as they always did. */
+  journey?: true
 }
 
 /** The Monday of the week a day is in. */
@@ -265,6 +269,6 @@ export function factsFor(input: FactsInput, day: string, band: string | null = b
 export function buildFacts(input: FactsInput): DayFacts[] {
   const out: DayFacts[] = []
   const band = bandFrom(input)
-  for (let day = GAME_START; day <= input.today; day = addDays(day, 1)) out.push(factsFor(input, day, band))
+  for (let day = GAME_START; day <= input.today; day = addDays(day, 1)) { const f = factsFor(input, day, band); out.push(input.journey && day >= input.journey ? { ...f, journey: true } : f) }
   return out
 }
