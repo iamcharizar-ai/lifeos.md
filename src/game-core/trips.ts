@@ -7,6 +7,7 @@ import { FREE_PLACE, PLACE_INFO, placeFolk, sceneItem, type Biome } from './plac
 import { EDGE_IDS, STAYS, type Edge, type Entrant, type Setup } from './battle.ts'
 import { ranOn } from './fitness.ts'
 import { SPECIES } from './species.ts'
+import { gymFoes, gymLeader, isGymTrip, lessonOf, readGymNumber } from './gymfight.ts'
 import { BERRY_OF, rng } from './economy.ts'
 import { SHINY_ODDS_WORN, type Rarity } from './rules.ts'
 
@@ -93,7 +94,7 @@ export const isDark = (b: Biome): boolean => DARK.includes(b)
 // ── a trip: three ways on, one taken ──
 export type LeadKind = 'wild' | 'rare' | 'trainer' | 'find'
 export interface Lead { kind: LeadKind; foes: Entrant[]; rarity: Rarity; shiny?: boolean; trainer?: { name: string; art: string; says: string }; item?: string; n?: number; coins?: number }
-export interface TripWorld { regions: number; badges: number; own: (form: string) => boolean; /** the strongest Pokemon you have */ best: number }
+export interface TripWorld { regions: number; badges: number; own: (form: string) => boolean; /** the strongest Pokemon you have */ best: number; /** a gym leader's: the share of their guard that is left */ guard?: number }
 export const xpWon = (foes: readonly { lv: number }[]): number => foes.reduce((n, f) => n + 18 + f.lv * 3, 0)
 const TRAINERS: { name: string; art: string; says: string }[] = [
   { name: 'Hiker Dale', art: 'hiker', says: 'You walk like someone who means it. Care for a round?' }, { name: 'Lass Wren', art: 'lass', says: 'My team has been bored all day!' },
@@ -121,6 +122,11 @@ export const shinyAt = (place: Biome, n: number, way: number, far = false): bool
  * its turning: the same trainer or find at the third way (their draws are taken in the same order), with rarer and stronger Pokemon.
  */
 export function leadsOf(place: Biome, n: number, w: TripWorld, far = false): Lead[] {
+  // a gym leader's challenge: one way, and they are standing in it (gymfight.ts)
+  if (isGymTrip(n)) {
+    const g = readGymNumber(n)!, l = gymLeader(g)
+    return l ? [{ kind: 'trainer', rarity: 'C', trainer: { name: l.name, art: l.sprite, says: '' }, foes: gymFoes(g, w.best, w.guard ?? 0) }] : []
+  }
   const r = rng(`trip:${n}:${place}`)
   const folk = placeFolk(place).filter((id) => (SPECIES[id].g ?? 9) <= w.regions)
   const pool = folk.length ? folk : placeFolk(FREE_PLACE).filter((id) => (SPECIES[id].g ?? 9) <= w.regions)
@@ -198,8 +204,9 @@ export function readTrip(raw: string | undefined): TripRecord | null {
 }
 /** The fight a trip was, as battle.ts wants it. The screen and the fold both make it here, so they run the same one. */
 export function setupOf(t: TripRecord, trainer: boolean): Setup {
-  const f = SPECIES[t.foes[0].form]
+  const f = SPECIES[t.foes[0].form], gym = readGymNumber(t.n), rule = gym && lessonOf(gym.league, gym.slot), type = gym ? gymLeader(gym)?.type ?? '' : ''
   return {
+    ...(rule === 'speed' || rule === 'ground' || rule === 'relay' || rule === 'giant' ? { rule: { id: rule, type } } : {}),
     kind: trainer ? 'trainer' : 'wild', seed: `trip:${t.n}:${t.place}:${t.way}${t.pace === 'far' ? ':far' : ''}`, foes: t.foes, squad: t.squad, edges: t.edges,
     ...(trainer ? {} : { rarity: (f?.r ?? SPECIES[f?.b ?? '']?.r ?? 'C') as Rarity, owned: Boolean(t.owned), dark: isDark(t.place), ...(t.way === 'here' ? { hp: t.hp ?? 1 } : {}) }),
   }
@@ -207,6 +214,6 @@ export function setupOf(t: TripRecord, trainer: boolean): Setup {
 export const placeName = (b: Biome): string => ROUTES[b].name
 export { PLACE_INFO, STAYS, type Biome }
 
-export interface TripLog { day: string; n: number; place: Biome; pace?: Pace; /** the places whose roads this trip found */ found?: Biome[]; kind: LeadKind | 'here'; form?: string; shiny?: boolean; lv?: number; how: 'caught' | 'won' | 'lost' | 'fled' | 'left' | 'found'; squad: string[]; fought: string[]; xp: number; coins?: number; item?: string; count?: number; /** the Pokemon caught, or the one it became hearts for */ uid?: string }
+export interface TripLog { day: string; n: number; /** a gym leader's challenge: how many of theirs went down, of how many, and the share of HP the one standing had left */ gym?: { league: number; slot: number; down: number; of: number; left: number }; place: Biome; pace?: Pace; /** the places whose roads this trip found */ found?: Biome[]; kind: LeadKind | 'here'; form?: string; shiny?: boolean; lv?: number; how: 'caught' | 'won' | 'lost' | 'fled' | 'left' | 'found'; squad: string[]; fought: string[]; xp: number; coins?: number; item?: string; count?: number; /** the Pokemon caught, or the one it became hearts for */ uid?: string }
 /** What the screens read (game.trips). */
 export interface Trips { on: boolean; bank: number; n: number; from: Partial<Record<TripSource, number>>; at: Partial<Record<Biome, number>>; /** trips from each place as its roads count them: a second wind spent on the roads counts as SCOUT */ reach: Partial<Record<Biome, number>>; /** second winds waiting, today's, and how many days of the last seven gave one */ wind: { bank: number; today: number; week: number }; open: Biome[]; best: number; badges: number; edges: Edge[]; log: TripLog[] }

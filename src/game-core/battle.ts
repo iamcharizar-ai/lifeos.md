@@ -35,7 +35,13 @@ export interface Setup {
   hp?: number
   owned?: boolean
   dark?: boolean
+  /** a gym's own rule (gymfight.ts LESSONS), and the type its leader keeps */
+  rule?: { id: 'speed' | 'ground' | 'relay' | 'giant'; type: string }
 }
+/** Home ground: how much harder the leader's own type hits. */
+export const GROUND_MULT = 1.25
+/** The last one, when it has no Mega form: this much more HP. */
+export const GIANT_HP = 1.35
 export interface Fighter {
   uid: string; form: string; lv: number; shiny: boolean
   hp: number; max: number; atk: number; def: number; spe: number
@@ -131,7 +137,7 @@ export function expected(b: Battle, who: 0 | 1, id: string): { dmg: number; eff:
   if (!m?.p) return { dmg: 0, eff: 1 }
   const eff = effect(m.t, d.types)
   const raw = (((2 * a.lv) / 5 + 2) * m.p * (stepped(a.atk, a.steps[0]) / stepped(d.def, d.steps[1]))) / 50 + 2
-  return { eff, dmg: Math.max(eff > 0 ? 1 : 0, Math.round(raw * (a.types.includes(m.t) ? 1.5 : 1) * eff * (a.status === 'burn' ? 0.75 : 1) * (b.open[who === 0 ? 1 : 0] ? 1.5 : 1))) }
+  return { eff, dmg: Math.max(eff > 0 ? 1 : 0, Math.round(raw * (a.types.includes(m.t) ? 1.5 : 1) * eff * (a.status === 'burn' ? 0.75 : 1) * (b.open[who === 0 ? 1 : 0] ? 1.5 : 1) * (who === 1 && b.setup.rule?.id === 'ground' && m.t === b.setup.rule.type ? GROUND_MULT : 1))) }
 }
 
 /** What the foe does next. It is decided before you choose, so you can see it coming. */
@@ -157,6 +163,8 @@ function decide(b: Battle): string {
 export function begin(setup: Setup): Battle {
   const foes = setup.foes.map(fighter), team = setup.squad.map(fighter)
   if (setup.kind === 'wild') { foes[0].max = Math.round(foes[0].max * WILD_VIGOUR[setup.rarity ?? 'C']); foes[0].hp = Math.max(1, Math.round(foes[0].max * Math.min(1, Math.max(0, setup.hp ?? 1)))) }
+  if (setup.rule?.id === 'speed') for (const f of foes) f.steps = [0, 0, 1]
+  if (setup.rule?.id === 'giant') { const f = foes[foes.length - 1]; if (!SPECIES[f.form]?.f) f.hp = f.max = Math.round(f.max * GIANT_HP) }
   team[0].fought = true
   const b: Battle = {
     setup, foes, fi: 0, team, ti: 0, turn: 1, plan: '', lastHeavy: false, guardedLast: [false, false], open: [false, false], worn: false, calm: 1,
@@ -308,7 +316,10 @@ export function step(prev: Battle, act: string): { next: Battle; beats: Beat[]; 
   if (foe().hp <= 0) {
     beats.push({ b: 'faint', who: 1, i: b.fi })
     if (b.fi + 1 >= b.foes.length) { end('won'); return { next: b, beats, ok: true } }
+    const built = foe().steps
     b.fi++
+    // the gym about teamwork: what one built up, the next one has
+    if (b.setup.rule?.id === 'relay') foe().steps = built.map((s) => Math.max(0, s)) as Fighter['steps']
     b.open[1] = false
     b.lastHeavy = false
     beats.push({ b: 'send', who: 1, i: b.fi })

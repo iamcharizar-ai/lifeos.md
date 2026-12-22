@@ -437,7 +437,7 @@ function gameView(game: ReturnType<typeof foldGame>): GameView {
     todayResult: { done: game.today.done, total: game.today.total, xp: Math.round(game.today.xp), perfect: game.today.perfect, pillars: `${game.today.pillars}/${game.today.pillarTotal}` },
     perfectDays: game.perfectDays,
     wallet: { coins: game.wallet.coins, gems: game.wallet.gems },
-    league: league ? { name: league.name, leader: lead?.name ?? '?', type: lead?.type ?? '', hp: Math.round(game.league.hp), hpMax: game.league.max, waiting: game.league.waiting, leadersBeaten: game.league.beaten } : null,
+    league: league ? { name: league.name, leader: lead?.name ?? '?', type: lead?.type ?? '', hp: Math.round(game.league.hp), hpMax: game.league.max, wonInBattle: game.league.fight, waiting: game.league.waiting, leadersBeaten: game.league.beaten } : null,
     wild: game.wild ? { name: nameOf(game.wild.form), hp: Math.round(game.wild.hp), hpMax: game.wild.max, rarity: game.wild.rarity, leavesInDays: game.wild.leavesIn ?? null } : null,
     boss: b ? { name: nameOf(b.form), level: b.level, hpLeft: Math.round(b.hpLeft), hpMax: b.max, mega: b.mega, daysLeft: b.daysLeft, allTasksDone: b.allDone, tasks: b.tasks.map((k) => ({ text: k.text, progress: Math.round(100 * k.p) })) } : null,
     team: game.team.map((m) => `${nameOf(m.form)}${m.shiny ? ' (shiny)' : ''}`),
@@ -603,7 +603,7 @@ export function renderMarkdown(s: Snapshot, sections: Section[] = ALL): string {
     w(`- Partner: **${g.partner.name}** level ${g.partner.level} (${Math.round(g.partner.xpInto)}/${Math.round(g.partner.xpNeed)} XP)${g.partner.shiny ? ', shiny' : ''}; next: ${g.next}.`)
     w(`- Today: ${g.todayResult.done}/${g.todayResult.total} habits, ${g.todayResult.xp} XP, pillars ${g.todayResult.pillars}${g.todayResult.perfect ? ', perfect day' : ''}. Momentum: ${g.momentum.daysCounted} of the last 7 days counted, ×${g.momentum.multiplier}. Perfect days so far: ${g.perfectDays}.`)
     w(`- Wallet: ${g.wallet.coins} coins, ${g.wallet.gems} gems; ${g.heldRewards} reward(s) waiting to be collected.`)
-    if (g.league) w(`- Gym league: ${g.league.name}${g.league.waiting ? ' (region not open yet)' : `, facing ${g.league.leader} (${g.league.type}), HP ${g.league.hp}/${g.league.hpMax}`}; leagues beaten: ${g.league.leadersBeaten}.`)
+    if (g.league) w(`- Gym league: ${g.league.name}${g.league.waiting ? ' (region not open yet)' : `, facing ${g.league.leader} (${g.league.type}), ${g.league.wonInBattle ? `guard ${Math.round((100 * g.league.hp) / g.league.hpMax)}% (pillars lower it; the badge is won in a battle in the Pokedex)` : `HP ${g.league.hp}/${g.league.hpMax}`}`}; leagues beaten: ${g.league.leadersBeaten}.`)
     if (g.wild) w(`- Wild Pokemon: ${g.wild.name} (${g.wild.rarity}), HP ${g.wild.hp}/${g.wild.hpMax}${g.wild.leavesInDays !== null ? `, leaves in ${g.wild.leavesInDays} days` : ''}.`)
     if (g.boss) {
       w(`- Weekly boss: ${g.boss.name} level ${g.boss.level}${g.boss.mega ? ' (Mega)' : ''}, HP ${g.boss.hpLeft}/${g.boss.hpMax}, ${g.boss.daysLeft} day(s) left${g.boss.allTasksDone ? ', card complete' : ''}.`)

@@ -16778,6 +16778,10 @@ const EDGE_IDS = Object.keys({
 		text: "The first hit you take is halved."
 	}
 });
+/** Home ground: how much harder the leader's own type hits. */
+const GROUND_MULT = 1.25;
+/** The last one, when it has no Mega form: this much more HP. */
+const GIANT_HP = 1.35;
 const STAYS = {
 	C: 5,
 	U: 5,
@@ -16848,7 +16852,7 @@ function expected(b, who, id) {
 	const raw = (2 * a.lv / 5 + 2) * m.p * (stepped(a.atk, a.steps[0]) / stepped(d.def, d.steps[1])) / 50 + 2;
 	return {
 		eff,
-		dmg: Math.max(eff > 0 ? 1 : 0, Math.round(raw * (a.types.includes(m.t) ? 1.5 : 1) * eff * (a.status === "burn" ? .75 : 1) * (b.open[who === 0 ? 1 : 0] ? 1.5 : 1)))
+		dmg: Math.max(eff > 0 ? 1 : 0, Math.round(raw * (a.types.includes(m.t) ? 1.5 : 1) * eff * (a.status === "burn" ? .75 : 1) * (b.open[who === 0 ? 1 : 0] ? 1.5 : 1) * (who === 1 && b.setup.rule?.id === "ground" && m.t === b.setup.rule.type ? GROUND_MULT : 1)))
 	};
 }
 /** What the foe does next. It is decided before you choose, so you can see it coming. */
@@ -16875,6 +16879,15 @@ function begin(setup) {
 	if (setup.kind === "wild") {
 		foes[0].max = Math.round(foes[0].max * WILD_VIGOUR[setup.rarity ?? "C"]);
 		foes[0].hp = Math.max(1, Math.round(foes[0].max * Math.min(1, Math.max(0, setup.hp ?? 1))));
+	}
+	if (setup.rule?.id === "speed") for (const f of foes) f.steps = [
+		0,
+		0,
+		1
+	];
+	if (setup.rule?.id === "giant") {
+		const f = foes[foes.length - 1];
+		if (!SPECIES[f.form]?.f) f.hp = f.max = Math.round(f.max * GIANT_HP);
 	}
 	team[0].fought = true;
 	const b = {
@@ -17221,7 +17234,9 @@ function step(prev, act) {
 				ok: true
 			};
 		}
+		const built = foe().steps;
 		b.fi++;
+		if (b.setup.rule?.id === "relay") foe().steps = built.map((s) => Math.max(0, s));
 		b.open[1] = false;
 		b.lastHeavy = false;
 		beats.push({
@@ -17287,6 +17302,254 @@ function replay(setup, acts, have) {
 /** Did cardio happen: yes, no, or not known (no reading that day, which is never a "no"). */
 const ranOn = (f) => typeof f.body?.cardioMin === "number" ? f.body.cardioMin >= 15 : null;
 //#endregion
+//#region src/game-core/gymfight.ts
+const GYM_N = 1e6;
+const SLOTS = 16, TRIES = 1e3;
+const isGymTrip = (n) => n >= GYM_N;
+const gymNumber = (g) => GYM_N + ((g.lap * LEAGUES.length + g.league) * SLOTS + g.slot) * TRIES + g.tries % TRIES;
+function readGymNumber(n) {
+	if (!isGymTrip(n)) return null;
+	const x = n - GYM_N, at = Math.floor(x / TRIES), l = Math.floor(at / SLOTS);
+	return {
+		league: l % LEAGUES.length,
+		slot: at % SLOTS,
+		lap: Math.floor(l / LEAGUES.length),
+		tries: x % TRIES
+	};
+}
+const gymLeader = (g) => {
+	const l = LEAGUES[g.league];
+	return l ? lineup(l)[g.slot] ?? null : null;
+};
+const ORDER = [
+	"type",
+	"cover",
+	"speed",
+	"status",
+	"ground",
+	"relay",
+	"giant",
+	"whole"
+];
+const FOUR = [
+	"speed",
+	"status",
+	"ground",
+	"relay"
+];
+function lessonOf(league, slot) {
+	const l = LEAGUES[league];
+	if (!l || slot < l.gyms.length) return ORDER[slot] ?? "whole";
+	return slot >= lineup(l).length - 1 ? "giant" : FOUR[slot - l.gyms.length] ?? "whole";
+}
+/** The Pokemon each is known for, in the order of their league's lineup. */
+const ACES = [
+	[
+		"onix",
+		"starmie",
+		"raichu",
+		"vileplume",
+		"weezing",
+		"alakazam",
+		"arcanine",
+		"rhydon",
+		"lapras",
+		"machamp",
+		"gengar",
+		"dragonite",
+		"pidgeot"
+	],
+	[
+		"blastoise",
+		"dewgong",
+		"venusaur",
+		"alakazam",
+		"dragonite"
+	],
+	[
+		"pidgeot",
+		"scizor",
+		"miltank",
+		"gengar",
+		"poliwrath",
+		"steelix",
+		"mamoswine",
+		"kingdra",
+		"xatu",
+		"crobat",
+		"machamp",
+		"houndoom",
+		"dragonite"
+	],
+	[
+		"probopass",
+		"hariyama",
+		"manectric",
+		"torkoal",
+		"slaking",
+		"altaria",
+		"solrock",
+		"milotic",
+		"absol",
+		"dusknoir",
+		"walrein",
+		"salamence",
+		"metagross"
+	],
+	[
+		"rampardos",
+		"roserade",
+		"lucario",
+		"floatzel",
+		"mismagius",
+		"bastiodon",
+		"froslass",
+		"electivire",
+		"drapion",
+		"hippowdon",
+		"magmortar",
+		"bronzong",
+		"garchomp"
+	],
+	[
+		"simisage",
+		"watchog",
+		"leavanny",
+		"zebstrika",
+		"excadrill",
+		"swanna",
+		"beartic",
+		"haxorus",
+		"chandelure",
+		"bisharp",
+		"gothitelle",
+		"conkeldurr",
+		"volcarona"
+	],
+	[
+		"vivillon",
+		"tyrantrum",
+		"lucario",
+		"gogoat",
+		"heliolisk",
+		"sylveon",
+		"slowking",
+		"avalugg",
+		"pyroar",
+		"clawitzer",
+		"aegislash",
+		"noivern",
+		"gardevoir"
+	],
+	[
+		"gumshoos",
+		"araquanid",
+		"salazzle",
+		"lurantis",
+		"vikavolt",
+		"ribombee",
+		"persian-alola",
+		"mudsdale",
+		"crabominable",
+		"lycanroc",
+		"palossand",
+		"toucannon",
+		"lycanroc"
+	],
+	[
+		"eldegoss",
+		"drednaw",
+		"centiskorch",
+		"machamp",
+		"alcremie",
+		"coalossal",
+		"obstagoon",
+		"duraludon",
+		"gengar",
+		"lapras",
+		"grimmsnarl",
+		"dubwool",
+		"charizard"
+	],
+	[
+		"lokix",
+		"sudowoodo",
+		"bellibolt",
+		"crabominable",
+		"dudunsparce",
+		"houndstone",
+		"espathra",
+		"cetitan",
+		"clodsire",
+		"tinkaton",
+		"flamigo",
+		"baxcalibur",
+		"glimmora"
+	]
+];
+/** The first two gyms, where a new trainer has two or three small Pokemon. */
+const FIRST = {
+	0: ["geodude", "onix"],
+	1: ["psyduck", "staryu"]
+};
+const lineOf = (id) => SPECIES[SPECIES[id].b ?? id] ?? SPECIES[id];
+/** Everyone a leader of this type could send: whole species of that type, no legends and no passing forms. */
+const ofType = (type, gen) => Object.keys(SPECIES).filter((id) => {
+	const s = SPECIES[id];
+	return !s.f && (s.t === type || s.t2 === type) && (lineOf(id).g ?? 99) <= gen && lineOf(id).r !== "L";
+});
+const bulk = (id) => baseOf(id).reduce((a, b) => a + b, 0);
+const teams = /* @__PURE__ */ new Map();
+/** Who they send, in order; the last is the one they are known for. Two for the first two gyms, three after. */
+function leaderTeam(league, slot) {
+	const key = `${league}:${slot}`, was = teams.get(key);
+	if (was) return was;
+	const l = gymLeader({
+		league,
+		slot
+	});
+	if (!l) return [];
+	const gen = LEAGUES[league].region ?? 1, r = rng(`gym:${key}`);
+	const first = league === 0 ? FIRST[slot] : void 0;
+	if (first) {
+		teams.set(key, first);
+		return first;
+	}
+	const named = ACES[league]?.[slot], ace = named && SPECIES[named] ? named : ofType(l.type, gen).sort((a, b) => bulk(b) - bulk(a))[0] ?? "snorlax";
+	const lesson = lessonOf(league, slot), want = 2, out = [];
+	const early = league === 0 && slot < 3, high = slot >= (LEAGUES[league]?.gyms.length ?? 8), champion = slot >= lineup(LEAGUES[league]).length - 1;
+	const fits = (id) => id !== ace && lineOf(id) !== lineOf(ace) && (early ? Boolean(SPECIES[id].e) && bulk(id) <= 290 : bulk(id) <= Math.max(bulk(ace), 320) && bulk(id) >= (high ? 280 : 230) && (!SPECIES[id].e || league === 0 && slot < 5));
+	const kinds = champion ? [...new Set(LEAGUES[league].gyms.map((x) => x.type))] : [l.type];
+	let from = [];
+	for (let g = gen; g <= 9 && from.length < 3; g++) from = [...new Set(kinds.flatMap((k) => ofType(k, g)))].filter(fits);
+	while (out.length < want && from.length) {
+		const two = lesson === "cover" || lesson === "whole" ? from.filter((id) => SPECIES[id].t2 && !out.includes(id)) : [];
+		const pool = two.length ? two : from;
+		out.push(pool.splice(Math.floor(r() * pool.length), 1)[0]);
+		const at = from.indexOf(out[out.length - 1]);
+		if (at >= 0) from.splice(at, 1);
+	}
+	const mega = lesson === "giant" ? SPECIES[ace].m?.[0] : void 0;
+	const team = [...out, mega ?? ace];
+	teams.set(key, team);
+	return team;
+}
+/** The mark: higher along the road, but always near what you have, as every place on the map is. */
+const gymLevel = (league, slot, lap, best) => Math.max(4, best - (league === 0 && slot === 0 ? 10 : league === 0 && slot === 1 ? 7 : 4), Math.min(best, 10 + slot * 3 + league * 12 + lap * 20));
+/** Their team as it stands: `share` is how much of the guard is left (1 untouched, 0 worn to nothing). */
+function gymFoes(g, best, share) {
+	const team = leaderTeam(g.league, g.slot), top = Math.min(100, gymLevel(g.league, g.slot, g.lap, best) + Math.round(6 * Math.min(1, Math.max(0, share))));
+	return team.map((form, i) => ({
+		uid: `foe-${i}`,
+		form,
+		lv: Math.max(2, top - (team.length - 1 - i))
+	}));
+}
+/** After a loss they have seen you fight, and you them: this much of the guard goes too. */
+const LOSS_WEARS = .15;
+/** Work past what a leader had left goes on to the next, up to half of theirs. */
+const CARRY = .5;
+//#endregion
 //#region src/game-core/trips.ts
 /** The first day of version 24. Every earlier day folds exactly as before. A `let` only so a test can set it. */
 let V24_START = "2026-12-22";
@@ -17308,6 +17571,8 @@ function tripsOf(f) {
 	return out;
 }
 const windOf = (f, daysThisWeek) => ranOn(f) === true && daysThisWeek < 3 ? 1 : 0;
+/** How many levels stronger the far side is: one for a new trainer, three from level 30 (tools/trip-odds.mjs: three beat a new one nearly every time). */
+const farLevels = (best) => 1 + Math.min(2, Math.floor(best / 15));
 const sumTrips = (s) => Object.values(s).reduce((n, x) => n + (x ?? 0), 0);
 /** What today's work gives every battle fought today (battle.ts EDGES). */
 function edgesOf(f) {
@@ -17518,10 +17783,23 @@ const shinyAt = (place, n, way, far = false) => rng(`trip-shiny:${n}:${place}:${
 * its turning: the same trainer or find at the third way (their draws are taken in the same order), with rarer and stronger Pokemon.
 */
 function leadsOf(place, n, w, far = false) {
+	if (isGymTrip(n)) {
+		const g = readGymNumber(n), l = gymLeader(g);
+		return l ? [{
+			kind: "trainer",
+			rarity: "C",
+			trainer: {
+				name: l.name,
+				art: l.sprite,
+				says: ""
+			},
+			foes: gymFoes(g, w.best, w.guard ?? 0)
+		}] : [];
+	}
 	const r = rng(`trip:${n}:${place}`);
 	const folk = placeFolk(place).filter((id) => (SPECIES[id].g ?? 9) <= w.regions);
 	const pool = folk.length ? folk : placeFolk(FREE_PLACE).filter((id) => (SPECIES[id].g ?? 9) <= w.regions);
-	const lv = levelAt(place, w) + (far ? 3 : 0);
+	const lv = levelAt(place, w) + (far ? farLevels(w.best) : 0);
 	const pick = (want, not) => {
 		const of = pool.filter((id) => want.includes(SPECIES[id].r ?? "C") && !not.includes(id));
 		const from = of.length ? of : pool.filter((id) => !not.includes(id)).length ? pool.filter((id) => !not.includes(id)) : pool;
@@ -17631,8 +17909,12 @@ function readTrip(raw) {
 }
 /** The fight a trip was, as battle.ts wants it. The screen and the fold both make it here, so they run the same one. */
 function setupOf(t, trainer) {
-	const f = SPECIES[t.foes[0].form];
+	const f = SPECIES[t.foes[0].form], gym = readGymNumber(t.n), rule = gym && lessonOf(gym.league, gym.slot), type = gym ? gymLeader(gym)?.type ?? "" : "";
 	return {
+		...rule === "speed" || rule === "ground" || rule === "relay" || rule === "giant" ? { rule: {
+			id: rule,
+			type
+		} } : {},
 		kind: trainer ? "trainer" : "wild",
 		seed: `trip:${t.n}:${t.place}:${t.way}${t.pace === "far" ? ":far" : ""}`,
 		foes: t.foes,
@@ -17646,6 +17928,120 @@ function setupOf(t, trainer) {
 		}
 	};
 }
+//#endregion
+//#region src/game-core/v23.ts
+/** The good days among the seven that end with day index `i`. */
+const goodRun = (good, i) => {
+	let n = 0;
+	for (let k = Math.max(0, i - 6); k <= i; k++) if (good(k)) n++;
+	return n;
+};
+/**
+* The next stone in line for the days lo to hi: the first of the week's order (a shuffle of `owned`, seeded by `seed`, so every replay agrees) that is not lit
+* on those days, and whose Pokemon is not already a Mega on them (a Pokemon with two stones never takes two days). Null when every stone is lit.
+*/
+function nextStone(owned, rowStone, lo, hi, seed) {
+	const lit = /* @__PURE__ */ new Set(), litMon = /* @__PURE__ */ new Set();
+	for (let k = Math.max(0, lo); k <= hi; k++) {
+		const st = rowStone.get(k);
+		if (st) {
+			lit.add(st.uid + st.form);
+			litMon.add(st.uid);
+		}
+	}
+	const r = rng(seed);
+	const order = [...owned];
+	for (let a = order.length - 1; a > 0; a--) {
+		const b = Math.floor(r() * (a + 1));
+		[order[a], order[b]] = [order[b], order[a]];
+	}
+	return order.find((st) => !lit.has(st.uid + st.form) && !litMon.has(st.uid)) ?? null;
+}
+/**
+* The owed days from lo to hi, **newest first**, take the next free stone, so a stone sits on the day that keeps it on the row longest (an older day would age out sooner);
+* an owed day that has left the row is forgotten. Stops at the first day with no stone to give.
+*/
+function fillOwed(owed, rowStone, owned, lo, hi, seed) {
+	for (const d of [...owed]) if (d < lo) owed.delete(d);
+	for (const d of [...owed].sort((a, b) => b - a)) {
+		const st = nextStone(owned, rowStone, lo, hi, seed);
+		if (!st) break;
+		rowStone.set(d, st);
+		owed.delete(d);
+	}
+}
+/** The starting odds*: three of one colour, two of one colour and one of another, three different colours. */
+const RECIPE_ODDS = {
+	triple: .2,
+	double: .5
+};
+/** The three shards a Mega Stone is forged from, colours only (red, blue, green, yellow), the repeated colour first. */
+function recipeOf(form) {
+	const r = rng(`recipe:${form}`);
+	const colours = [...SHARDS];
+	const pick = () => colours.splice(Math.floor(r() * colours.length), 1)[0];
+	const kind = r();
+	if (kind < RECIPE_ODDS.triple) {
+		const c = pick();
+		return [
+			c,
+			c,
+			c
+		];
+	}
+	if (kind < RECIPE_ODDS.triple + RECIPE_ODDS.double) {
+		const a = pick();
+		return [
+			a,
+			a,
+			pick()
+		];
+	}
+	return [
+		pick(),
+		pick(),
+		pick()
+	].sort((x, y) => SHARDS.indexOf(x) - SHARDS.indexOf(y));
+}
+/** Could these shards still become the recipe? No colour more often than the recipe has it, and no more than it has places; a Comet fits any place. */
+function fitsRecipe(placed, recipe) {
+	if (placed.length > recipe.length) return false;
+	const need = /* @__PURE__ */ new Map();
+	for (const k of recipe) need.set(k, (need.get(k) ?? 0) + 1);
+	const got = /* @__PURE__ */ new Map();
+	for (const k of placed) {
+		if (k === "comet-shard") continue;
+		if (!need.has(k)) return false;
+		got.set(k, (got.get(k) ?? 0) + 1);
+	}
+	return [...got].every(([k, n]) => n <= (need.get(k) ?? 0));
+}
+/** Every place of the recipe is filled (a Comet standing in for any colour). */
+const recipeMet = (placed, recipe) => placed.length === recipe.length && fitsRecipe(placed, recipe);
+/** The shards a forge spends: the ones named (a comma-separated list of kinds) if they make the recipe and are all held, else null. */
+function forgeRecipe(inv, want, recipe) {
+	const ids = (want ?? "").split(",").filter(Boolean);
+	if (!recipeMet(ids, recipe)) return null;
+	const need = /* @__PURE__ */ new Map();
+	for (const id of ids) need.set(id, (need.get(id) ?? 0) + 1);
+	return [...need].every(([id, n]) => (inv[id] ?? 0) >= n) ? ids : null;
+}
+function readFacet(to) {
+	const m = /^([a-z0-9-]+)#([0-2])$/.exec(to ?? "");
+	return m ? {
+		mega: m[1],
+		place: Number(m[2])
+	} : null;
+}
+const emptyFacets = () => [
+	null,
+	null,
+	null
+];
+/** May this shard go in this place: its own colour, or a Comet, which fits any. */
+const facetTakes = (mega, place, kind) => place >= 0 && place < 3 && (kind === "comet-shard" || recipeOf(mega)[place] === kind);
+const facetsSet = (f) => (f ?? []).filter(Boolean).length;
+const facetsFull = (f) => facetsSet(f) === 3;
 //#endregion
 //#region src/game-core/legacy/bond.ts
 /** Trainer bond levels: hearts across every Pokemon owned. Each level unlocks the next perk in BOND_PERKS. */
@@ -17874,104 +18270,6 @@ const labWorth = (level, final, shiny) => (Math.min(level, 50) + (final ? 10 : 0
 function berryGain(item, form, day, workedToday) {
 	if (v22On(day) && FRIEND_BERRY[item]) return BERRY_OF[signatureOf(form).tag] === item ? 5 : 2;
 	return (BERRY_HEARTS[item] ?? 0) * (workedToday ? 2 : 1);
-}
-//#endregion
-//#region src/game-core/v23.ts
-/** The good days among the seven that end with day index `i`. */
-const goodRun = (good, i) => {
-	let n = 0;
-	for (let k = Math.max(0, i - 6); k <= i; k++) if (good(k)) n++;
-	return n;
-};
-/**
-* The next stone in line for the days lo to hi: the first of the week's order (a shuffle of `owned`, seeded by `seed`, so every replay agrees) that is not lit
-* on those days, and whose Pokemon is not already a Mega on them (a Pokemon with two stones never takes two days). Null when every stone is lit.
-*/
-function nextStone(owned, rowStone, lo, hi, seed) {
-	const lit = /* @__PURE__ */ new Set(), litMon = /* @__PURE__ */ new Set();
-	for (let k = Math.max(0, lo); k <= hi; k++) {
-		const st = rowStone.get(k);
-		if (st) {
-			lit.add(st.uid + st.form);
-			litMon.add(st.uid);
-		}
-	}
-	const r = rng(seed);
-	const order = [...owned];
-	for (let a = order.length - 1; a > 0; a--) {
-		const b = Math.floor(r() * (a + 1));
-		[order[a], order[b]] = [order[b], order[a]];
-	}
-	return order.find((st) => !lit.has(st.uid + st.form) && !litMon.has(st.uid)) ?? null;
-}
-/**
-* The owed days from lo to hi, **newest first**, take the next free stone, so a stone sits on the day that keeps it on the row longest (an older day would age out sooner);
-* an owed day that has left the row is forgotten. Stops at the first day with no stone to give.
-*/
-function fillOwed(owed, rowStone, owned, lo, hi, seed) {
-	for (const d of [...owed]) if (d < lo) owed.delete(d);
-	for (const d of [...owed].sort((a, b) => b - a)) {
-		const st = nextStone(owned, rowStone, lo, hi, seed);
-		if (!st) break;
-		rowStone.set(d, st);
-		owed.delete(d);
-	}
-}
-/** The starting odds*: three of one colour, two of one colour and one of another, three different colours. */
-const RECIPE_ODDS = {
-	triple: .2,
-	double: .5
-};
-/** The three shards a Mega Stone is forged from, colours only (red, blue, green, yellow), the repeated colour first. */
-function recipeOf(form) {
-	const r = rng(`recipe:${form}`);
-	const colours = [...SHARDS];
-	const pick = () => colours.splice(Math.floor(r() * colours.length), 1)[0];
-	const kind = r();
-	if (kind < RECIPE_ODDS.triple) {
-		const c = pick();
-		return [
-			c,
-			c,
-			c
-		];
-	}
-	if (kind < RECIPE_ODDS.triple + RECIPE_ODDS.double) {
-		const a = pick();
-		return [
-			a,
-			a,
-			pick()
-		];
-	}
-	return [
-		pick(),
-		pick(),
-		pick()
-	].sort((x, y) => SHARDS.indexOf(x) - SHARDS.indexOf(y));
-}
-/** Could these shards still become the recipe? No colour more often than the recipe has it, and no more than it has places; a Comet fits any place. */
-function fitsRecipe(placed, recipe) {
-	if (placed.length > recipe.length) return false;
-	const need = /* @__PURE__ */ new Map();
-	for (const k of recipe) need.set(k, (need.get(k) ?? 0) + 1);
-	const got = /* @__PURE__ */ new Map();
-	for (const k of placed) {
-		if (k === "comet-shard") continue;
-		if (!need.has(k)) return false;
-		got.set(k, (got.get(k) ?? 0) + 1);
-	}
-	return [...got].every(([k, n]) => n <= (need.get(k) ?? 0));
-}
-/** Every place of the recipe is filled (a Comet standing in for any colour). */
-const recipeMet = (placed, recipe) => placed.length === recipe.length && fitsRecipe(placed, recipe);
-/** The shards a forge spends: the ones named (a comma-separated list of kinds) if they make the recipe and are all held, else null. */
-function forgeRecipe(inv, want, recipe) {
-	const ids = (want ?? "").split(",").filter(Boolean);
-	if (!recipeMet(ids, recipe)) return null;
-	const need = /* @__PURE__ */ new Map();
-	for (const id of ids) need.set(id, (need.get(id) ?? 0) + 1);
-	return [...need].every(([id, n]) => (inv[id] ?? 0) >= n) ? ids : null;
 }
 //#endregion
 //#region src/game-core/fold.ts
@@ -18446,7 +18744,9 @@ function foldGame(facts, opts = {}) {
 		max: LEADER_HP,
 		beaten: 0,
 		slipped: 0,
-		lap: 0
+		lap: 0,
+		/** version 24: challenges made to this leader, and work done past the last one */ tries: 0,
+		carry: 0
 	};
 	/** what kind of leader stands in a slot: a gym, the Elite Four, or the Champion */
 	const kindAt = (league, slot) => {
@@ -18456,7 +18756,9 @@ function foldGame(facts, opts = {}) {
 	/** a new leader steps up: their HP is set by where they stand (version 13), or the old flat 2,000 */
 	const freshLeader = (day) => {
 		lg.max = v13On(day) ? leaderHp(lg.index, kindAt(lg.index, lg.slot), lg.lap) : LEADER_HP;
-		lg.hp = lg.max;
+		lg.hp = Math.max(Math.ceil(lg.max * (1 - CARRY)), lg.max - lg.carry);
+		lg.carry = 0;
+		lg.tries = 0;
 	};
 	const see = (form, day, shiny, own = true) => {
 		if (!dex[form]) dex[form] = { first: day };
@@ -18759,6 +19061,115 @@ function foldGame(facts, opts = {}) {
 			twin
 		};
 	};
+	/** The leader who is up has been beaten: what they hand over, and who steps up next. */
+	const leaderFalls = (day) => {
+		const v13 = v13On(day), v21 = v21On(day), v22 = v22On(day);
+		const l = LEAGUES[lg.index];
+		const gym = isGym(lg.index, lg.slot);
+		const champ = kindAt(lg.index, lg.slot) === "champion";
+		earn(0, v21 ? gym ? LEADER_GEMS_V21.gym : LEADER_GEMS_V21.elite : gym ? GEMS.gym : GEMS.elite);
+		if (gym && lg.lap === 0) bump("badges");
+		if (!gym && lg.lap === 0 && !v22) {
+			const plate = plateFor(`${lg.index}:${lg.slot}`, platesGot);
+			if (plate) {
+				platesGot.add(plate);
+				hold(`elite:${lg.index}:${lg.slot}`, day, `${lineup(l)[lg.slot].name}: ${PLATES[plate].name}`, 0, 0, [[plate, 1]]);
+			}
+		}
+		if (lg.lap > 0 || v22 && champ) {
+			bpEarn(6 * (champ ? 5 : 1));
+			if (champ) {
+				const key = v22 ? championKey(lg.lap, lg.index) : REMATCH_KEYS[((lg.lap - 1) * LEAGUES.length + lg.index) % REMATCH_KEYS.length];
+				hold(`rematch:${lg.lap}:${lg.index}`, day, lg.lap > 0 ? `Rematch: ${l.name} Champion` : `${l.name} Champion`, 0, 0, [[key, 1]]);
+				if (lg.lap > 0) bump("rematch");
+			}
+		}
+		moments.push({
+			kind: "gym",
+			day,
+			league: lg.index,
+			slot: lg.slot
+		});
+		lg.slot++;
+		lg.slipped = 0;
+		if (lg.slot < lineup(l).length) freshLeader(day);
+		if (lg.slot >= lineup(l).length) {
+			earn(0, v21 ? LEADER_GEMS_V21.league : GEMS.league);
+			moments.push({
+				kind: "league",
+				day,
+				league: lg.index
+			});
+			hall.push({
+				league: lg.index,
+				lap: lg.lap,
+				day,
+				partner: {
+					form: partner.form,
+					shiny: partner.shiny
+				},
+				team: graduates.slice(-5).reverse().map((m) => ({
+					form: m.form,
+					shiny: m.shiny
+				})),
+				stats: statsOf$1(facts.slice(0, facts.findIndex((x) => x.day === day) + 1))
+			});
+			if (l.region !== null && lg.lap === 0) lg.beaten++;
+			lg.index++;
+			lg.slot = 0;
+			if (lg.index < LEAGUES.length) freshLeader(day);
+			else if (!v13) lg.hp = LEADER_HP;
+			reopen(day);
+		}
+	};
+	/** What a fight teaches those who went, once. */
+	const learn = (line, squad, end, day) => {
+		const won = end.over === "won" || end.over === "caught";
+		line.xp = Math.round(xpWon(end.foes) * (won ? 1 : end.over === "left" && end.turn < 2 ? 0 : .5));
+		for (const m of squad) {
+			const fought = line.fought.includes(m.uid), xp = fought ? line.xp : Math.round(line.xp / 2);
+			if (won && fought) m.fed = (m.fed ?? 0) + Math.max(0, Math.min(1, HEART_CAP - heartsOf(m)));
+			if (m.uid === partner.uid) gain(xp, day);
+			else if (!m.graduated) m.xp = Math.max(m.xp, Math.min(xpForLevel(graduateAt(stagesOf(m))) - 1, m.xp + xp));
+		}
+		noteHearts(day);
+	};
+	/**
+	* A gym leader's challenge. It must be the leader who is up, in the order the challenges were made: one sent twice, or made on two devices at once, is
+	* the first of them. Whether their region was open is asked before the fight, not here, so a later correction never takes a badge back.
+	*/
+	const goGym = (t, squad, day) => {
+		const g = readGymNumber(t.n), team = leaderTeam(g.league, g.slot);
+		if (t.way !== 0 || t.pace || g.league !== lg.index || g.slot !== lg.slot || g.lap !== lg.lap || g.tries < lg.tries) return;
+		if (t.foes.length !== team.length || t.foes.some((f, k) => f.form !== team[k])) return;
+		trips.bank--;
+		lg.tries = g.tries + 1;
+		const end = replay(setupOf(t, true), t.acts, () => 0), foe = end.foes[end.fi], won = end.over === "won";
+		const line = {
+			day,
+			n: t.n,
+			place: t.place,
+			kind: "trainer",
+			how: end.over ?? "left",
+			squad: t.squad.map((e) => e.uid),
+			form: foe.form,
+			lv: foe.lv,
+			fought: end.team.filter((f) => f.fought).map((f) => f.uid),
+			xp: 0,
+			gym: {
+				league: g.league,
+				slot: g.slot,
+				down: end.foes.filter((f) => f.hp <= 0).length,
+				of: end.foes.length,
+				left: Math.max(0, foe.hp) / foe.max
+			}
+		};
+		trips.log.push(line);
+		for (const f of end.foes.slice(0, end.fi + 1)) see(SPECIES[f.form]?.f ?? f.form, day, false, false);
+		learn(line, squad, end, day);
+		if (won) leaderFalls(day);
+		else if (end.over === "lost") lg.hp = Math.max(0, lg.hp - Math.round(lg.max * LOSS_WEARS));
+	};
 	/**
 	* Version 24: a trip, as the ledger recorded it. The battle is run again here from its choices, and this is the only place it pays.
 	* A trip already made stands even if a habit behind it is unticked later: the count goes below nothing and the next ones pay it back.
@@ -18770,7 +19181,7 @@ function foldGame(facts, opts = {}) {
 	};
 	const goTrip = (to, day) => {
 		const t = readTrip(to);
-		if (!t || t.n < trips.n || t.n > trips.n + 60) return;
+		if (!t || !isGymTrip(t.n) && (t.n < trips.n || t.n > trips.n + 60)) return;
 		const all = [
 			partner,
 			...queue,
@@ -18779,6 +19190,10 @@ function foldGame(facts, opts = {}) {
 		if (new Set(t.squad.map((e) => e.uid)).size !== t.squad.length) return;
 		const squad = t.squad.flatMap((e) => all.find((m) => m.uid === e.uid) ?? []);
 		if (!squad.length) return;
+		if (isGymTrip(t.n)) {
+			goGym(t, squad, day);
+			return;
+		}
 		const lead = t.way === "here" ? null : leadsOf(t.place, t.n, {
 			regions,
 			badges: 0,
@@ -18857,14 +19272,7 @@ function foldGame(facts, opts = {}) {
 				line.uid = (twin ?? mon).uid;
 			}
 		}
-		line.xp = Math.round(xpWon(end.foes) * (won ? 1 : end.over === "left" && end.turn < 2 ? 0 : .5));
-		for (const m of squad) {
-			const fought = line.fought.includes(m.uid), xp = fought ? line.xp : Math.round(line.xp / 2);
-			if (won && fought) m.fed = (m.fed ?? 0) + Math.max(0, Math.min(1, HEART_CAP - heartsOf(m)));
-			if (m.uid === partner.uid) gain(xp, day);
-			else if (!m.graduated) m.xp = Math.max(m.xp, Math.min(xpForLevel(graduateAt(stagesOf(m))) - 1, m.xp + xp));
-		}
-		noteHearts(day);
+		learn(line, squad, end, day);
 	};
 	/** What a feat hands over. The Key Stone also starts the Mega road. */
 	const grant = (r, day, key, title) => {
@@ -19112,6 +19520,42 @@ function foldGame(facts, opts = {}) {
 				else if (u.to && m.megas.includes(u.to)) m.preferredMega = u.to;
 				return;
 			}
+			case "facet": {
+				const at = readFacet(u.to), m = [
+					partner,
+					...queue,
+					...graduates
+				].find((x) => x.uid === u.uid);
+				if (!v24On(day) || !at || !m || !(rec(m.form).m ?? []).includes(at.mega) || m.megas?.includes(at.mega)) return;
+				if (!facetTakes(at.mega, at.place, u.item) || m.facets?.[at.mega]?.[at.place] || (inv[u.item] ?? 0) < 1) return;
+				inv[u.item]--;
+				const set = [...m.facets?.[at.mega] ?? emptyFacets()];
+				set[at.place] = {
+					kind: u.item,
+					day
+				};
+				m.facets = {
+					...m.facets,
+					[at.mega]: set
+				};
+				return;
+			}
+			case "unfacet": {
+				const at = readFacet(u.to), m = [
+					partner,
+					...queue,
+					...graduates
+				].find((x) => x.uid === u.uid), was = at && m?.facets?.[at.mega]?.[at.place];
+				if (!v24On(day) || !at || !m || !was) return;
+				inv[was.kind] = (inv[was.kind] ?? 0) + 1;
+				const set = m.facets[at.mega].map((f, i) => i === at.place ? null : f);
+				const rest = { ...m.facets };
+				if (set.some(Boolean)) rest[at.mega] = set;
+				else delete rest[at.mega];
+				if (Object.keys(rest).length) m.facets = rest;
+				else delete m.facets;
+				return;
+			}
 			case "forge": {
 				const m = [
 					partner,
@@ -19123,9 +19567,29 @@ function foldGame(facts, opts = {}) {
 				const megas = rec(m.form).m ?? [];
 				if (!megas.includes(u.to) || m.megas?.includes(u.to)) return;
 				if (v13On(day)) {
-					const use = v23On(day) ? forgeRecipe(inv, u.item, recipeOf(u.to)) : forgeFair(inv, u.item || void 0);
+					const set = v24On(day) ? m.facets?.[u.to] : void 0, built = !u.item && facetsFull(set) ? set : null;
+					const use = built ? [] : v23On(day) ? forgeRecipe(inv, u.item, recipeOf(u.to)) : forgeFair(inv, u.item || void 0);
 					if (!use) return;
 					for (const id of use) inv[id]--;
+					if (set) {
+						if (!built) {
+							for (const f of set) if (f) inv[f.kind] = (inv[f.kind] ?? 0) + 1;
+						}
+						const rest = { ...m.facets };
+						delete rest[u.to];
+						if (Object.keys(rest).length) m.facets = rest;
+						else delete m.facets;
+					}
+					if (v24On(day)) m.forged = {
+						...m.forged,
+						[u.to]: {
+							day,
+							parts: built ? [...built] : use.map((kind) => ({
+								kind,
+								day
+							}))
+						}
+					};
 					if (v22On(day)) wallet.coins -= FORGE_COINS;
 				} else {
 					const shard = forgeShard(megas.length, megas.indexOf(u.to), m.nature?.up, inv);
@@ -19518,7 +19982,7 @@ function foldGame(facts, opts = {}) {
 		} else if (stakes && gone && gone.day >= "2026-10-12" && dayGap(gone.day, f.day) === 2 && emptyDay(gone)) {
 			let leader = 0, wildBack = 0;
 			if (leaderOf(lg.index, lg.slot) && leagueOpen()) {
-				leader = Math.min(SLIP.leader, lg.max - lg.hp);
+				leader = v24On(f.day) && lg.hp <= 0 ? 0 : Math.min(SLIP.leader, lg.max - lg.hp);
 				lg.hp += leader;
 				lg.slipped += leader;
 			}
@@ -20006,65 +20470,8 @@ function foldGame(facts, opts = {}) {
 			}
 			result.strike = Math.min(lg.hp, Math.round(strike));
 			lg.hp -= result.strike;
-			if (lg.hp <= 0) {
-				const l = LEAGUES[lg.index];
-				const gym = isGym(lg.index, lg.slot);
-				const champ = kindAt(lg.index, lg.slot) === "champion";
-				earn(0, v21 ? gym ? LEADER_GEMS_V21.gym : LEADER_GEMS_V21.elite : gym ? GEMS.gym : GEMS.elite);
-				if (gym && lg.lap === 0) bump("badges");
-				if (!gym && lg.lap === 0 && !v22) {
-					const plate = plateFor(`${lg.index}:${lg.slot}`, platesGot);
-					if (plate) {
-						platesGot.add(plate);
-						hold(`elite:${lg.index}:${lg.slot}`, f.day, `${lineup(l)[lg.slot].name}: ${PLATES[plate].name}`, 0, 0, [[plate, 1]]);
-					}
-				}
-				if (lg.lap > 0 || v22 && champ) {
-					bpEarn(6 * (champ ? 5 : 1));
-					if (champ) {
-						const key = v22 ? championKey(lg.lap, lg.index) : REMATCH_KEYS[((lg.lap - 1) * LEAGUES.length + lg.index) % REMATCH_KEYS.length];
-						hold(`rematch:${lg.lap}:${lg.index}`, f.day, lg.lap > 0 ? `Rematch: ${l.name} Champion` : `${l.name} Champion`, 0, 0, [[key, 1]]);
-						if (lg.lap > 0) bump("rematch");
-					}
-				}
-				moments.push({
-					kind: "gym",
-					day: f.day,
-					league: lg.index,
-					slot: lg.slot
-				});
-				lg.slot++;
-				lg.slipped = 0;
-				if (lg.slot < lineup(l).length) freshLeader(f.day);
-				if (lg.slot >= lineup(l).length) {
-					earn(0, v21 ? LEADER_GEMS_V21.league : GEMS.league);
-					moments.push({
-						kind: "league",
-						day: f.day,
-						league: lg.index
-					});
-					hall.push({
-						league: lg.index,
-						lap: lg.lap,
-						day: f.day,
-						partner: {
-							form: partner.form,
-							shiny: partner.shiny
-						},
-						team: graduates.slice(-5).reverse().map((m) => ({
-							form: m.form,
-							shiny: m.shiny
-						})),
-						stats: statsOf$1(facts.slice(0, i + 1))
-					});
-					if (l.region !== null && lg.lap === 0) lg.beaten++;
-					lg.index++;
-					lg.slot = 0;
-					if (lg.index < LEAGUES.length) freshLeader(f.day);
-					else if (!v13) lg.hp = LEADER_HP;
-					reopen(f.day);
-				}
-			}
+			if (v24On(f.day)) lg.carry += Math.max(0, Math.round(strike) - result.strike);
+			else if (lg.hp <= 0) leaderFalls(f.day);
 		}
 		const wk = weekOf(f.day);
 		weekXp[wk] = (weekXp[wk] ?? 0) + Math.round(base);
@@ -20753,7 +21160,15 @@ function foldGame(facts, opts = {}) {
 			waiting: Boolean(leaderNow) && !leagueOpen(),
 			beaten: lg.beaten,
 			slipped: lg.slipped,
-			lap: lg.lap
+			lap: lg.lap,
+			fight: Boolean(last && v24On(last.day)),
+			n: gymNumber({
+				league: Math.min(lg.index, LEAGUES.length - 1),
+				slot: lg.slot,
+				lap: lg.lap,
+				tries: lg.tries
+			}),
+			tries: lg.tries
 		},
 		hall,
 		wallet,
@@ -37041,6 +37456,7 @@ function gameView(game) {
 			type: lead?.type ?? "",
 			hp: Math.round(game.league.hp),
 			hpMax: game.league.max,
+			wonInBattle: game.league.fight,
 			waiting: game.league.waiting,
 			leadersBeaten: game.league.beaten
 		} : null,
@@ -37276,7 +37692,7 @@ function renderMarkdown(s, sections = ALL) {
 		w(`- Partner: **${g.partner.name}** level ${g.partner.level} (${Math.round(g.partner.xpInto)}/${Math.round(g.partner.xpNeed)} XP)${g.partner.shiny ? ", shiny" : ""}; next: ${g.next}.`);
 		w(`- Today: ${g.todayResult.done}/${g.todayResult.total} habits, ${g.todayResult.xp} XP, pillars ${g.todayResult.pillars}${g.todayResult.perfect ? ", perfect day" : ""}. Momentum: ${g.momentum.daysCounted} of the last 7 days counted, ×${g.momentum.multiplier}. Perfect days so far: ${g.perfectDays}.`);
 		w(`- Wallet: ${g.wallet.coins} coins, ${g.wallet.gems} gems; ${g.heldRewards} reward(s) waiting to be collected.`);
-		if (g.league) w(`- Gym league: ${g.league.name}${g.league.waiting ? " (region not open yet)" : `, facing ${g.league.leader} (${g.league.type}), HP ${g.league.hp}/${g.league.hpMax}`}; leagues beaten: ${g.league.leadersBeaten}.`);
+		if (g.league) w(`- Gym league: ${g.league.name}${g.league.waiting ? " (region not open yet)" : `, facing ${g.league.leader} (${g.league.type}), ${g.league.wonInBattle ? `guard ${Math.round(100 * g.league.hp / g.league.hpMax)}% (pillars lower it; the badge is won in a battle in the Pokedex)` : `HP ${g.league.hp}/${g.league.hpMax}`}`}; leagues beaten: ${g.league.leadersBeaten}.`);
 		if (g.wild) w(`- Wild Pokemon: ${g.wild.name} (${g.wild.rarity}), HP ${g.wild.hp}/${g.wild.hpMax}${g.wild.leavesInDays !== null ? `, leaves in ${g.wild.leavesInDays} days` : ""}.`);
 		if (g.boss) {
 			w(`- Weekly boss: ${g.boss.name} level ${g.boss.level}${g.boss.mega ? " (Mega)" : ""}, HP ${g.boss.hpLeft}/${g.boss.hpMax}, ${g.boss.daysLeft} day(s) left${g.boss.allTasksDone ? ", card complete" : ""}.`);

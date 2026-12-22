@@ -12,9 +12,10 @@
 import { maxChoices, prizes, summonForm, type MaxChoice } from './special.ts'
 import { chosen, chargeOf, weeklyMoves, MOVES, type Technique } from './techniques.ts'
 import type { DayFacts, HabitFact } from './facts.ts'
-import { edgesOf, joinLevel, leadsOf, PLACE_IDS, placeOpen, readTrip, setupOf, shinyAt, SCOUT, sumTrips, TRIP_BANK, TRIP_GAP, TRIP_WELCOME, tripsOf, v24On, WIND_BANK, WIND_WELCOME, windOf, xpWon, type TripLog, type Trips } from './trips.ts'
-import { replay, TRIP_BALLS } from './battle.ts'
+import { edgesOf, joinLevel, leadsOf, PLACE_IDS, placeOpen, readTrip, setupOf, shinyAt, SCOUT, sumTrips, TRIP_BANK, TRIP_GAP, TRIP_WELCOME, tripsOf, v24On, WIND_BANK, WIND_WELCOME, windOf, xpWon, type TripLog, type TripRecord, type Trips } from './trips.ts'
+import { replay, TRIP_BALLS, type Battle } from './battle.ts'
 import { knows } from './moves.ts'
+import { CARRY, gymNumber, isGymTrip, leaderTeam, LOSS_WEARS, readGymNumber } from './gymfight.ts'
 import { emptyFacets, facetsFull, facetTakes, readFacet, type Facets, type Forging } from './facets.ts'
 import { STAR_ENDURE_MIN, STAR_FOCUS, STAR_FRIENDS, STAR_MAX, STAR_PICKUP, STAR_SHARE, nextStarAt, starOptions, starsFor, SIG_CAP, SIG_CHARM, SIG_FLOW, SIG_FORAGE, SIG_INSIGHT, SIG_POWER, TRAINER_LEVELS, didWork, dreamHearts, sigStrength, signatureOf, trainerLevel, PERKS_V21, hasPerkV21, type PerkV21 } from './bond.ts'
 import { addDays } from './facts.ts'
@@ -252,6 +253,10 @@ export interface LeagueState {
   slipped: number
   /** Rematch laps finished: 0 on the first journey, 1 once every league has been beaten (the rank shown is lap + 1) */
   lap: number
+  /** version 24: they are beaten in a battle, and the guard is what stands between you; `n` is the challenge's number, `tries` how many were made */
+  fight: boolean
+  n: number
+  tries: number
 }
 
 export interface HallEntry {
@@ -827,7 +832,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
   let caughtToday: Wild | null = null
 
   // the league: who is up, and their HP
-  const lg = { index: 0, slot: 0, hp: LEADER_HP, max: LEADER_HP, beaten: 0, slipped: 0, lap: 0 }
+  const lg = { index: 0, slot: 0, hp: LEADER_HP, max: LEADER_HP, beaten: 0, slipped: 0, lap: 0, /** version 24: challenges made to this leader, and work done past the last one */ tries: 0, carry: 0 }
   /** what kind of leader stands in a slot: a gym, the Elite Four, or the Champion */
   const kindAt = (league: number, slot: number): 'gym' | 'elite' | 'champion' => {
     const l = LEAGUES[league]
@@ -836,7 +841,9 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
   /** a new leader steps up: their HP is set by where they stand (version 13), or the old flat 2,000 */
   const freshLeader = (day: string) => {
     lg.max = v13On(day) ? leaderHp(lg.index, kindAt(lg.index, lg.slot), lg.lap) : LEADER_HP
-    lg.hp = lg.max
+    lg.hp = Math.max(Math.ceil(lg.max * (1 - CARRY)), lg.max - lg.carry)
+    lg.carry = 0
+    lg.tries = 0
   }
 
   const see = (form: string, day: string, shiny: boolean, own = true) => {
@@ -1044,6 +1051,87 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     if (rec(mon.form).r === 'L') bump('legend')
     return { mon, twin }
   }
+  /** The leader who is up has been beaten: what they hand over, and who steps up next. */
+  const leaderFalls = (day: string): void => {
+    const v13 = v13On(day), v21 = v21On(day), v22 = v22On(day)
+    const l = LEAGUES[lg.index]
+    const gym = isGym(lg.index, lg.slot)
+    const champ = kindAt(lg.index, lg.slot) === 'champion'
+    earn(0, v21 ? (gym ? LEADER_GEMS_V21.gym : LEADER_GEMS_V21.elite) : gym ? GEMS.gym : GEMS.elite)
+    // a badge is won once; a Rematch win pays Battle Points instead, and a Rematch Champion a Legend key
+    if (gym && lg.lap === 0) bump('badges')
+    // the Elite Four and the Champions hand over a Type Plate, once each, never a badge
+    if (!gym && lg.lap === 0 && !v22) {
+      const plate = plateFor(`${lg.index}:${lg.slot}`, platesGot)
+      if (plate) {
+        platesGot.add(plate)
+        hold(`elite:${lg.index}:${lg.slot}`, day, `${lineup(l)[lg.slot].name}: ${PLATES[plate].name}`, 0, 0, [[plate, 1]])
+      }
+    }
+    // version 22 (10.1): every Champion hands over a Legend key, on the first lap as well as on the Rematch
+    if (lg.lap > 0 || (v22 && champ)) {
+      bpEarn(REMATCH_BP * (champ ? 5 : 1))
+      if (champ) {
+        const key = v22 ? championKey(lg.lap, lg.index) : REMATCH_KEYS[((lg.lap - 1) * LEAGUES.length + lg.index) % REMATCH_KEYS.length]
+        hold(`rematch:${lg.lap}:${lg.index}`, day, lg.lap > 0 ? `Rematch: ${l.name} Champion` : `${l.name} Champion`, 0, 0, [[key, 1]])
+        if (lg.lap > 0) bump('rematch')
+      }
+    }
+    moments.push({ kind: 'gym', day: day, league: lg.index, slot: lg.slot })
+    lg.slot++
+    lg.slipped = 0
+    if (lg.slot < lineup(l).length) freshLeader(day)
+    if (lg.slot >= lineup(l).length) {
+      earn(0, v21 ? LEADER_GEMS_V21.league : GEMS.league)
+      moments.push({ kind: 'league', day: day, league: lg.index })
+      hall.push({
+        league: lg.index, lap: lg.lap, day: day, partner: { form: partner.form, shiny: partner.shiny },
+        team: graduates.slice(-5).reverse().map((m) => ({ form: m.form, shiny: m.shiny })),
+        stats: statsOf(facts.slice(0, facts.findIndex((x) => x.day === day) + 1)),
+      })
+      if (l.region !== null && lg.lap === 0) lg.beaten++
+      lg.index++
+      lg.slot = 0
+      if (lg.index < LEAGUES.length) freshLeader(day)
+      else if (!v13) lg.hp = LEADER_HP
+      reopen(day)
+    }
+  }
+  /** What a fight teaches those who went, once. */
+  const learn = (line: TripLog, squad: Mon[], end: Battle, day: string) => {
+    // training: whoever stood in the fight learns the most, the rest of the squad half; a fight not won teaches half, and one never begun nothing
+    const won = end.over === 'won' || end.over === 'caught'
+    line.xp = Math.round(xpWon(end.foes) * (won ? 1 : end.over === 'left' && end.turn < 2 ? 0 : 0.5))
+    for (const m of squad) {
+      const fought = line.fought.includes(m.uid), xp = fought ? line.xp : Math.round(line.xp / 2)
+      if (won && fought) m.fed = (m.fed ?? 0) + Math.max(0, Math.min(1, HEART_CAP - heartsOf(m)))
+      if (m.uid === partner.uid) gain(xp, day)
+      // the last level is the partner's to reach: anyone else stops just short of it
+      else if (!m.graduated) m.xp = Math.max(m.xp, Math.min(xpForLevel(graduateAt(stagesOf(m))) - 1, m.xp + xp))
+    }
+    noteHearts(day)
+  }
+  /**
+   * A gym leader's challenge. It must be the leader who is up, in the order the challenges were made: one sent twice, or made on two devices at once, is
+   * the first of them. Whether their region was open is asked before the fight, not here, so a later correction never takes a badge back.
+   */
+  const goGym = (t: TripRecord, squad: Mon[], day: string) => {
+    const g = readGymNumber(t.n)!, team = leaderTeam(g.league, g.slot)
+    if (t.way !== 0 || t.pace || g.league !== lg.index || g.slot !== lg.slot || g.lap !== lg.lap || g.tries < lg.tries) return
+    if (t.foes.length !== team.length || t.foes.some((f, k) => f.form !== team[k])) return
+    trips.bank--
+    lg.tries = g.tries + 1
+    const end = replay(setupOf(t, true), t.acts, () => 0), foe = end.foes[end.fi], won = end.over === 'won'
+    const line: TripLog = {
+      day, n: t.n, place: t.place, kind: 'trainer', how: end.over ?? 'left', squad: t.squad.map((e) => e.uid), form: foe.form, lv: foe.lv, fought: end.team.filter((f) => f.fought).map((f) => f.uid), xp: 0,
+      gym: { league: g.league, slot: g.slot, down: end.foes.filter((f) => f.hp <= 0).length, of: end.foes.length, left: Math.max(0, foe.hp) / foe.max },
+    }
+    trips.log.push(line)
+    for (const f of end.foes.slice(0, end.fi + 1)) see(SPECIES[f.form]?.f ?? f.form, day, false, false)
+    learn(line, squad, end, day)
+    if (won) leaderFalls(day)
+    else if (end.over === 'lost') lg.hp = Math.max(0, lg.hp - Math.round(lg.max * LOSS_WEARS))
+  }
   /**
    * Version 24: a trip, as the ledger recorded it. The battle is run again here from its choices, and this is the only place it pays.
    * A trip already made stands even if a habit behind it is unticked later: the count goes below nothing and the next ones pay it back.
@@ -1054,11 +1142,12 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     const t = readTrip(to)
     // a number already used is the same trip again, or two devices at once: the first stands. A number skipped is a trip that a correction to an
     // earlier day has made void: the ones after it still happened, so they are never held up by it
-    if (!t || t.n < trips.n || t.n > trips.n + TRIP_GAP) return
+    if (!t || (!isGymTrip(t.n) && (t.n < trips.n || t.n > trips.n + TRIP_GAP))) return
     const all = [partner, ...queue, ...graduates]
     if (new Set(t.squad.map((e) => e.uid)).size !== t.squad.length) return
     const squad = t.squad.flatMap((e) => all.find((m) => m.uid === e.uid) ?? [])
     if (!squad.length) return
+    if (isGymTrip(t.n)) { goGym(t, squad, day); return }
     // which kind of way it was depends only on its number and its place, so any world gives the same answer
     const lead = t.way === 'here' ? null : leadsOf(t.place, t.n, { regions, badges: 0, own: () => false, best: 1 }, t.pace === 'far')[t.way]
     const kind = lead?.kind ?? 'here'
@@ -1108,16 +1197,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
         line.uid = (twin ?? mon).uid
       }
     }
-    // training: whoever stood in the fight learns the most, the rest of the squad half; a fight not won teaches half, and one never begun nothing
-    line.xp = Math.round(xpWon(end.foes) * (won ? 1 : end.over === 'left' && end.turn < 2 ? 0 : 0.5))
-    for (const m of squad) {
-      const fought = line.fought.includes(m.uid), xp = fought ? line.xp : Math.round(line.xp / 2)
-      if (won && fought) m.fed = (m.fed ?? 0) + Math.max(0, Math.min(1, HEART_CAP - heartsOf(m)))
-      if (m.uid === partner.uid) gain(xp, day)
-      // the last level is the partner's to reach: anyone else stops just short of it
-      else if (!m.graduated) m.xp = Math.max(m.xp, Math.min(xpForLevel(graduateAt(stagesOf(m))) - 1, m.xp + xp))
-    }
-    noteHearts(day)
+    learn(line, squad, end, day)
   }
 
   /** What a feat hands over. The Key Stone also starts the Mega road. */
@@ -1669,7 +1749,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     } else if (stakes && gone && gone.day >= STAKES_FROM && dayGap(gone.day, f.day) === 2 && emptyDay(gone)) {
       let leader = 0, wildBack = 0
       const lead = leaderOf(lg.index, lg.slot)
-      if (lead && leagueOpen()) { leader = Math.min(SLIP.leader, lg.max - lg.hp); lg.hp += leader; lg.slipped += leader }
+      if (lead && leagueOpen()) { leader = v24On(f.day) && lg.hp <= 0 ? 0 : Math.min(SLIP.leader, lg.max - lg.hp); lg.hp += leader; lg.slipped += leader } // version 24: a guard worn to nothing stays down
       const w: Wild | null = wild
       if (w && !w.caught) { wildBack = Math.min(v22 ? SLIP_WILD_TICKS : SLIP.wild, w.max - w.hp); w.hp += wildBack }
       // only into the level being worked on: a level reached, an evolution and a graduation stay
@@ -2050,50 +2130,8 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
       }
       result.strike = Math.min(lg.hp, Math.round(strike))
       lg.hp -= result.strike
-      if (lg.hp <= 0) {
-        const l = LEAGUES[lg.index]
-        const gym = isGym(lg.index, lg.slot)
-        const champ = kindAt(lg.index, lg.slot) === 'champion'
-        earn(0, v21 ? (gym ? LEADER_GEMS_V21.gym : LEADER_GEMS_V21.elite) : gym ? GEMS.gym : GEMS.elite)
-        // a badge is won once; a Rematch win pays Battle Points instead, and a Rematch Champion a Legend key
-        if (gym && lg.lap === 0) bump('badges')
-        // the Elite Four and the Champions hand over a Type Plate, once each, never a badge
-        if (!gym && lg.lap === 0 && !v22) {
-          const plate = plateFor(`${lg.index}:${lg.slot}`, platesGot)
-          if (plate) {
-            platesGot.add(plate)
-            hold(`elite:${lg.index}:${lg.slot}`, f.day, `${lineup(l)[lg.slot].name}: ${PLATES[plate].name}`, 0, 0, [[plate, 1]])
-          }
-        }
-        // version 22 (10.1): every Champion hands over a Legend key, on the first lap as well as on the Rematch
-        if (lg.lap > 0 || (v22 && champ)) {
-          bpEarn(REMATCH_BP * (champ ? 5 : 1))
-          if (champ) {
-            const key = v22 ? championKey(lg.lap, lg.index) : REMATCH_KEYS[((lg.lap - 1) * LEAGUES.length + lg.index) % REMATCH_KEYS.length]
-            hold(`rematch:${lg.lap}:${lg.index}`, f.day, lg.lap > 0 ? `Rematch: ${l.name} Champion` : `${l.name} Champion`, 0, 0, [[key, 1]])
-            if (lg.lap > 0) bump('rematch')
-          }
-        }
-        moments.push({ kind: 'gym', day: f.day, league: lg.index, slot: lg.slot })
-        lg.slot++
-        lg.slipped = 0
-        if (lg.slot < lineup(l).length) freshLeader(f.day)
-        if (lg.slot >= lineup(l).length) {
-          earn(0, v21 ? LEADER_GEMS_V21.league : GEMS.league)
-          moments.push({ kind: 'league', day: f.day, league: lg.index })
-          hall.push({
-            league: lg.index, lap: lg.lap, day: f.day, partner: { form: partner.form, shiny: partner.shiny },
-            team: graduates.slice(-5).reverse().map((m) => ({ form: m.form, shiny: m.shiny })),
-            stats: statsOf(facts.slice(0, i + 1)),
-          })
-          if (l.region !== null && lg.lap === 0) lg.beaten++
-          lg.index++
-          lg.slot = 0
-          if (lg.index < LEAGUES.length) freshLeader(f.day)
-          else if (!v13) lg.hp = LEADER_HP
-          reopen(f.day)
-        }
-      }
+      if (v24On(f.day)) lg.carry += Math.max(0, Math.round(strike) - result.strike) // they fall in a battle, not to the day: what is over goes on to the next
+      else if (lg.hp <= 0) leaderFalls(f.day)
     }
 
     // ── the week, the season, quests ──
@@ -2546,6 +2584,9 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
       beaten: lg.beaten,
       slipped: lg.slipped,
       lap: lg.lap,
+      fight: Boolean(last && v24On(last.day)),
+      n: gymNumber({ league: Math.min(lg.index, LEAGUES.length - 1), slot: lg.slot, lap: lg.lap, tries: lg.tries }),
+      tries: lg.tries,
     },
     hall,
     wallet,
