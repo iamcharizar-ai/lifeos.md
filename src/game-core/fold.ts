@@ -15,6 +15,7 @@ import type { DayFacts, HabitFact } from './facts.ts'
 import { edgesOf, joinLevel, leadsOf, PLACE_IDS, placeOpen, readTrip, setupOf, shinyAt, SCOUT, sumTrips, TRIP_BANK, TRIP_GAP, TRIP_WELCOME, tripsOf, v24On, WIND_BANK, WIND_WELCOME, windOf, xpWon, type TripLog, type TripRecord, type Trips } from './trips.ts'
 import { replay, TRIP_BALLS, type Battle } from './battle.ts'
 import { knows } from './moves.ts'
+import { ARENA_COINS, ARENA_PRIZES, ARENAS, arenaFoes, arenaSquadOk, freshArena, isArenaTrip, readArenaNumber, ROUNDS, tradeIn } from './arena.ts'
 import { CARRY, gymNumber, isGymTrip, leaderTeam, LOSS_WEARS, readGymNumber } from './gymfight.ts'
 import { emptyFacets, facetsFull, facetTakes, readFacet, type Facets, type Forging } from './facets.ts'
 import { STAR_ENDURE_MIN, STAR_FOCUS, STAR_FRIENDS, STAR_MAX, STAR_PICKUP, STAR_SHARE, nextStarAt, starOptions, starsFor, SIG_CAP, SIG_CHARM, SIG_FLOW, SIG_FORAGE, SIG_INSIGHT, SIG_POWER, TRAINER_LEVELS, didWork, dreamHearts, sigStrength, signatureOf, trainerLevel, PERKS_V21, hasPerkV21, type PerkV21 } from './bond.ts'
@@ -832,6 +833,8 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
   let caughtToday: Wild | null = null
 
   // the league: who is up, and their HP
+  /** version 24: the Battle Tower and the Battle Factory */
+  const arena = { tower: freshArena(), factory: freshArena() }
   const lg = { index: 0, slot: 0, hp: LEADER_HP, max: LEADER_HP, beaten: 0, slipped: 0, lap: 0, /** version 24: challenges made to this leader, and work done past the last one */ tries: 0, carry: 0 }
   /** what kind of leader stands in a slot: a gym, the Elite Four, or the Champion */
   const kindAt = (league: number, slot: number): 'gym' | 'elite' | 'champion' => {
@@ -1138,10 +1141,34 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
    */
   /** the hearts a ball comes with (a Friend Ball's), for whoever came home in it */
   const ballHearts = (m: Mon, ball: string | null) => { const n = ball ? BALLS[ball]?.hearts ?? 0 : 0; if (n) m.fed = (m.fed ?? 0) + Math.max(0, Math.min(n, HEART_CAP - heartsOf(m))) }
+  /**
+   * A fight in the Tower or the Factory. It must be the run and the round that is next. The first one costs the trip; a loss, or walking out, ends the run.
+   * Nobody learns or is hurt: everyone fights at one level, and a rented Pokemon is not anybody's.
+   */
+  const goArena = (t: TripRecord, day: string) => {
+    const k = readArenaNumber(t.n), s = k && arena[k.id]
+    if (!k || !s || t.way !== 0 || t.pace || k.run !== s.run || k.round !== s.round) return
+    const foes = arenaFoes(k)
+    if (t.foes.length !== foes.length || t.foes.some((f, i) => f.form !== foes[i].form || f.lv !== foes[i].lv)) return
+    if (!arenaSquadOk(k.id, s, t.squad, (e) => [partner, ...queue, ...graduates].some((m) => m.uid === e.uid && (m.form === e.form || m.megas?.includes(e.form))))) return
+    if (k.round === 0) trips.bank--
+    const end = replay(setupOf(t, true), t.acts, () => 0), foe = end.foes[end.fi], won = end.over === 'won'
+    const line: TripLog = { day, n: t.n, place: t.place, kind: 'trainer', how: end.over ?? 'left', squad: [], form: foe.form, lv: foe.lv, fought: [], xp: 0, arena: k }
+    for (const f of end.foes.slice(0, end.fi + 1)) see(f.form, day, false, false)
+    trips.log.push(line)
+    if (won) { line.coins = ARENA_COINS; earn(ARENA_COINS, 0) }
+    const wins = k.round + (won ? 1 : 0)
+    for (const p of ARENA_PRIZES) if (wins >= p.at && s.best < p.at) hold(`arena:${k.id}:${p.at}`, day, `${ARENAS[k.id].name}: ${p.at} in a row`, 0, p.gems, p.items)
+    s.best = Math.max(s.best, wins)
+    if (won && wins < ROUNDS) { s.round = wins; s.squad = t.squad; s.offer = k.id === 'factory' ? foes.map((f) => tradeIn(f, k)) : []; return }
+    if (won) s.clears++
+    s.run++; s.round = 0; s.squad = null; s.offer = []
+  }
   const goTrip = (to: string | undefined, day: string) => {
     const t = readTrip(to)
     // a number already used is the same trip again, or two devices at once: the first stands. A number skipped is a trip that a correction to an
     // earlier day has made void: the ones after it still happened, so they are never held up by it
+    if (t && isArenaTrip(t.n)) { goArena(t, day); return }
     if (!t || (!isGymTrip(t.n) && (t.n < trips.n || t.n > trips.n + TRIP_GAP))) return
     const all = [partner, ...queue, ...graduates]
     if (new Set(t.squad.map((e) => e.uid)).size !== t.squad.length) return
@@ -2657,6 +2684,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     row,
     ring,
     trips: {
+      arena,
       on: Boolean(last && v24On(last.day)), bank: Math.max(0, trips.bank), n: trips.n, from: trips.from, at: trips.at, reach: trips.reach, wind: { bank: Math.max(0, wind.bank), today: wind.today, week: wind.days.length }, open: PLACE_IDS.filter((b) => placeOpen(b, inv, trips.reach)),
       best: Math.max(...[partner, ...queue, ...graduates].map((m) => levelOf(m.xp))), badges: badgesNow(),
       edges: edgesOf(facts[facts.length - 1]), log: trips.log,

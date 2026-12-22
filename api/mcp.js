@@ -17302,10 +17302,124 @@ function replay(setup, acts, have) {
 /** Did cardio happen: yes, no, or not known (no reading that day, which is never a "no"). */
 const ranOn = (f) => typeof f.body?.cardioMin === "number" ? f.body.cardioMin >= 15 : null;
 //#endregion
+//#region src/game-core/arena.ts
+const ARENAS = {
+	tower: {
+		name: "Battle Tower",
+		line: "Your three, seven floors, no changes.",
+		place: "plain",
+		badges: 3
+	},
+	factory: {
+		name: "Battle Factory",
+		line: "None of them are yours. Make it work.",
+		place: "steel",
+		badges: 5
+	}
+};
+const ARENA_IDS = Object.keys(ARENAS);
+/** One-time prizes, by the most fights won in one run. */
+const ARENA_PRIZES = [
+	{
+		at: 3,
+		gems: 10,
+		items: [["rare-candy", 2]]
+	},
+	{
+		at: 5,
+		gems: 15,
+		items: [["ultra-ball", 5]]
+	},
+	{
+		at: 7,
+		gems: 30,
+		items: [["comet-shard", 1]]
+	}
+];
+const ARENA_N = 1e10;
+const isArenaTrip = (n) => n >= ARENA_N;
+function readArenaNumber(n) {
+	if (!isArenaTrip(n)) return null;
+	const x = n - ARENA_N, id = ARENA_IDS[Math.floor(x / 1e9)], round = x % 10;
+	return id && round < 7 ? {
+		id,
+		run: Math.floor(x % 1e9 / 10),
+		round
+	} : null;
+}
+const bulk$1 = (id) => baseOf(id).reduce((a, b) => a + b, 0);
+/** Everyone who turns up here: whole species, no legends, no passing forms, weakest first. */
+let field = null;
+const everyone = () => field ??= Object.keys(SPECIES).filter((id) => {
+	const s = SPECIES[id];
+	return !s.f && (SPECIES[s.b ?? id] ?? s).r !== "L" && !s.e;
+}).map((id) => ({
+	id,
+	b: bulk$1(id)
+})).sort((a, b) => a.b - b.b || (a.id < b.id ? -1 : 1));
+/** `n` of them within these strengths, no two of one type first. */
+function draw(seed, n, lo, hi) {
+	const r = rng(seed), pool = everyone().filter((x) => x.b >= lo && x.b <= hi).map((x) => x.id), out = [];
+	while (out.length < n && pool.length) {
+		const fresh = pool.filter((id) => !out.some((o) => SPECIES[o].t === SPECIES[id].t)), from = fresh.length ? fresh : pool;
+		const id = from[Math.floor(r() * from.length)];
+		out.push(id);
+		pool.splice(pool.indexOf(id), 1);
+	}
+	return out;
+}
+const at = (form, uid) => ({
+	uid,
+	form,
+	lv: 50,
+	kit: kitOf(form, 50)
+});
+/** Who waits on this floor: stronger as you climb, and the Frontier Brain on the last. */
+function arenaFoes(k) {
+	const last = k.round === 6, lo = last ? 345 : 205 + k.round * 20, hi = last ? 420 : 268 + k.round * 20;
+	return draw(`arena:${k.id}:${k.run}:${k.round}`, 3, lo, hi).map((f, i) => at(f, `foe-${i}`));
+}
+/** The six on the Factory's shelf for this run. */
+const rentals = (run) => draw(`rent:${run}`, 6, 270, 350).map((f, i) => at(f, `rent-${i}`));
+/** The Hoenn Brain of each, as the Symbols name them. */
+const brainOf = (id) => ({
+	tower: "Anabel",
+	factory: "Noland"
+})[id];
+/** One of the legends: a squad may hold one of them, no more, or the Tower is no contest. */
+const isLegend = (form) => {
+	const s = SPECIES[form];
+	return ((s?.f ? SPECIES[SPECIES[s.f]?.b ?? s.f] : void 0) ?? SPECIES[s?.b ?? form] ?? s)?.r === "L";
+};
+const freshArena = () => ({
+	run: 0,
+	round: 0,
+	best: 0,
+	clears: 0,
+	squad: null,
+	offer: []
+});
+const same = (a, b) => a.length === b.length && a.every((x) => b.some((y) => y.uid === x.uid && y.form === x.form));
+/** May these three go into this fight? The same as before, in any order; in the Factory, one of them may be new. `mine`: whether a Pokemon is the player's. */
+function arenaSquadOk(id, s, squad, mine) {
+	if (squad.length !== 3 || new Set(squad.map((e) => e.uid)).size !== 3 || squad.some((e) => e.lv !== 50)) return false;
+	if (squad.filter((e) => isLegend(e.form)).length > 1) return false;
+	if (id === "tower") return s.squad ? same(squad, s.squad) : squad.every(mine);
+	if (!s.squad) return squad.every((e) => rentals(s.run).some((r) => r.uid === e.uid && r.form === e.form));
+	const kept = squad.filter((e) => s.squad.some((x) => x.uid === e.uid && x.form === e.form)), fresh = squad.filter((e) => !kept.includes(e));
+	return fresh.length <= 1 && fresh.every((e) => s.offer.some((x) => x.uid === e.uid && x.form === e.form));
+}
+/** One of the beaten, as it would join: it needs a name of its own that no later trade can repeat. */
+const tradeIn = (e, k) => ({
+	...e,
+	uid: `won-${k.round}-${e.uid}`
+});
+//#endregion
 //#region src/game-core/gymfight.ts
 const GYM_N = 1e6;
 const SLOTS = 16, TRIES = 1e3;
-const isGymTrip = (n) => n >= GYM_N;
+/** Below the Frontier's numbers (arena.ts). */
+const isGymTrip = (n) => n >= 1e6 && n < 1e10;
 const gymNumber = (g) => GYM_N + ((g.lap * LEAGUES.length + g.league) * SLOTS + g.slot) * TRIES + g.tries % TRIES;
 function readGymNumber(n) {
 	if (!isGymTrip(n)) return null;
@@ -17795,6 +17909,21 @@ function leadsOf(place, n, w, far = false) {
 			},
 			foes: gymFoes(g, w.best, w.guard ?? 0)
 		}] : [];
+	}
+	if (isArenaTrip(n)) {
+		const k = readArenaNumber(n);
+		if (!k) return [];
+		const t = TRAINERS[Math.floor(rng(`arena-who:${n}`)() * TRAINERS.length)];
+		return [{
+			kind: "trainer",
+			rarity: "C",
+			trainer: k.round === 6 ? {
+				name: brainOf(k.id),
+				art: "acetrainer",
+				says: ""
+			} : t,
+			foes: arenaFoes(k)
+		}];
 	}
 	const r = rng(`trip:${n}:${place}`);
 	const folk = placeFolk(place).filter((id) => (SPECIES[id].g ?? 9) <= w.regions);
@@ -18737,6 +18866,11 @@ function foldGame(facts, opts = {}) {
 	/** the wild Pokemon in front of you, and the one caught today if there was one */
 	let wild = null;
 	let caughtToday = null;
+	/** version 24: the Battle Tower and the Battle Factory */
+	const arena = {
+		tower: freshArena(),
+		factory: freshArena()
+	};
 	const lg = {
 		index: 0,
 		slot: 0,
@@ -19179,8 +19313,62 @@ function foldGame(facts, opts = {}) {
 		const n = ball ? BALLS[ball]?.hearts ?? 0 : 0;
 		if (n) m.fed = (m.fed ?? 0) + Math.max(0, Math.min(n, HEART_CAP - heartsOf(m)));
 	};
+	/**
+	* A fight in the Tower or the Factory. It must be the run and the round that is next. The first one costs the trip; a loss, or walking out, ends the run.
+	* Nobody learns or is hurt: everyone fights at one level, and a rented Pokemon is not anybody's.
+	*/
+	const goArena = (t, day) => {
+		const k = readArenaNumber(t.n), s = k && arena[k.id];
+		if (!k || !s || t.way !== 0 || t.pace || k.run !== s.run || k.round !== s.round) return;
+		const foes = arenaFoes(k);
+		if (t.foes.length !== foes.length || t.foes.some((f, i) => f.form !== foes[i].form || f.lv !== foes[i].lv)) return;
+		if (!arenaSquadOk(k.id, s, t.squad, (e) => [
+			partner,
+			...queue,
+			...graduates
+		].some((m) => m.uid === e.uid && (m.form === e.form || m.megas?.includes(e.form))))) return;
+		if (k.round === 0) trips.bank--;
+		const end = replay(setupOf(t, true), t.acts, () => 0), foe = end.foes[end.fi], won = end.over === "won";
+		const line = {
+			day,
+			n: t.n,
+			place: t.place,
+			kind: "trainer",
+			how: end.over ?? "left",
+			squad: [],
+			form: foe.form,
+			lv: foe.lv,
+			fought: [],
+			xp: 0,
+			arena: k
+		};
+		for (const f of end.foes.slice(0, end.fi + 1)) see(f.form, day, false, false);
+		trips.log.push(line);
+		if (won) {
+			line.coins = 45;
+			earn(45, 0);
+		}
+		const wins = k.round + (won ? 1 : 0);
+		for (const p of ARENA_PRIZES) if (wins >= p.at && s.best < p.at) hold(`arena:${k.id}:${p.at}`, day, `${ARENAS[k.id].name}: ${p.at} in a row`, 0, p.gems, p.items);
+		s.best = Math.max(s.best, wins);
+		if (won && wins < 7) {
+			s.round = wins;
+			s.squad = t.squad;
+			s.offer = k.id === "factory" ? foes.map((f) => tradeIn(f, k)) : [];
+			return;
+		}
+		if (won) s.clears++;
+		s.run++;
+		s.round = 0;
+		s.squad = null;
+		s.offer = [];
+	};
 	const goTrip = (to, day) => {
 		const t = readTrip(to);
+		if (t && isArenaTrip(t.n)) {
+			goArena(t, day);
+			return;
+		}
 		if (!t || !isGymTrip(t.n) && (t.n < trips.n || t.n > trips.n + 60)) return;
 		const all = [
 			partner,
@@ -21309,6 +21497,7 @@ function foldGame(facts, opts = {}) {
 		row,
 		ring,
 		trips: {
+			arena,
 			on: Boolean(last && v24On(last.day)),
 			bank: Math.max(0, trips.bank),
 			n: trips.n,

@@ -16,7 +16,8 @@ import type { Entrant } from './battle.ts'
 export const GYM_N = 1_000_000
 const SLOTS = 16, TRIES = 1000
 export interface GymKey { league: number; slot: number; lap: number; tries: number }
-export const isGymTrip = (n: number): boolean => n >= GYM_N
+/** Below the Frontier's numbers (arena.ts). */
+export const isGymTrip = (n: number): boolean => n >= GYM_N && n < 10_000_000_000
 export const gymNumber = (g: GymKey): number => GYM_N + ((g.lap * LEAGUES.length + g.league) * SLOTS + g.slot) * TRIES + (g.tries % TRIES)
 export function readGymNumber(n: number): GymKey | null {
   if (!isGymTrip(n)) return null

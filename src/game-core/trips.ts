@@ -7,6 +7,7 @@ import { FREE_PLACE, PLACE_INFO, placeFolk, sceneItem, type Biome } from './plac
 import { EDGE_IDS, STAYS, type Edge, type Entrant, type Setup } from './battle.ts'
 import { ranOn } from './fitness.ts'
 import { SPECIES } from './species.ts'
+import { arenaFoes, brainOf, isArenaTrip, readArenaNumber, ROUNDS, type ArenaId, type ArenaState } from './arena.ts'
 import { gymFoes, gymLeader, isGymTrip, lessonOf, readGymNumber } from './gymfight.ts'
 import { BERRY_OF, rng } from './economy.ts'
 import { SHINY_ODDS_WORN, type Rarity } from './rules.ts'
@@ -127,6 +128,12 @@ export function leadsOf(place: Biome, n: number, w: TripWorld, far = false): Lea
     const g = readGymNumber(n)!, l = gymLeader(g)
     return l ? [{ kind: 'trainer', rarity: 'C', trainer: { name: l.name, art: l.sprite, says: '' }, foes: gymFoes(g, w.best, w.guard ?? 0) }] : []
   }
+  if (isArenaTrip(n)) {
+    const k = readArenaNumber(n)
+    if (!k) return []
+    const t = TRAINERS[Math.floor(rng(`arena-who:${n}`)() * TRAINERS.length)]
+    return [{ kind: 'trainer', rarity: 'C', trainer: k.round === ROUNDS - 1 ? { name: brainOf(k.id), art: 'acetrainer', says: '' } : t, foes: arenaFoes(k) }]
+  }
   const r = rng(`trip:${n}:${place}`)
   const folk = placeFolk(place).filter((id) => (SPECIES[id].g ?? 9) <= w.regions)
   const pool = folk.length ? folk : placeFolk(FREE_PLACE).filter((id) => (SPECIES[id].g ?? 9) <= w.regions)
@@ -214,6 +221,6 @@ export function setupOf(t: TripRecord, trainer: boolean): Setup {
 export const placeName = (b: Biome): string => ROUTES[b].name
 export { PLACE_INFO, STAYS, type Biome }
 
-export interface TripLog { day: string; n: number; /** a gym leader's challenge: how many of theirs went down, of how many, and the share of HP the one standing had left */ gym?: { league: number; slot: number; down: number; of: number; left: number }; place: Biome; pace?: Pace; /** the places whose roads this trip found */ found?: Biome[]; kind: LeadKind | 'here'; form?: string; shiny?: boolean; lv?: number; how: 'caught' | 'won' | 'lost' | 'fled' | 'left' | 'found'; squad: string[]; fought: string[]; xp: number; coins?: number; item?: string; count?: number; /** the Pokemon caught, or the one it became hearts for */ uid?: string }
+export interface TripLog { day: string; n: number; /** a fight in the Battle Frontier (arena.ts) */ arena?: { id: ArenaId; run: number; round: number }; /** a gym leader's challenge: how many of theirs went down, of how many, and the share of HP the one standing had left */ gym?: { league: number; slot: number; down: number; of: number; left: number }; place: Biome; pace?: Pace; /** the places whose roads this trip found */ found?: Biome[]; kind: LeadKind | 'here'; form?: string; shiny?: boolean; lv?: number; how: 'caught' | 'won' | 'lost' | 'fled' | 'left' | 'found'; squad: string[]; fought: string[]; xp: number; coins?: number; item?: string; count?: number; /** the Pokemon caught, or the one it became hearts for */ uid?: string }
 /** What the screens read (game.trips). */
-export interface Trips { on: boolean; bank: number; n: number; from: Partial<Record<TripSource, number>>; at: Partial<Record<Biome, number>>; /** trips from each place as its roads count them: a second wind spent on the roads counts as SCOUT */ reach: Partial<Record<Biome, number>>; /** second winds waiting, today's, and how many days of the last seven gave one */ wind: { bank: number; today: number; week: number }; open: Biome[]; best: number; badges: number; edges: Edge[]; log: TripLog[] }
+export interface Trips { on: boolean; /** where each Frontier run stands */ arena: Record<ArenaId, ArenaState>; bank: number; n: number; from: Partial<Record<TripSource, number>>; at: Partial<Record<Biome, number>>; /** trips from each place as its roads count them: a second wind spent on the roads counts as SCOUT */ reach: Partial<Record<Biome, number>>; /** second winds waiting, today's, and how many days of the last seven gave one */ wind: { bank: number; today: number; week: number }; open: Biome[]; best: number; badges: number; edges: Edge[]; log: TripLog[] }
