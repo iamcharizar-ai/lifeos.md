@@ -4,7 +4,8 @@
 // favour needs is counted from the trips themselves, so it cannot be claimed, only done; only handing something over is a choice of its own.
 // The night's find needs no band and no good sleep. A well-slept night adds a little to it, and an unmeasured one takes nothing away.
 import { BERRY_OF, rng } from './economy.ts'
-import type { Biome } from './places.ts'
+import { placeFolk, type Biome } from './places.ts'
+import { SPECIES } from './species.ts'
 
 export type TownId = 'dewfall' | 'halt' | 'gate'
 export type Service = 'mart' | 'lab' | 'nursery' | 'garden' | 'gym' | 'boss' | 'forge' | 'frontier'
@@ -23,10 +24,17 @@ export interface TownState { done: number; now: Favour | null; /** the day the l
 export const FRIEND_AT = 5
 const TYPES = ['Water', 'Fire', 'Grass', 'Electric', 'Bug', 'Flying', 'Rock', 'Ghost', 'Psychic', 'Normal']
 const THANKS: [string, number][] = [['great-ball', 3], ['rare-candy', 1], ['quick-ball', 2], ['timer-ball', 2], ['ultra-ball', 2]]
+/** The types a town may ask to see: those with somebody of the first region living where you can already go. Asked for a Fire type before any place that has one is
+ *  open, a town would have nothing else to say for weeks. */
+const typesIn = (open: readonly Biome[]): string[] => {
+  const live = new Set(open.flatMap((b) => placeFolk(b)).filter((id) => SPECIES[id].g === 1).flatMap((id) => [SPECIES[id].t, SPECIES[id].t2]))
+  const can = TYPES.filter((t) => live.has(t))
+  return can.length ? can : ['Normal']
+}
 /** The next thing asked, from places you can already reach. Each town leans its own way: the village asks for news and berries, the halt for fights, the gate for both. */
 export function askFor(town: TownId, i: number, open: readonly Biome[], day: string): Favour {
   const r = rng(`favour:${town}:${i}`), lean: Record<TownId, FavourKind[]> = { dewfall: ['visit', 'give', 'meet', 'visit', 'give'], halt: ['win', 'bring', 'visit', 'win', 'meet'], gate: ['bring', 'win', 'visit', 'give', 'bring'] }
-  const kind = lean[town][i % 5], place = open[Math.floor(r() * open.length)] ?? 'meadow', type = TYPES[Math.floor(r() * TYPES.length)], berries = Object.values(BERRY_OF), item = berries[Math.floor(r() * berries.length)]
+  const kind = lean[town][i % 5], place = open[Math.floor(r() * open.length)] ?? 'meadow', kinds = kind === 'bring' ? typesIn(open) : TYPES, type = kinds[Math.floor(r() * kinds.length)], berries = Object.values(BERRY_OF), item = berries[Math.floor(r() * berries.length)]
   const need = kind === 'visit' ? 2 : kind === 'give' ? 3 : kind === 'win' ? 2 : kind === 'bring' ? 2 : 2, thanks = THANKS[Math.floor(r() * THANKS.length)]
   return { town, i, kind, need, have: 0, from: day, coins: 90 + 10 * Math.floor(r() * 7), items: [thanks], ...(kind === 'visit' || kind === 'meet' ? { place } : {}), ...(kind === 'bring' ? { type } : {}), ...(kind === 'give' ? { item } : {}) }
 }
