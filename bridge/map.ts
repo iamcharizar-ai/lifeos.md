@@ -5,12 +5,13 @@
 // the raw API into. So the same mapping serves the server sync and the PC
 // script, and can be tested without a band or a Google sign-in. 64-bit
 // numbers arrive as strings, so everything goes through num().
+import { exerciseDays, type Session, type Span } from './cardio.ts'
 import { recovery, sleepScoreOn, type VitalsDay, type VitalsState } from './model.ts'
 
 type Point = Record<string, unknown>
 export type Simple = { dataPoints?: Point[] } | null | undefined
 export type SimpleSet = Partial<Record<Kind, Simple>>
-export type Kind = 'steps' | 'distance' | 'calories' | 'zoneMinutes' | 'hydration' | 'nutrition' | 'sleep' | 'restingHr' | 'hrv' | 'spo2' | 'respRate' | 'tempDev' | 'vo2max' | 'weight'
+export type Kind = 'steps' | 'distance' | 'calories' | 'zoneMinutes' | 'hydration' | 'nutrition' | 'sleep' | 'restingHr' | 'hrv' | 'spo2' | 'respRate' | 'tempDev' | 'vo2max' | 'weight' | 'exercise'
 export type DayPayload = { [K in keyof VitalsDay]?: VitalsDay[K] }
 
 const num = (v: unknown): number | undefined => {
@@ -43,7 +44,7 @@ const put = (out: Record<string, DayPayload>, day: unknown, fields: Record<strin
 }
 
 /** day → vitals payload. A day or field the band did not report is absent, never 0. */
-export function toVitals(res: SimpleSet): Record<string, DayPayload> {
+export function toVitals(res: SimpleSet, strong: readonly Span[] = []): Record<string, DayPayload> {
   const out: Record<string, DayPayload> = {}
 
   // rollups: { date, countSum | millimetersSum | kcalSum | ... }
@@ -108,6 +109,9 @@ export function toVitals(res: SimpleSet): Record<string, DayPayload> {
     lastAt[day] = time
     put(out, day, { weightKg: round(g / 1000, 2) })
   }
+
+  // exercise: a day's sessions, each counted once (cardio.ts)
+  for (const [day, d] of Object.entries(exerciseDays(points(res.exercise) as unknown as Session[], strong))) put(out, day, { ...d })
   return out
 }
 
@@ -129,6 +133,8 @@ export function queries(from: string, to: string): Record<Kind, string[]> {
     tempDev: ['data', 'daily-sleep-temperature-derivations', 'list', ...range],
     vo2max: ['data', 'daily-vo2-max', 'list', ...range],
     weight: ['data', 'weight', 'list', ...range],
+    // raw: the CLI's simplified form is not documented, so sync.mjs reads the API's own shape, as the server does
+    exercise: ['data', 'exercise', 'list', '--raw', ...range],
   }
 }
 
@@ -155,7 +161,7 @@ export function rowsToWrite(days: Record<string, DayPayload>, known: VitalsState
     const r = recovery(merged, day)
     if (r !== null) full.recovery = r
     const before = { ...known.days[day], ...knownScores[day] } as Record<string, unknown>
-    const changed = Object.fromEntries(Object.entries(full).filter(([k, v]) => before[k] !== v))
+    const changed = Object.fromEntries(Object.entries(full).filter(([k, v]) => (before[k] ?? null) !== (v ?? null)))
     if (Object.keys(changed).length) out[day] = changed as Scored
   }
   return out

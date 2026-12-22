@@ -6,6 +6,7 @@
 // Shapes follow the API's discovery document (health.googleapis.com, v4):
 //   POST users/me/dataTypes/{type}/dataPoints:dailyRollUp   { range: { start, end } }  → { rollupDataPoints }
 //   GET  users/me/dataTypes/{type}/dataPoints?filter=...                               → { dataPoints, nextPageToken }
+import { sessionOf } from './cardio.ts'
 import type { Kind, Simple, SimpleSet } from './map.ts'
 
 export const HEALTH_BASE = 'https://health.googleapis.com/v4'
@@ -29,6 +30,8 @@ interface Source {
   field?: string
   /** the API refuses a longer range for this type */
   maxDays?: number
+  /** the most records the API puts on one page of a list, when it is not the usual thousand */
+  pageSize?: number
 }
 
 export const SOURCES: Record<Kind, Source> = {
@@ -46,6 +49,7 @@ export const SOURCES: Record<Kind, Source> = {
   tempDev: { type: 'daily-sleep-temperature-derivations', how: 'list', field: 'daily_sleep_temperature_derivations.date' },
   vo2max: { type: 'daily-vo2-max', how: 'list', field: 'daily_vo2_max.date' },
   weight: { type: 'weight', how: 'list', field: 'weight.sample_time.civil_time' },
+  exercise: { type: 'exercise', how: 'list', field: 'exercise.interval.civil_start_time', pageSize: 25 },
 }
 export const KINDS = Object.keys(SOURCES) as Kind[]
 
@@ -70,7 +74,7 @@ export function requestFor(kind: Kind, from: string, to: string, pageToken?: str
   const parent = `${base}/users/me/dataTypes/${s.type}/dataPoints`
   if (s.how === 'rollup')
     return { url: `${parent}:dailyRollUp`, method: 'POST', body: JSON.stringify({ range: { start: civil(start), end: civil(end) }, windowSizeDays: 1, ...(pageToken ? { pageToken } : {}) }) }
-  const q = new URLSearchParams({ filter: `${s.field} >= "${start}" AND ${s.field} < "${end}"`, pageSize: '1000' })
+  const q = new URLSearchParams({ filter: `${s.field} >= "${start}" AND ${s.field} < "${end}"`, pageSize: String(s.pageSize ?? 1000) })
   if (pageToken) q.set('pageToken', pageToken)
   return { url: `${parent}?${q}`, method: 'GET' }
 }
@@ -144,6 +148,8 @@ export function simplify(kind: Kind, raw: unknown): Simple {
     }
   }
   const rows = Array.isArray(r.dataPoints) ? (r.dataPoints as unknown[]) : []
+  // reduced to type, times and distance here, before anything else sees it: notes and heart rate go no further
+  if (kind === 'exercise') return { dataPoints: rows.flatMap((row) => { const s = sessionOf(row); return s ? [s as unknown as Obj] : [] }) }
   return {
     dataPoints: rows.map((row) => {
       const o = obj(row)

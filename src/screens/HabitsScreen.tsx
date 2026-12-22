@@ -12,6 +12,9 @@ import * as kit from '../ui-kit/motion.js'
 import { TIERS, TIER_XP, domainOf, type Habit, type Tier } from '../config/habits'
 import { dateISO, streakFor, type Ticks } from '../lib/store'
 import { PartnerStrip } from '../components/PartnerStrip'
+import { ConditionCard } from '../components/ConditionCard'
+import type { DayFacts } from '../game-core/facts.ts'
+import type { ExerciseDay } from '../game-core/events.ts'
 import { nameOf, type Game } from '../game-core/fold.ts'
 import { SLEEP_HABIT, TAGS, tierXp, type Tag } from '../game-core/rules.ts'
 import { ArborHead, ArborSkills, GuitarTile, PillarTile, SleepTile, StrongTile, type LinkedCtx } from '../components/LinkedTiles'
@@ -600,6 +603,8 @@ export function HabitsScreen({
   ticks,
   today,
   game,
+  facts,
+  exercise,
   actions,
   linked,
   weekly,
@@ -611,6 +616,9 @@ export function HabitsScreen({
   ticks: Ticks
   today: string
   game: Game
+  facts: DayFacts[]
+  /** day -> exercise recorded in Google Health */
+  exercise: Record<string, ExerciseDay>
   actions: HabitActions
   linked: LinkedCtx
   /** month-end review + Sunday reset — the not-every-day blocks */
@@ -704,6 +712,7 @@ export function HabitsScreen({
   return (
     <div className="space-y-4">
       <PartnerStrip game={game} />
+      <ConditionCard facts={facts} exercise={exercise} today={today} />
 
       {weekly.reviews.length>0 && <details className="neo-card px-3">
         <summary className="cursor-pointer py-3 text-sm font-bold">

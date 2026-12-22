@@ -44,13 +44,25 @@ export interface VitalsDay {
   /** water logged in Google Health that day, millilitres (what Life OS's Water tile fills from) */
   waterMl?: number
   foodLogged?: number
+  /** recorded cardio sessions that began this day (cardio.ts): minutes without the pauses, how many, metres where a distance was recorded */
+  cardioMin?: number
+  cardioN?: number
+  cardioM?: number
+  /** what they were, a word each: "run cycle" */
+  cardioKinds?: string
+  /** a walk recorded on purpose: neither cardio nor plain steps */
+  walkMin?: number
+  mixedMin?: number
+  /** recorded under a name that says nothing ("Workout") */
+  unsortedMin?: number
 }
 
 export const NUMERIC: (keyof VitalsDay)[] = [
   'sleepMin', 'awakeMin', 'deepMin', 'remMin', 'lightMin', 'steps', 'distanceM', 'kcal', 'zoneMin',
   'restingHr', 'hrv', 'spo2', 'respRate', 'tempDev', 'vo2max', 'weightKg', 'waterMl', 'foodLogged',
+  'cardioMin', 'cardioN', 'cardioM', 'walkMin', 'mixedMin', 'unsortedMin',
 ]
-const TEXT: (keyof VitalsDay)[] = ['bed', 'wake']
+const TEXT: (keyof VitalsDay)[] = ['bed', 'wake', 'cardioKinds']
 
 export interface VitalsState {
   days: Record<string, VitalsDay>

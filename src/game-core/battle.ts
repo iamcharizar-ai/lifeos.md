@@ -328,10 +328,20 @@ export function step(prev: Battle, act: string): { next: Battle; beats: Beat[]; 
   return { next: b, beats, ok: true }
 }
 
-/** The whole battle from its choices. A choice that cannot be made is passed over. Ending with nothing decided counts as leaving. */
-export function replay(setup: Setup, acts: readonly string[]): Battle {
+/** What a choice takes out of the Bag, if anything. */
+export const itemOf = (act: string): string | null => (act.startsWith('b:') || act.startsWith('e:') ? act.slice(2) : null)
+/**
+ * The whole battle from its choices. A choice that cannot be made is passed over. Ending with nothing decided counts as leaving.
+ * `have`: how many of an item there were as the trip set out. A ball or a berry that was not there (spent on another device in the meantime)
+ * is a choice that cannot be made: it catches nothing, and the Bag never pays for what it did not hold.
+ */
+export function replay(setup: Setup, acts: readonly string[], have?: (id: string) => number): Battle {
   let b = begin(setup)
-  for (const a of acts) b = step(b, a).next
+  for (const a of acts) {
+    const id = have ? itemOf(a) : null
+    if (id && b.spent.filter((x) => x === id).length >= have!(id)) continue
+    b = step(b, a).next
+  }
   return b.over ? b : { ...b, over: 'left' }
 }
 export const statusName = (s: Status): string => STATUS_NAME[s]

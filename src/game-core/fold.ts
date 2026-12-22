@@ -12,8 +12,8 @@
 import { maxChoices, prizes, summonForm, type MaxChoice } from './special.ts'
 import { chosen, chargeOf, weeklyMoves, MOVES, type Technique } from './techniques.ts'
 import type { DayFacts, HabitFact } from './facts.ts'
-import { edgesOf, joinLevel, leadsOf, PLACE_IDS, placeOpen, readTrip, setupOf, shinyAt, sumTrips, TRIP_BANK, TRIP_WELCOME, tripsOf, v24On, xpWon, type TripLog, type Trips } from './trips.ts'
-import { replay } from './battle.ts'
+import { edgesOf, joinLevel, leadsOf, PLACE_IDS, placeOpen, readTrip, setupOf, shinyAt, SCOUT, sumTrips, TRIP_BANK, TRIP_GAP, TRIP_WELCOME, tripsOf, v24On, WIND_BANK, WIND_WELCOME, windOf, xpWon, type TripLog, type Trips } from './trips.ts'
+import { replay, TRIP_BALLS } from './battle.ts'
 import { knows } from './moves.ts'
 import { STAR_ENDURE_MIN, STAR_FOCUS, STAR_FRIENDS, STAR_MAX, STAR_PICKUP, STAR_SHARE, nextStarAt, starOptions, starsFor, SIG_CAP, SIG_CHARM, SIG_FLOW, SIG_FORAGE, SIG_INSIGHT, SIG_POWER, TRAINER_LEVELS, didWork, dreamHearts, sigStrength, signatureOf, trainerLevel, PERKS_V21, hasPerkV21, type PerkV21 } from './bond.ts'
 import { addDays } from './facts.ts'
@@ -589,7 +589,9 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
   let sigToday: Game['sigToday'] = { insight: 0, charm: 0, forage: null, dream: 0 }
   const heartsOf = (m: Mon): number => (m.together ?? 0) + (m.fed ?? 0)
   // ── version 24: expeditions ──
-  const trips = { begun: false, bank: 0, n: 0, from: {} as Trips['from'], at: {} as Trips['at'], log: [] as TripLog[] }
+  const trips = { begun: false, bank: 0, n: 0, from: {} as Trips['from'], at: {} as Trips['at'], reach: {} as Trips['at'], log: [] as TripLog[] }
+  /** version 24: second winds (core/trips.ts): what is left, today's, and the days that gave one */
+  const wind = { bank: 0, today: 0, days: [] as string[] }
   const bpEarn = (n: number) => { if (v22On(teamDay)) return; wallet.bp += n; wallet.bpToday += n } // version 22: no Battle Points
   const inv: Record<string, number> = {}
   const sold = new Set<string>()
@@ -1011,9 +1013,12 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     if (twin) twin.fed = (twin.fed ?? 0) + Math.max(0, Math.min(DUPE_HEARTS, HEART_CAP - heartsOf(twin)))
     return twin
   }
+  /** the one of its line already here, when the last catch by the camp was a second copy */
+  let lastTwin: Mon | null = null
   /** The wild Pokemon is caught: into the Box, and the next one appears tomorrow. */
   const catchWild = (w: Wild, day: string, shiny: boolean, ball: Ball, how: 'perfect' | 'worn' | 'ball', thrown?: string): Mon => {
-    const mon = keep(w.form, day, shiny, ball, how, thrown).mon
+    const { mon, twin } = keep(w.form, day, shiny, ball, how, thrown)
+    lastTwin = twin
     caughtToday = { ...w, hp: 0, shiny, caught: true }
     wild = null
     return mon
@@ -1039,29 +1044,38 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
    * Version 24: a trip, as the ledger recorded it. The battle is run again here from its choices, and this is the only place it pays.
    * A trip already made stands even if a habit behind it is unticked later: the count goes below nothing and the next ones pay it back.
    */
+  /** the hearts a ball comes with (a Friend Ball's), for whoever came home in it */
+  const ballHearts = (m: Mon, ball: string | null) => { const n = ball ? BALLS[ball]?.hearts ?? 0 : 0; if (n) m.fed = (m.fed ?? 0) + Math.max(0, Math.min(n, HEART_CAP - heartsOf(m))) }
   const goTrip = (to: string | undefined, day: string) => {
     const t = readTrip(to)
-    if (!t || t.n !== trips.n) return
+    // a number already used is the same trip again, or two devices at once: the first stands. A number skipped is a trip that a correction to an
+    // earlier day has made void: the ones after it still happened, so they are never held up by it
+    if (!t || t.n < trips.n || t.n > trips.n + TRIP_GAP) return
     const all = [partner, ...queue, ...graduates]
-    const squad = t.squad.map((e) => all.find((m) => m.uid === e.uid))
-    if (squad.some((m) => !m) || new Set(t.squad.map((e) => e.uid)).size !== t.squad.length) return
+    if (new Set(t.squad.map((e) => e.uid)).size !== t.squad.length) return
+    const squad = t.squad.flatMap((e) => all.find((m) => m.uid === e.uid) ?? [])
+    if (!squad.length) return
     // which kind of way it was depends only on its number and its place, so any world gives the same answer
-    const lead = t.way === 'here' ? null : leadsOf(t.place, t.n, { regions, badges: 0, own: () => false, best: 1 })[t.way]
+    const lead = t.way === 'here' ? null : leadsOf(t.place, t.n, { regions, badges: 0, own: () => false, best: 1 }, t.pace === 'far')[t.way]
     const kind = lead?.kind ?? 'here'
     if (kind !== 'find' && t.foes.length === 0) return
-    trips.n++
+    trips.n = t.n + 1
     trips.bank--
+    if (t.pace) wind.bank--
     trips.at[t.place] = (trips.at[t.place] ?? 0) + 1
+    const shut = PLACE_IDS.filter((b) => !placeOpen(b, inv, trips.reach))
+    trips.reach[t.place] = (trips.reach[t.place] ?? 0) + (t.pace === 'roads' ? SCOUT : 1)
+    const opened = shut.filter((b) => placeOpen(b, inv, trips.reach))
     bump('trips')
-    const line: TripLog = { day, n: t.n, place: t.place, kind, how: 'found', squad: t.squad.map((e) => e.uid), fought: [], xp: 0 }
+    const line: TripLog = { day, n: t.n, place: t.place, kind, how: 'found', squad: t.squad.map((e) => e.uid), fought: [], xp: 0, ...(t.pace ? { pace: t.pace } : {}), ...(opened.length ? { found: opened } : {}) }
     trips.log.push(line)
-    for (const m of squad) m!.trips = (m!.trips ?? 0) + 1
+    for (const m of squad) m.trips = (m.trips ?? 0) + 1
     if (kind === 'find') {
       if (lead!.item) { inv[lead!.item] = (inv[lead!.item] ?? 0) + (lead!.n ?? 1); line.item = lead!.item; line.count = lead!.n ?? 1 }
       if (lead!.coins) { earn(lead!.coins, 0); line.coins = lead!.coins }
       return
     }
-    const end = replay(setupOf(t, kind === 'trainer'), t.acts)
+    const end = replay(setupOf(t, kind === 'trainer'), t.acts, (id) => (id === 'poke-ball' ? TRIP_BALLS : inv[id] ?? 0))
     const foe = end.foes[0], won = end.over === 'won' || end.over === 'caught'
     line.how = end.over ?? 'left'
     line.form = foe.form
@@ -1073,24 +1087,26 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     if (kind === 'trainer') { if (won) { line.coins = 60 + Math.max(...end.foes.map((f) => f.lv)) * 4; earn(line.coins, 0); bump('trainers') } }
     else if (kind === 'here') {
       const w: Wild | null = wild
-      if (w && !w.caught && w.form === foe.form) {
-        if (end.over === 'caught') { const mon = catchWild(w, day, w.shiny, ballClass(end.thrown ?? 'poke-ball'), 'ball', end.thrown ?? undefined); mon.thrown = end.thrown ?? undefined; line.uid = mon.uid }
+      // the one it fought must be the one that stands there now. When it has gone (caught by a day's habits, or a fight kept overnight), nothing is
+      // caught a second time and nothing is taken off its successor
+      if (w && !w.caught && w.form === foe.form && (t.since === undefined || t.since === w.from)) {
+        if (end.over === 'caught') { const mon = catchWild(w, day, w.shiny, ballClass(end.thrown ?? 'poke-ball'), 'ball', end.thrown ?? undefined); mon.thrown = end.thrown ?? undefined; line.uid = (lastTwin ?? mon).uid; ballHearts(lastTwin ?? mon, end.thrown) }
         // it stays by the camp: what the fight took off it stays off
         else w.hp = Math.max(1, Math.round(w.hp - Math.max(0, (t.hp ?? 1) - foe.hp / foe.max) * w.max))
-      }
+      } else if (end.over === 'caught') { const c = caughtToday as Wild | null; if (!(c && c.form === foe.form && (t.since === undefined || t.since === c.from))) line.how = 'fled' }
     } else {
-      const shiny = shinyAt(t.place, t.n, t.way as number)
+      const shiny = shinyAt(t.place, t.n, t.way as number, t.pace === 'far')
       if (shiny) line.shiny = true
       if (end.over === 'caught') {
         const { mon, twin } = keep(foe.form, day, shiny, ballClass(end.thrown ?? 'poke-ball'), 'ball', end.thrown ?? undefined)
         mon.thrown = end.thrown ?? undefined
-        if (end.thrown && BALLS[end.thrown]?.hearts) mon.fed = (mon.fed ?? 0) + BALLS[end.thrown].hearts!
+        ballHearts(twin ?? mon, end.thrown)
         line.uid = (twin ?? mon).uid
       }
     }
     // training: whoever stood in the fight learns the most, the rest of the squad half; a fight not won teaches half, and one never begun nothing
     line.xp = Math.round(xpWon(end.foes) * (won ? 1 : end.over === 'left' && end.turn < 2 ? 0 : 0.5))
-    for (const m of squad as Mon[]) {
+    for (const m of squad) {
       const fought = line.fought.includes(m.uid), xp = fought ? line.xp : Math.round(line.xp / 2)
       if (won && fought) m.fed = (m.fed ?? 0) + Math.max(0, Math.min(1, HEART_CAP - heartsOf(m)))
       if (m.uid === partner.uid) gain(xp, day)
@@ -1831,9 +1847,13 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     if (v24On(f.day)) {
       // what was left overnight is kept up to TRIP_BANK; a day's own trips are never cut
       trips.bank = Math.min(TRIP_BANK, trips.begun ? trips.bank : TRIP_WELCOME)
+      wind.bank = trips.begun ? Math.min(WIND_BANK, wind.bank) : WIND_WELCOME
       trips.begun = true
       trips.from = tripsOf(f)
       trips.bank += sumTrips(trips.from)
+      wind.days = wind.days.filter((d) => d > addDays(f.day, -7))
+      wind.today = windOf(f, wind.days.length)
+      if (wind.today) { wind.days.push(f.day); wind.bank += wind.today }
     }
     // version 22: every pillar done drops a berry of its own kind (the Pokemon that like it best take it for 5 hearts); chores at three-quarters drop Tamato
     if (v22 && p22) {
@@ -2557,7 +2577,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     row,
     ring,
     trips: {
-      on: Boolean(last && v24On(last.day)), bank: Math.max(0, trips.bank), n: trips.n, from: trips.from, at: trips.at, open: PLACE_IDS.filter((b) => placeOpen(b, inv, trips.at)),
+      on: Boolean(last && v24On(last.day)), bank: Math.max(0, trips.bank), n: trips.n, from: trips.from, at: trips.at, reach: trips.reach, wind: { bank: Math.max(0, wind.bank), today: wind.today, week: wind.days.length }, open: PLACE_IDS.filter((b) => placeOpen(b, inv, trips.reach)),
       best: Math.max(...[partner, ...queue, ...graduates].map((m) => levelOf(m.xp))), badges: badgesNow(),
       edges: edgesOf(facts[facts.length - 1]), log: trips.log,
     },

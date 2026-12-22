@@ -5,6 +5,7 @@
 import type { DayFacts } from './facts.ts'
 import { FREE_PLACE, PLACE_INFO, placeFolk, sceneItem, type Biome } from './places.ts'
 import { EDGE_IDS, STAYS, type Edge, type Entrant, type Setup } from './battle.ts'
+import { ranOn } from './fitness.ts'
 import { SPECIES } from './species.ts'
 import { BERRY_OF, rng } from './economy.ts'
 import { SHINY_ODDS_WORN, type Rarity } from './rules.ts'
@@ -19,6 +20,8 @@ export const STEPS_PER_TRIP = 5000
 export const STEP_TRIPS = 2
 /** How many wait overnight. A day's own trips are never cut: only what is left when it ends. */
 export const TRIP_BANK = 6
+/** How far a trip's number may run ahead of the count (see goTrip): enough for every trip of a busy fortnight, not a mistake in a record. */
+export const TRIP_GAP = 60
 /** The first morning starts with this many. */
 export const TRIP_WELCOME = 3
 export type TripSource = 'steps' | 'code' | 'fitness' | 'arbor' | 'guitar' | 'chores'
@@ -32,6 +35,23 @@ export function tripsOf(f: Pick<DayFacts, 'habits' | 'body'>): Partial<Record<Tr
   if (chores.length && chores.filter((h) => h.frac >= 1).length / chores.length >= 0.5) out.chores = 1
   return out
 }
+// ── second wind: what cardio is for ──
+/**
+ * A day with a recorded run, ride, swim or row gives one second wind. Spent as you set out, it changes what the trip is for:
+ *   far    past the usual turning: rarer and stronger than anything near the road
+ *   roads  a normal trip that also learns every road out of the place
+ * So it asks what you want from today, which walking and habits never do. Steps cannot earn one.
+ */
+export type Pace = 'far' | 'roads'
+export const WIND_BANK = 2
+/** The most one week can give, over any seven days: a fourth session is for you, not for the game. */
+export const WIND_WEEK = 3
+/** The first morning has one, so the choice is met before it is earned. */
+export const WIND_WELCOME = 1
+export const windOf = (f: Pick<DayFacts, 'body'>, daysThisWeek: number): number => (ranOn(f) === true && daysThisWeek < WIND_WEEK ? 1 : 0)
+/** How much stronger the far side is. */
+export const FAR_LEVELS = 3
+
 export const sumTrips = (s: Partial<Record<TripSource, number>>): number => Object.values(s).reduce((n, x) => n + (x ?? 0), 0)
 /** What today's work gives every battle fought today (battle.ts EDGES). */
 export function edgesOf(f: Pick<DayFacts, 'habits' | 'body'> | undefined): Edge[] {
@@ -94,14 +114,17 @@ export const joinLevel = (badges: number): number => Math.min(15, 5 + badges)
 /** Level of what is met there: the place's own, higher with badges, never far past the strongest you have, and never so far below it that there is no fight. */
 export const levelAt = (b: Biome, w: Pick<TripWorld, 'badges' | 'best'>): number => Math.max(2, w.best - 5, Math.min(ROUTES[b].lv + w.badges * 3, w.best + 1, 60))
 
-export const shinyAt = (place: Biome, n: number, way: number): boolean => rng(`trip-shiny:${n}:${place}:${way}`)() < 1 / SHINY_ODDS_WORN
+export const shinyAt = (place: Biome, n: number, way: number, far = false): boolean => rng(`trip-shiny:${n}:${place}:${way}${far ? ':far' : ''}`)() < 1 / SHINY_ODDS_WORN
 
-/** The three ways on from the head of a place's path on trip number `n`: always the same three until a trip is made. */
-export function leadsOf(place: Biome, n: number, w: TripWorld): Lead[] {
+/**
+ * The three ways on from the head of a place's path on trip number `n`: always the same three until a trip is made. `far` is the same path past
+ * its turning: the same trainer or find at the third way (their draws are taken in the same order), with rarer and stronger Pokemon.
+ */
+export function leadsOf(place: Biome, n: number, w: TripWorld, far = false): Lead[] {
   const r = rng(`trip:${n}:${place}`)
   const folk = placeFolk(place).filter((id) => (SPECIES[id].g ?? 9) <= w.regions)
   const pool = folk.length ? folk : placeFolk(FREE_PLACE).filter((id) => (SPECIES[id].g ?? 9) <= w.regions)
-  const lv = levelAt(place, w)
+  const lv = levelAt(place, w) + (far ? FAR_LEVELS : 0)
   const pick = (want: Rarity[], not: string[]): string => {
     const of = pool.filter((id) => want.includes((SPECIES[id].r ?? 'C') as Rarity) && !not.includes(id))
     const from = of.length ? of : pool.filter((id) => !not.includes(id)).length ? pool.filter((id) => !not.includes(id)) : pool
@@ -110,13 +133,13 @@ export function leadsOf(place: Biome, n: number, w: TripWorld): Lead[] {
     let x = r() * w8.reduce((a, b) => a + b, 0)
     return from[w8.findIndex((v) => (x -= v) < 0)] ?? from[0]
   }
-  const shiny = (k: number) => shinyAt(place, n, k)
+  const shiny = (k: number) => shinyAt(place, n, k, far)
   const wildLead = (k: number, want: Rarity[], not: string[], up: number): Lead => {
     const form = pick(want, not), rarity = (SPECIES[form].r ?? 'C') as Rarity
     return { kind: rarity === 'C' ? 'wild' : 'rare', rarity, foes: [{ uid: 'wild', form, lv: Math.max(2, lv + up), ...(shiny(k) ? { shiny: true } : {}) }], ...(shiny(k) ? { shiny: true } : {}) }
   }
-  const first = wildLead(0, r() < 0.7 ? ['C'] : ['C', 'U'], [], Math.floor(r() * 3) - 2)
-  const second = wildLead(1, r() < 0.45 ? ['R'] : ['U'], [first.foes[0].form], 1)
+  const first = wildLead(0, r() < 0.7 ? (far ? ['U'] : ['C']) : far ? ['U', 'R'] : ['C', 'U'], [], Math.floor(r() * 3) - 2)
+  const second = wildLead(1, r() < 0.45 || far ? ['R'] : ['U'], [first.foes[0].form], 1)
   const x = r()
   let third: Lead
   if (x < 0.55) {
@@ -125,7 +148,7 @@ export function leadsOf(place: Biome, n: number, w: TripWorld): Lead[] {
     third = { kind: 'trainer', rarity: 'C', trainer: t, foes: [{ uid: 'foe-0', form: a, lv: Math.max(2, lv - 1) }, { uid: 'foe-1', form: b, lv }], coins: 60 + lv * 4 }
   } else {
     const y = r(), berries = Object.values(BERRY_OF)
-    third = { kind: 'find', rarity: 'C', foes: [], ...(y < 0.42 ? { item: berries[Math.floor(r() * berries.length)], n: 2 } : y < 0.72 ? { item: 'great-ball', n: 2 } : y < 0.9 ? { coins: 100 + Math.floor(y * 1000) % 90 } : y < 0.95 ? { item: 'rare-candy', n: 1 } : { item: STONE_AT[place] ?? 'leaf-stone', n: 1 }) }
+    third = { kind: 'find', rarity: 'C', foes: [], ...(far ? (y < 0.5 ? { item: STONE_AT[place] ?? 'leaf-stone', n: 1 } : y < 0.8 ? { item: 'rare-candy', n: 1 } : { item: 'ultra-ball', n: 3 }) : y < 0.42 ? { item: berries[Math.floor(r() * berries.length)], n: 2 } : y < 0.72 ? { item: 'great-ball', n: 2 } : y < 0.9 ? { coins: 100 + Math.floor(y * 1000) % 90 } : y < 0.95 ? { item: 'rare-candy', n: 1 } : { item: STONE_AT[place] ?? 'leaf-stone', n: 1 }) }
   }
   return [first, second, third]
 }
@@ -144,6 +167,10 @@ export interface TripRecord {
   way: number | 'here'
   squad: Entrant[]
   foes: Entrant[]
+  /** a second wind spent on it (never with 'here') */
+  pace?: Pace
+  /** 'here' only: the day that Pokemon came to the camp, so a fight kept overnight is not mistaken for the next one to stand there */
+  since?: string
   /** 'here' only: the share of its HP that was left */
   hp?: number
   /** you had caught this species before (a Repeat Ball asks) */
@@ -164,6 +191,8 @@ export function readTrip(raw: string | undefined): TripRecord | null {
     if (!Array.isArray(t.foes) || t.foes.length > 3 || !t.foes.every(isEntrant)) return null
     if (!Array.isArray(t.acts) || t.acts.length > 200 || !t.acts.every((a) => typeof a === 'string')) return null
     if (t.hp !== undefined && !(t.hp >= 0 && t.hp <= 1)) return null
+    if (t.pace !== undefined && (t.way === 'here' || (t.pace !== 'far' && t.pace !== 'roads'))) return null
+    if (t.since !== undefined && typeof t.since !== 'string') return null
     return { ...t, edges: (Array.isArray(t.edges) ? t.edges : []).filter((e) => EDGE_IDS.includes(e)) }
   } catch { return null }
 }
@@ -171,13 +200,13 @@ export function readTrip(raw: string | undefined): TripRecord | null {
 export function setupOf(t: TripRecord, trainer: boolean): Setup {
   const f = SPECIES[t.foes[0].form]
   return {
-    kind: trainer ? 'trainer' : 'wild', seed: `trip:${t.n}:${t.place}:${t.way}`, foes: t.foes, squad: t.squad, edges: t.edges,
+    kind: trainer ? 'trainer' : 'wild', seed: `trip:${t.n}:${t.place}:${t.way}${t.pace === 'far' ? ':far' : ''}`, foes: t.foes, squad: t.squad, edges: t.edges,
     ...(trainer ? {} : { rarity: (f?.r ?? SPECIES[f?.b ?? '']?.r ?? 'C') as Rarity, owned: Boolean(t.owned), dark: isDark(t.place), ...(t.way === 'here' ? { hp: t.hp ?? 1 } : {}) }),
   }
 }
 export const placeName = (b: Biome): string => ROUTES[b].name
 export { PLACE_INFO, STAYS, type Biome }
 
-export interface TripLog { day: string; n: number; place: Biome; kind: LeadKind | 'here'; form?: string; shiny?: boolean; lv?: number; how: 'caught' | 'won' | 'lost' | 'fled' | 'left' | 'found'; squad: string[]; fought: string[]; xp: number; coins?: number; item?: string; count?: number; /** the Pokemon caught, or the one it became hearts for */ uid?: string }
+export interface TripLog { day: string; n: number; place: Biome; pace?: Pace; /** the places whose roads this trip found */ found?: Biome[]; kind: LeadKind | 'here'; form?: string; shiny?: boolean; lv?: number; how: 'caught' | 'won' | 'lost' | 'fled' | 'left' | 'found'; squad: string[]; fought: string[]; xp: number; coins?: number; item?: string; count?: number; /** the Pokemon caught, or the one it became hearts for */ uid?: string }
 /** What the screens read (game.trips). */
-export interface Trips { on: boolean; bank: number; n: number; from: Partial<Record<TripSource, number>>; at: Partial<Record<Biome, number>>; open: Biome[]; best: number; badges: number; edges: Edge[]; log: TripLog[] }
+export interface Trips { on: boolean; bank: number; n: number; from: Partial<Record<TripSource, number>>; at: Partial<Record<Biome, number>>; /** trips from each place as its roads count them: a second wind spent on the roads counts as SCOUT */ reach: Partial<Record<Biome, number>>; /** second winds waiting, today's, and how many days of the last seven gave one */ wind: { bank: number; today: number; week: number }; open: Biome[]; best: number; badges: number; edges: Edge[]; log: TripLog[] }

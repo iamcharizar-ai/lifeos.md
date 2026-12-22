@@ -9,6 +9,7 @@ const civil = (day: string, h = 0, m = 0) => ({ date: D(day), time: { hours: h, 
 
 /** Answers shaped like the API's discovery document says they are. */
 const RAW: Record<string, unknown> = {
+  exercise: { dataPoints: [] },
   steps: { rollupDataPoints: [{ civilStartTime: civil('2026-03-28'), civilEndTime: civil('2026-03-29'), steps: { countSum: '9037' } }] },
   distance: { rollupDataPoints: [{ civilStartTime: civil('2026-03-28'), distance: { millimetersSum: '6543210' } }] },
   'total-calories': { rollupDataPoints: [{ civilStartTime: civil('2026-03-28'), totalCalories: { kcalSum: 2411.6 } }] },
@@ -62,14 +63,14 @@ test('requests: closed-open civil ranges, the filter each type takes, and the 14
   // calories may only be asked for 14 days at a time: a longer sync reads the newest 14
   assert.deepEqual(JSON.parse(requestFor('calories', '2026-01-01', '2026-03-28').body!).range.start.date, D('2026-03-15'))
   assert.equal(addDays('2026-02-28', 1), '2026-03-01')
-  assert.equal(KINDS.length, 14)
+  assert.equal(KINDS.length, 15)
 })
 
 test('raw API answers become one day of readings', async () => {
   const calls: { url: string; method: string; body?: string; auth: string }[] = []
   const res = await readHealth('tok', '2026-03-27', '2026-03-28', fake(RAW, calls))
   assert.deepEqual(res.failed, {})
-  assert.equal(calls.length, 14)
+  assert.equal(calls.length, 15)
   assert.ok(calls.every((c) => c.auth === 'Bearer tok'))
   assert.deepEqual(toVitals(res.data)['2026-03-28'], {
     steps: 9037, distanceM: 6543, kcal: 2412, zoneMin: 34, waterMl: 3250, foodLogged: 1,

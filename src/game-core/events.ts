@@ -19,7 +19,7 @@ export const USE_EVENT = 'item_use'
 /** Written by Life OS for today only: `{ habits: JSON [{ id, tier, tag }] }`, the list as it stood that day. See listsOf for which one stands. */
 export const LIST_EVENT = 'day_list'
 
-const BODY_FIELDS = ['sleepScore', 'steps', 'recovery', 'deepMin', 'waterMl', 'foodLogged'] as const
+const BODY_FIELDS = ['sleepScore', 'steps', 'recovery', 'deepMin', 'waterMl', 'foodLogged', 'cardioMin'] as const
 
 /** day → what the band measured. Pass events oldest first: a later reading replaces an earlier one, and null takes it back. */
 export function bodyOf(events: GameEvent[]): Record<string, BodyFacts> {
@@ -29,6 +29,22 @@ export function bodyOf(events: GameEvent[]): Record<string, BodyFacts> {
     for (const k of BODY_FIELDS) {
       const v = ev.payload?.[k]
       if (typeof v === 'number' && Number.isFinite(v)) (out[ev.day] ??= {})[k] = v
+      else if (v === null && out[ev.day]) delete out[ev.day][k]
+    }
+  }
+  return out
+}
+
+/** One day's recorded exercise as the bridge wrote it, for showing. The game itself only reads the cardio minutes (see BodyFacts). */
+export interface ExerciseDay { cardioMin?: number; cardioN?: number; cardioM?: number; /** a word each: "run cycle" */ cardioKinds?: string; walkMin?: number; mixedMin?: number; unsortedMin?: number }
+/** day → recorded exercise, for days that were read. Pass events oldest first, as for bodyOf. */
+export function exerciseOf(events: GameEvent[]): Record<string, ExerciseDay> {
+  const out: Record<string, ExerciseDay> = {}
+  for (const ev of events) {
+    if (ev.type !== BODY_EVENT) continue
+    for (const k of ['cardioMin', 'cardioN', 'cardioM', 'walkMin', 'mixedMin', 'unsortedMin', 'cardioKinds'] as const) {
+      const v = ev.payload?.[k]
+      if (k === 'cardioKinds' ? typeof v === 'string' && v : typeof v === 'number' && Number.isFinite(v)) (out[ev.day] ??= {})[k] = v as never
       else if (v === null && out[ev.day]) delete out[ev.day][k]
     }
   }

@@ -18,6 +18,8 @@ import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
+import { strongSpans } from './cardio.ts'
+import { simplify } from './health.ts'
 import { queries } from './map.ts'
 import { LOOK_BACK, WRITE_PATH, WRITE_PREFER, planWrites } from './plan.ts'
 import { addDays } from './model.ts'
@@ -50,7 +52,15 @@ function env() {
 async function ask(name, argv) {
   try {
     const { stdout } = await run(BIN, argv, { maxBuffer: 64 * 1024 * 1024 })
-    return JSON.parse(stdout)
+    if (name !== 'exercise') return JSON.parse(stdout)
+    // exercise comes as the API sends it, a page at a time; one page short is a failed read, not a shorter day
+    const all = []
+    for (let raw = JSON.parse(stdout), n = 0; ; n++) {
+      all.push(...simplify('exercise', raw).dataPoints)
+      if (!raw.nextPageToken) return { dataPoints: all }
+      if (n >= 20) throw new Error('too many pages')
+      raw = JSON.parse((await run(BIN, [...argv, '--page-token', raw.nextPageToken], { maxBuffer: 64 * 1024 * 1024 })).stdout)
+    }
   } catch (err) {
     if (err.code === 'ENOENT') {
       console.error(`'${BIN}' was not found. Build the Google Health CLI and put it on PATH, or set GHEALTH_BIN.`)
@@ -59,7 +69,8 @@ async function ask(name, argv) {
     // one type failing (a scope not granted, a sensor the band lacks) must not sink the rest
     const why = String(err.stderr || err.message).split('\n').find(Boolean) ?? 'failed'
     console.error(`  ${name}: skipped (${why.slice(0, 160)})`)
-    return { dataPoints: [] }
+    // no answer at all for exercise: an empty list would say "no sessions", and that is not known
+    return name === 'exercise' ? null : { dataPoints: [] }
   }
 }
 
@@ -75,7 +86,7 @@ const TIMEOUT_MS = 30_000
 const call = (path, init = {}) => fetch(`${url}/rest/v1/${path}`, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) })
 
 // the nights already in the ledger, for the scores that compare a night with the ones before it (read in pages, so a long history is never cut short)
-let known = []
+let known = [], strong = []
 if (url && key) {
   try {
     for (let offset = 0; ; offset += PAGE) {
@@ -85,6 +96,9 @@ if (url && key) {
       known.push(...page)
       if (page.length < PAGE) break
     }
+    const w = await call(`events?select=type,payload&type=in.(workout,workout_delete)&day=gte.${addDays(from, -1)}&limit=${PAGE}`, { headers })
+    if (!w.ok) throw new Error(`ledger read ${w.status}`)
+    strong = strongSpans(await w.json())
   } catch (err) {
     // scores would be worked out from this run's days alone, and a day could be written twice: better to stop than to guess
     console.error(`could not read the ledger (${err.message}); nothing written.`)
@@ -97,7 +111,7 @@ if (url && key) {
 
 // the twelve CLI calls are independent: run them together, not one after another
 const read = Object.fromEntries(await Promise.all(Object.entries(queries(from, today)).map(async ([name, argv]) => [name, await ask(name, argv)])))
-const events = planWrites(read, known, new Date().toISOString())
+const events = planWrites(read, known, new Date().toISOString(), { from, to: today, strong })
 
 if (events.length === 0) {
   console.log('Nothing new for these days (band not worn, not synced yet, or already in the ledger).')

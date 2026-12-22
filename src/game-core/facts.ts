@@ -24,6 +24,8 @@ export type TickMap = Record<string, Record<string, string>>
 export interface BodyFacts {
   waterMl?: number
   foodLogged?: number
+  /** minutes of recorded cardio that began on this day, pauses left out (Life OS bridge/cardio.ts). 0 = read, and there was none; absent = not known */
+  cardioMin?: number
   /** 0-100, for the sleep that ended on the morning of this day */
   sleepScore?: number
   steps?: number

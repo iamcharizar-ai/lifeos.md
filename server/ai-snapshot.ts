@@ -452,7 +452,7 @@ function gameView(game: ReturnType<typeof foldGame>): GameView {
   }
 }
 
-const BODY_KEYS = ['sleepScore', 'sleepMin', 'bed', 'wake', 'deepMin', 'remMin', 'lightMin', 'awakeMin', 'steps', 'kcal', 'restingHr', 'hrv', 'spo2', 'recovery', 'weight', 'zoneMin', 'distanceM']
+const BODY_KEYS = ['sleepScore', 'sleepMin', 'bed', 'wake', 'deepMin', 'remMin', 'lightMin', 'awakeMin', 'steps', 'kcal', 'restingHr', 'hrv', 'spo2', 'recovery', 'weight', 'zoneMin', 'distanceM', 'cardioMin']
 
 function bodyView(vitals: Record<string, Payload>, sorted: Row[], from: string, today: string): Snapshot['body'] {
   const nights: Record<string, unknown>[] = []

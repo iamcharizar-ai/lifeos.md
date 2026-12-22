@@ -272,7 +272,7 @@ export default function App() {
   const sleepCheck = useHealthCheck(sleepState(link, today) === 'waiting')
   // keep Steps and Water current while one of them is on the checklist and the app is open
   useVitalsRefresh(live.some((h) => isVitalHabit(h.id)))
-  const game = useGame(habits, ticks, arbor, shed, link, today)
+  const { game, facts } = useGame(habits, ticks, arbor, shed, link, today)
   // news told once, in whichever app told it first (game-core/events.ts): what the Pokedex has told is not announced here, and what is announced here is recorded for it
   const toldKeys = useMemo(() => toldOf(link.uses), [link.uses])
   const tellOnce = useCallback((keys: string[]) => {
@@ -502,6 +502,8 @@ export default function App() {
             ticks={ticks}
             today={today}
             game={game}
+            facts={facts}
+            exercise={link.exercise}
             actions={actions}
             linked={{ workout: workouts[today], gymNext: nextGymDay(workouts, today).name, arbor, plan, onSkill, guitar: { shed, session }, sleep: { state: sleepState(link, today), night: link.nights[today], check: sleepCheck }, vitals: { steps: link.body[today]?.steps, waterMl: link.water[today] } }}
             weekly={weekly}

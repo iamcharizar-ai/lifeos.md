@@ -28,7 +28,7 @@ async function vitals(day: string): Promise<Response> {
   if (Date.now() - vitalsAt < VITALS_EVERY_MS) return new Response(JSON.stringify({ day, state: 'vitals', wrote: 0, skipped: true }), { status: 200, headers: HEADERS })
   vitalsAt = Date.now()
   try {
-    const r = await sync({ from: addDays(day, -1), to: day, kinds: ['steps', 'hydration', 'nutrition'] })
+    const r = await sync({ from: addDays(day, -1), to: day, kinds: ['steps', 'hydration', 'nutrition', 'exercise'] })
     return new Response(JSON.stringify({ day, state: 'vitals', wrote: r.wrote, failed: r.failed }), { status: 200, headers: HEADERS })
   } catch (err) {
     vitalsAt = 0 // a failed read is not a reason to wait a minute

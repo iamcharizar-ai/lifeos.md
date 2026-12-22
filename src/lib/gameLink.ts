@@ -5,7 +5,7 @@
 // themselves and folded by the shared core, so this app and the Pokedex read
 // them the same way. Cached locally so the partner strip is right offline.
 import { useSyncExternalStore } from 'react'
-import { BODY_EVENT, LIST_EVENT, USE_EVENT, bodyOf, listsOf, sleepOf, usesOf, type GameEvent, type SleepNight } from '../game-core/events.ts'
+import { BODY_EVENT, LIST_EVENT, USE_EVENT, bodyOf, exerciseOf, listsOf, sleepOf, usesOf, type ExerciseDay, type GameEvent, type SleepNight } from '../game-core/events.ts'
 import { bandFrom, type BodyFacts, type ItemUse } from '../game-core/facts.ts'
 import { BOSS_DAY_EVENT, CARD_EVENT, bossOf, type BossInput } from '../game-core/boss.ts'
 import { inOrder } from '../game-core/order.ts'
@@ -33,6 +33,8 @@ export interface GameLink {
   marks: Record<string, DayMarks>
   /** day → millilitres of water logged in Google Health. Mirrors the game’s hydration reading for the Water tile */
   water: Record<string, number>
+  /** day → exercise recorded in Google Health, for the condition strip (the game reads the cardio minutes from `body`) */
+  exercise: Record<string, ExerciseDay>
 }
 
 const KEY = 'lifeos.gamelink.v1'
@@ -42,7 +44,7 @@ const keyOf = (e: Stored): string => `${e.device ?? ''}|${e.at}|${e.type}|${JSON
 const relevant = (e: Stored): boolean =>
   e.type === USE_EVENT || e.type === LIST_EVENT || e.type === DAY_START_EVENT || e.type === CARD_EVENT || e.type === BOSS_DAY_EVENT ||
   // a workout from Strong (it carries the whole session as `gear`), and a deleted one
-  (e.type === 'workout' && typeof e.payload?.gear === 'string') || e.type === 'workout_delete' || (e.type === BODY_EVENT && ['sleepScore', 'steps', 'recovery', 'sleepMin', 'bed', 'wake', 'waterMl', 'foodLogged'].some((k) => k in (e.payload ?? {})))
+  (e.type === 'workout' && typeof e.payload?.gear === 'string') || e.type === 'workout_delete' || (e.type === BODY_EVENT && ['sleepScore', 'steps', 'recovery', 'sleepMin', 'bed', 'wake', 'waterMl', 'foodLogged', 'cardioMin'].some((k) => k in (e.payload ?? {})))
 
 function load(): Stored[] {
   try {
@@ -70,7 +72,7 @@ const seen = new Set(events.map(keyOf))
 const derive = (): GameLink => {
   const sorted = inOrder(events)
   const body = bodyOf(sorted)
-  return { water: waterOf(sorted), body, uses: usesOf(sorted), lists: listsOf(sorted), band: bandFrom({ habits: [], ticks: {}, today: '', body }), nights: sleepOf(sorted), boss: bossOf(sorted), started: [...new Set(sorted.filter((e) => e.type === DAY_START_EVENT).map((e) => e.day))], marks: strongMarks(sorted) }
+  return { water: waterOf(sorted), exercise: exerciseOf(sorted), body, uses: usesOf(sorted), lists: listsOf(sorted), band: bandFrom({ habits: [], ticks: {}, today: '', body }), nights: sleepOf(sorted), boss: bossOf(sorted), started: [...new Set(sorted.filter((e) => e.type === DAY_START_EVENT).map((e) => e.day))], marks: strongMarks(sorted) }
 }
 let state: GameLink = derive()
 

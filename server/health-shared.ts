@@ -15,6 +15,7 @@
 import { DEVICE, LOOK_BACK, WRITE_PATH, WRITE_PREFER, planWrites } from '../bridge/plan.ts'
 import { readHealth, addDays } from '../bridge/health.ts'
 import { toVitals, type Kind } from '../bridge/map.ts'
+import { strongSpans, type Span } from '../bridge/cardio.ts'
 import { errorCode, type HealthStatus } from '../bridge/watch.ts'
 import type { LedgerEvent } from '../bridge/model.ts'
 
@@ -71,6 +72,13 @@ export async function knownVitals(since: string): Promise<LedgerEvent[]> {
   return known
 }
 
+/** When Strong's workouts were, around these days: a session the band also saw is counted once, as Strong's. */
+async function strongAround(from: string, to: string): Promise<Span[]> {
+  const res = await sb(`events?select=type,payload&type=in.(workout,workout_delete)&day=gte.${addDays(from, -1)}&limit=1000`)
+  if (!res.ok) throw new Error(`ledger read ${res.status}`)
+  return strongSpans((await res.json()) as LedgerEvent[])
+}
+
 export interface SyncResult {
   /** days written */
   wrote: number
@@ -122,11 +130,13 @@ export async function sync(win: { from: string; to: string; kinds?: Kind[] }): P
 
 async function syncOnce(win: { from: string; to: string; kinds?: Kind[] }): Promise<SyncResult> {
   // the ledger read does not depend on Google: run it beside the sign-in and the Google reads, not after them
-  const [read, known] = await Promise.all([
+  const exercise = !win.kinds || win.kinds.includes('exercise')
+  const [read, known, strong] = await Promise.all([
     accessToken().then((token) => readHealth(token, win.from, win.to, (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(15_000) }), undefined, win.kinds)),
     knownVitals(addDays(win.from, -LOOK_BACK)),
+    exercise ? strongAround(win.from, win.to) : Promise.resolve([]),
   ])
-  const events = planWrites(read.data, known, new Date().toISOString())
+  const events = planWrites(read.data, known, new Date().toISOString(), { from: win.from, to: win.to, strong })
   if (events.length) {
     const res = await sb(WRITE_PATH, { method: 'POST', headers: { Prefer: WRITE_PREFER }, body: JSON.stringify(events) })
     if (!res.ok) throw new Error(`ledger write ${res.status}`)

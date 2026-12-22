@@ -114,8 +114,8 @@ export function parseNotifications(body: unknown): Touch[] {
   return out
 }
 
-/** The kinds of data the game reads. A notification about anything else (a workout, a heart-rate sample) is acknowledged and ignored. */
-export const WATCHED = new Set(['steps', 'distance', 'sleep', 'weight', 'floors', 'altitude', 'active-minutes', 'total-calories', 'active-zone-minutes', 'hydration-log', 'nutrition-log'])
+/** The kinds of data the game reads. A notification about anything else (a heart-rate sample, a mood) is acknowledged and ignored. */
+export const WATCHED = new Set(['steps', 'distance', 'sleep', 'weight', 'floors', 'altitude', 'active-minutes', 'total-calories', 'active-zone-minutes', 'hydration-log', 'nutrition-log', 'exercise'])
 
 /**
  * Which kinds to read for these notifications: the ones named, not all twelve. Sleep brings the overnight
@@ -124,7 +124,9 @@ export const WATCHED = new Set(['steps', 'distance', 'sleep', 'weight', 'floors'
  */
 const KINDS_FOR: Record<string, Kind[]> = {
   // steps notify every few minutes while you are up, so the water log rides along: the Water tile stays fresh without a subscription of its own
-  steps: ['steps', 'hydration', 'nutrition'],
+  // (and so do exercise sessions, until the subscriber is given `exercise`)
+  steps: ['steps', 'hydration', 'nutrition', 'exercise'],
+  exercise: ['exercise', 'steps'],
   'nutrition-log': ['nutrition'],
   'hydration-log': ['hydration'],
   distance: ['distance'],

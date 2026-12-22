@@ -6,7 +6,7 @@
 // The sprites are not in this repo either: they are loaded from the Pokedex
 // site by URL.
 import { useMemo } from 'react'
-import { buildFacts } from '../game-core/facts.ts'
+import { buildFacts, type DayFacts } from '../game-core/facts.ts'
 import { foldGame, nameOf, spritePath, type Game, type Moment } from '../game-core/fold.ts'
 import type { Habit } from '../config/habits'
 import type { Ticks } from './store'
@@ -24,9 +24,12 @@ import type { GameLink } from './gameLink'
 export const POKEDEX_URL: string = (import.meta.env.VITE_POKEDEX_URL || (import.meta.env.DEV ? 'http://localhost:5190' : '')).replace(/\/$/, '')
 export const spriteUrl = (form: string, shiny = false): string => POKEDEX_URL + spritePath(form, shiny)
 
-export function useGame(habits: Habit[], ticks: Ticks, arbor: ArborState, shed: ShedState, link: GameLink, today: string): Game {
+export function useGame(habits: Habit[], ticks: Ticks, arbor: ArborState, shed: ShedState, link: GameLink, today: string): { game: Game; facts: DayFacts[] } {
   return useMemo(
-    () => foldGame(buildFacts({ habits, ticks, arbor, shed, lists: link.lists, body: link.body, uses: link.uses, boss: link.boss, marks: link.marks, today })),
+    () => {
+      const facts = buildFacts({ habits, ticks, arbor, shed, lists: link.lists, body: link.body, uses: link.uses, boss: link.boss, marks: link.marks, today })
+      return { game: foldGame(facts), facts }
+    },
     [habits, ticks, arbor, shed, link, today],
   )
 }

@@ -16,7 +16,20 @@ Fitbit Air -> Google Health -> api/health-webhook (Google calls it)  -> ledger (
 - **steps** (`steps`): in the Pokedex, 10,000 pays an Iron mark and a walking feat, and steps warm the Mystery Egg. In Life OS they fill the **Steps** tile (below).
 - **water** (`waterMl`, from Google Health's `hydration-log`): fills the **Water** tile. A positive reading opens one berry harvest that day, regardless of volume. The existing Water tile still follows its configured threshold.
 - **food** (`foodLogged`, from `nutrition-log`) records only whether logged food contributed any energy. The daily picnic gives up to two friendship hearts. Food names and energy intake stay out of the shared events. A missing reading stays unknown. A reported zero clears eligibility. Steps notifications and the app refresh also refresh nutrition. Google Health is the only place to log food and water.
+- **exercise** (`cardio.ts`, from the `exercise` data type): each day's recorded cardio (`cardioMin`, `cardioN`, `cardioM`, `cardioKinds`), plus walks (`walkMin`), circuits (`mixedMin`) and sessions with no real name (`unsortedMin`), which are never cardio. See "Cardio" below.
 - **recovery** (`recovery`), once a week of mornings has HRV and resting heart rate
+
+## Cardio
+
+Read with `list`, filtered by `exercise.interval.civil_start_time` (the only filter that type takes), 25 to a page, with the `activity_and_fitness.readonly` scope the steps read already has. Checked against Google's API description (revision 20261217) on 22 Dec 2026; the live answer has not been looked at yet, so check the first real run: `npm run health -- --dry-run`.
+
+- **The day** is the one the session began on, where it began. Without Google's civil time it is worked out from the offset beside the instant; with neither, the record is passed over.
+- **Corrections and deletions**: every day a read covers is worked out again whole. A session renamed, shortened, moved or deleted takes its old numbers with it (`null` takes a field back). Google does not document how `list` shows a deletion, so nothing relies on a tombstone. The webhook looks back seven days at most: after changing something older, run `npm run health -- --days 30`.
+- **Once each**: by the record's own id, then Strong's signature in the notes, then the clock (half of the shorter one shared is one session). A band's "Workout" over a Strong workout is that workout. A treadmill run inside one is still a run.
+- **A day with none** is written as 0 only if the band was heard from that day (it has steps). Otherwise nothing is written: not synced is not "did nothing". A refused or half-read list changes no day.
+- **Kept**: minutes, metres and a word for what it was. Notes, heart rate, energy and routes are dropped as the record is read.
+- **When**: with every steps notification, with the app's own refresh, and by hand. Adding `exercise` to the webhook subscriber would make it immediate, and `webhook.ts` already accepts it; the subscriber itself has not been changed.
+- **Forgot to record one?** Add it in Google Health. There is no second log here.
 
 ## Steps and Water tiles
 

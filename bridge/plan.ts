@@ -5,17 +5,41 @@
 // A day whose numbers are the same as the ledger's writes nothing, so running
 // it every morning, or twice, costs nothing.
 import { createHash } from 'node:crypto'
-import { rowsToWrite, toVitals, type SimpleSet } from './map.ts'
-import { emptyVitals, foldVitals, type LedgerEvent } from './model.ts'
+import type { Span } from './cardio.ts'
+import { rowsToWrite, toVitals, type DayPayload, type SimpleSet } from './map.ts'
+import { addDays, emptyVitals, foldVitals, type LedgerEvent, type VitalsState } from './model.ts'
 
 /** Recovery and steadiness look at the weeks before a day, so a sync reads this many days of the ledger from before its first day. */
 export const LOOK_BACK = 35
 export const DEVICE = 'health-sync'
 
+/** What the exercise read covered, and when Strong's own workouts were (cardio.ts). */
+export interface ReadContext { from: string; to: string; strong?: readonly Span[] }
+
+const EXERCISE = ['cardioMin', 'cardioN', 'cardioM', 'cardioKinds', 'walkMin', 'mixedMin', 'unsortedMin'] as const
+/**
+ * Every day the read covered is worked out again whole, so a session corrected, moved or deleted in Google Health takes its minutes with it.
+ * A day with no session is a measured 0 only when something shows the band was heard from that day (it has steps), or when a session was
+ * there before. Otherwise nothing is written: "not synced yet" must never read as "did nothing".
+ */
+function settleExercise(fresh: Record<string, DayPayload>, known: VitalsState, c: ReadContext): void {
+  for (let day = c.from; day <= c.to; day = addDays(day, 1)) {
+    const now = (fresh[day] ?? {}) as Record<string, unknown>, was = (known.days[day] ?? {}) as Record<string, unknown>
+    const heard = EXERCISE.some((k) => was[k] !== undefined || now[k] !== undefined) || (now.steps ?? was.steps) !== undefined
+    if (!heard) continue
+    const settled: Record<string, unknown> = { ...now, cardioMin: now.cardioMin ?? 0 }
+    // null takes back what an earlier read said and this one no longer does
+    for (const k of EXERCISE) if (settled[k] === undefined && was[k] !== undefined) settled[k] = null
+    fresh[day] = settled as DayPayload
+  }
+}
+
 /** The `vitals` events to write, oldest day first. `known` is the ledger's own `vitals` events from LOOK_BACK days before the first day read. */
-export function planWrites(read: SimpleSet, known: LedgerEvent[], at: string): LedgerEvent[] {
-  const fresh = toVitals(read)
+export function planWrites(read: SimpleSet, known: LedgerEvent[], at: string, ctx?: ReadContext): LedgerEvent[] {
+  const fresh = toVitals(read, ctx?.strong)
   const state = foldVitals(emptyVitals(), known)
+  // only a read that succeeded settles anything: a refused or half-read list leaves every day as it was
+  if (read.exercise && ctx) settleExercise(fresh, state, ctx)
   const scores: Record<string, { sleepScore?: number; recovery?: number }> = {}
   for (const r of known) for (const k of ['sleepScore', 'recovery'] as const) if (typeof r.payload?.[k] === 'number') (scores[r.day] ??= {})[k] = r.payload[k] as number
   const out = rowsToWrite(fresh, state, scores)
