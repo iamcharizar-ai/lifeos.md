@@ -17,6 +17,7 @@ export const LIVE_WINDOW_MS = 120_000
 export interface Stamped {
   at: string
   inserted_at?: string
+  id?: string
 }
 
 /** The time to order this event by, in ms. */
@@ -40,11 +41,15 @@ function timeOf(e: Stamped): { t: number; out?: Stamped } {
   return k
 }
 
-/** A copy sorted oldest first. Ties keep their incoming order. */
+/**
+ * A copy sorted oldest first. Rows sent together (an outbox emptied in one go) share the server's stamp: among those the device's own clock decides, then the
+ * row's id. That is the order a whole pull arrives in; without it a phone that was open, and took them as they came, had another. Rows with no id keep the order
+ * they came in.
+ */
 export function inOrder<T extends Stamped>(events: readonly T[]): T[] {
   return events
     .map((e, i) => ({ e, i, t: timeOf(e).t }))
-    .sort((a, b) => a.t - b.t || a.i - b.i)
+    .sort((a, b) => a.t - b.t || (a.e.id && b.e.id ? (a.e.at < b.e.at ? -1 : a.e.at > b.e.at ? 1 : a.e.id < b.e.id ? -1 : a.e.id > b.e.id ? 1 : 0) : 0) || a.i - b.i)
     .map((x) => x.e)
 }
 

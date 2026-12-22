@@ -248,11 +248,15 @@ export function catchChance(b: Battle, ball: string): number {
 
 const clampStep = (n: number): number => Math.max(-3, Math.min(3, n))
 
+/** A battle to change without touching the one before it. Only what a turn writes to is copied: a year of trips is run again whenever the game is worked out. */
+const copyOf = (f: Fighter): Fighter => ({ ...f, used: { ...f.used }, steps: [...f.steps] })
+const copy = (b: Battle): Battle => ({ ...b, foes: b.foes.map(copyOf), team: b.team.map(copyOf), guardedLast: [...b.guardedLast], open: [...b.open], spent: [...b.spent], ...(b.raid ? { raid: { ...b.raid } } : {}), ...(b.judge ? { judge: { t: b.judge.t, mind: [...b.judge.mind], skill: [...b.judge.skill], from: [...b.judge.from] } } : {}) })
+
 /** One choice, and everything that follows from it. `act`: m0-m3 a move, s0-s5 send that one, b:<ball> throw, e:<berry> offer, run. */
 export function step(prev: Battle, act: string): { next: Battle; beats: Beat[]; ok: boolean } {
   const no = { next: prev, beats: [], ok: false }
   if (prev.over) return no
-  const b: Battle = structuredClone(prev)
+  const b = copy(prev)
   const beats: Beat[] = []
   const me = () => b.team[b.ti], foe = () => b.foes[b.fi]
   const at = (who: 0 | 1) => (who === 0 ? me() : foe())

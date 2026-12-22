@@ -22,10 +22,15 @@ export const CAVE_FOLK: readonly string[] = ['zubat', 'geodude', 'onix', 'diglet
 const CAVE_SET = new Set(CAVE_FOLK)
 /** The place a Pokemon is met in (the cave-dwellers in the Cave, the rest by type). An unknown form is met in the Meadow. */
 export function biomeOfForm(form: string): Biome {
+  const known = AT.get(form)
+  if (known) return known
   const r = SPECIES[form]
   if (!r) return 'meadow'
-  return CAVE_SET.has(r.b ?? form) ? 'cave' : biomeOf(r.t, r.t2)
+  const b = CAVE_SET.has(r.b ?? form) ? 'cave' : biomeOf(r.t, r.t2)
+  AT.set(form, b)
+  return b
 }
+const AT = new Map<string, Biome>()
 
 /** The Meadow is the place everyone starts in: it is never bought and never taken away. */
 export const FREE_PLACE: Biome = 'meadow'
@@ -61,9 +66,13 @@ export const placeOfScene = (item: string): Biome | null => {
 }
 
 /** The first-stage Pokemon that can turn up in a place (Legendaries are met wherever they come, so none belongs to a place), by Pokedex number. */
-export function placeFolk(b: Biome): string[] {
-  return Object.entries(SPECIES)
+export function placeFolk(b: Biome): readonly string[] {
+  let f = FOLK.get(b)
+  if (!f) FOLK.set(b, f = Object.freeze(Object.entries(SPECIES)
     .filter(([id, r]) => r.s === 1 && !r.f && r.r && r.r !== 'L' && biomeOfForm(id) === b)
     .sort((a, c) => a[1].d - c[1].d)
-    .map(([id]) => id)
+    .map(([id]) => id)))
+  return f
 }
+/** Every morning of a game asks for all of them, so each list is worked out once. */
+const FOLK = new Map<Biome, readonly string[]>()
