@@ -30,6 +30,8 @@ import {
 } from './lib/habitConfig'
 import { ensureMonths, seedLegacyMonths, setSleepScores } from './lib/monthSnapshot'
 import { useCloudSync } from './lib/cloudSync'
+import { StatsScreen } from './screens/StatsScreen'
+import { takeKey } from './lib/stats'
 import { TabBar, type Tab } from './components/TabBar'
 import { HabitsScreen, type HabitActions } from './screens/HabitsScreen'
 import { MonthView } from './components/MonthView'
@@ -63,7 +65,7 @@ import { addDays } from './game-core/facts.ts'
 const isHandLocked = (habitId: string): boolean => isLocked(habitId) || habitId === ARBOR_HABIT || habitId === GUITAR_HABIT || habitId === SLEEP_HABIT
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>('daily')
+  const [tab, setTab] = useState<Tab>(() => (takeKey() ? 'stats' : 'daily'))
   const [ownTicks, setTicks] = useState<Ticks>(() => loadTicks())
   // what Strong's cardio ticks is worked out here and never stored, so a session deleted there is gone here too
   const cardio = useGameLink().cardio
@@ -587,7 +589,7 @@ export default function App() {
             facts={facts}
             exercise={link.exercise}
             actions={actions}
-            linked={{ workout: workouts[today], gymNext: nextGymDay(workouts, today).name, arbor: arborToday, guitar: guitarToday, cardio: link.cardio[today], journey: link.game(today).journey, sleep: { state: sleepState(link, today), night: link.nights[today], check: sleepCheck }, vitals: { steps: link.body[today]?.steps, waterMl: link.water[today] } }}
+            linked={{ workout: workouts[today], gymNext: nextGymDay(workouts, today).name, arbor: arborToday, guitar: guitarToday, cardio: link.cardio[today], journey: link.game(today).journey, sleep: { state: sleepState(link, today), night: link.nights[today], nights: link.nights, check: sleepCheck }, vitals: { steps: link.body[today]?.steps, waterMl: link.water[today] } }}
             weekly={weekly}
             week={week}
             weigh={settled && weighDue(today, weighed) ? { last: weighed } : null}
@@ -595,6 +597,7 @@ export default function App() {
             aim={aim ? { ...aim, have: aimNow(aim, facts, link.exercise, today) } : null}
           />
         )}
+        {tab === 'stats' && <StatsScreen today={today} />}
         {tab === 'monthly' && (
           <MonthView habits={habits} ticks={ticks} today={today} initialYm={monthFocus ?? undefined} nights={link.nights} vitals={dayVitals} onBackfill={backfill} isHandLocked={isHandLocked} />
         )}

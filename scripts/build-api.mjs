@@ -17,6 +17,7 @@ const ROUTES = {
   'workout-push': ['workout-push'],
   weigh: ['weigh'],
   water: ['water'],
+  stats: ['stats'],
   ai: ['ai', 'ai/[token]'],
   mcp: ['mcp', 'mcp/[token]'],
 }

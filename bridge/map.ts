@@ -161,7 +161,9 @@ export function rowsToWrite(days: Record<string, DayPayload>, known: VitalsState
   for (const [day, p] of Object.entries(days)) {
     const full: Scored = { ...p }
     const s = sleepScoreOn(merged, day)
-    if (s !== null && p.sleepMin !== undefined) full.sleepScore = s
+    // a night keeps the score it was given (and paid on) unless its own readings change: not when the way of scoring does, nor when an earlier night does
+    const given = knownScores[day]?.sleepScore, same = given !== undefined && NIGHT.every((k) => p[k] === undefined || p[k] === known.days[day]?.[k])
+    if (s !== null && p.sleepMin !== undefined) full.sleepScore = same ? given : s
     const r = recovery(merged, day)
     if (r !== null) full.recovery = r
     const before = { ...known.days[day], ...knownScores[day] } as Record<string, unknown>

@@ -4,6 +4,7 @@
 // slab with a padlock, Arbor's is a dark pixel-art panel that opens
 // today's lesson, Woodshed's is a painted guitar body with cream plates that
 // opens the app.
+import { useMemo, useState } from 'react'
 import type { ArborCard } from '../lib/arborDay'
 import { G, renderPose } from '../arbor-core/pixel/figure.js'
 import { POSES } from '../arbor-core/pixel/poses.js'
@@ -15,6 +16,8 @@ import { ARBOR_URL, STRONG_URL } from '../lib/arborLink'
 import { WOODSHED_URL } from '../lib/guitarLink'
 import type { GuitarCard } from '../lib/guitarDay'
 import type { DayWorkout } from '../lib/ledger'
+import { NIGHT_FROM, nightOf } from '../../bridge/night'
+import { SleepSheet } from './BodySheets'
 import type { SleepNight } from '../game-core/events.ts'
 import type { SleepState } from '../lib/gameLink'
 import type { CheckAnswer } from '../lib/healthCheck'
@@ -30,7 +33,7 @@ export interface LinkedCtx {
   /** cardio done in Strong today */
   cardio: { min: number } | undefined
   /** last night: measured by the band, waiting for its reading, or no band in use */
-  sleep: { state: SleepState; night: SleepNight | undefined; check?: CheckAnswer | null }
+  sleep: { state: SleepState; night: SleepNight | undefined; nights: Record<string, SleepNight>; check?: CheckAnswer | null }
   /** today's readings from Google Health, for the Steps and Water tiles (absent = nothing reported yet) */
   vitals: { steps: number | undefined; waterMl: number | undefined }
 }
@@ -205,14 +208,16 @@ const STAGES: [keyof SleepNight, string][] = [['deepMin', '#6b5be0'], ['remMin',
  * synced, or the night is being scored); from version 14 the night can be reported by hand, paid as a core habit with no Bells,
  * until the reading comes and replaces it. Left alone, a night with no reading is simply not part of the day.
  */
-export function SleepTile({ name, state, night, ticked, selfXp, onToggle, check }: { name: string; state: SleepState; night: SleepNight | undefined; ticked?: boolean; selfXp?: number; onToggle?: () => void; check?: CheckAnswer | null }) {
+export function SleepTile({ name, state, night, nights, today, ticked, selfXp, onToggle, check }: { name: string; state: SleepState; night: SleepNight | undefined; nights: Record<string, SleepNight>; today: string; ticked?: boolean; selfXp?: number; onToggle?: () => void; check?: CheckAnswer | null }) {
+  const [open, setOpen] = useState(false), why = useMemo(() => (state === 'measured' && today >= NIGHT_FROM ? nightOf(nights, today) : null), [state, nights, today])
   if (state === 'measured' && night) {
     const score = night.score ?? 0
     const bells = score >= 90 ? 2 : score >= 80 ? 1 : 0
     const total = STAGES.reduce((n, [k]) => n + ((night[k] as number | undefined) ?? 0), 0)
     const r = 15, c = 2 * Math.PI * r
     return (
-      <div className="flex min-w-0 flex-1 items-center gap-3 py-2" title="Measured by your band: the score is the pillar's XP; 80 or more fills it and pays a Bell, 90 two.">
+      <>
+      <div className="flex min-w-0 flex-1 items-center gap-3 py-2" title="Measured by your band: the score is the pillar's XP; 80 or more fills it and pays a Bell, 90 two." {...(why ? { role: 'button', tabIndex: 0, 'aria-haspopup': 'dialog' as const, 'aria-label': `${name}, score ${score}. See why`, onClick: () => setOpen(true), onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(true) } } } : {})}>
         <span className="sleep-ring" aria-label={`Sleep score ${score}`}>
           <svg viewBox="0 0 36 36" width="46" height="46" aria-hidden>
             <circle cx="18" cy="18" r={r} fill="none" stroke="rgba(255,255,255,0.16)" strokeWidth="4" />
@@ -236,6 +241,8 @@ export function SleepTile({ name, state, night, ticked, selfXp, onToggle, check 
           {bells > 0 && <span className="sleep-bells">{bells === 2 ? '🔔🔔' : '🔔'}</span>}
         </span>
       </div>
+      {open && why && <SleepSheet night={why} score={score} onClose={() => setOpen(false)} />}
+      </>
     )
   }
   const line = state !== 'waiting' ? 'Filled by your band\'s reading of the night'

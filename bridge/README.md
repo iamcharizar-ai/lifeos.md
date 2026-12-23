@@ -7,7 +7,9 @@ Fitbit Air -> Google Health -> api/health-webhook (Google calls it)  -> ledger (
                             -> api/health-check  (Life OS asks)    /
                             -> npm run health    (by hand, the PC) /
     map.ts: Google's shapes -> a day's readings
-    model.ts + plan.ts: the sleep score and recovery, worked out once, here
+    night.ts: the sleep score, with its reasons (nights from 2026-12-24; model.ts scores the older ones)
+    model.ts + plan.ts: recovery, and what is written, worked out once, here
+    stats.ts: everything else Google has, for the Stats screen; read live, never written to the ledger
 ```
 
 ## What the apps take from it
@@ -91,3 +93,11 @@ Use the project number, not the project ID, in that config (with the ID the API 
 ## "Is last night in yet?"
 
 `server/health-check.ts` (served at `/api/health-check`) is what Life OS's Sleep row asks while it waits. It answers from the ledger when the night is there; otherwise it reads Google itself (at most once a minute) with the same sync as the webhook, so a night never depends on the webhook alone. The answer names the hold-up: `not-synced` (Google has no night ending today: open Google Health so the phone syncs), `scoring`, `measured` or `error`. The decisions are in `check.ts`, tested without Google.
+
+## The sleep score (nights from 24 Dec 2026)
+
+Out of 100: time asleep 30 (nothing at 3 h, full at 7 h 30), same bedtime 14, same wake time 13 (against the median of the last seven nights: full within 30 minutes, nothing at two hours), at night 18 (the middle of the night between 01:00 and 03:30, nothing three hours outside it), unbroken 15, deep and REM 10 (light on purpose: a wrist band estimates stages). Moving toward 22:30 to 06:30 is never held against you. What was not measured takes no part. A night keeps the score it was given unless its own readings change. Life OS explains a night with the same function (tap Sleep), so the two cannot disagree.
+
+## Stats, and who can read them
+
+`/api/stats` reads 90 days from Google when asked and hands them to whoever has the private key (`AI_SNAPSHOT_TOKEN`, in the `Authorization` header only). Nothing of it is written to the ledger, because every app's public key can read the ledger; what the game and the day need (steps, water, the night, weight and so on) stays there as before. Each device is given the key once: paste it on the Stats tab, or open the `#key=` link that `npm run ai:links` prints. Changing the token in Vercel closes every device and every AI link at once. Google has no cardio load in its API; ECG and irregular-rhythm need permissions this sign-in does not have.

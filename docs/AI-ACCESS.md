@@ -20,6 +20,10 @@ Add to any of them: `?days=60` (history, 14 by default, 120 at most), `?sections
 
 The page starts with a short "how to read this" that explains the apps and the words (pillar, partner, boss), so a model that has never seen the system can use it. A default 14-day page is about 4,000 tokens; 120 days about 7,000.
 
+## Your own Stats screen
+
+The same key opens the Stats tab in Life OS (`/api/stats`, header only). `npm run ai:links` prints a link to open once on each of your devices; it is not for an AI.
+
 ## MCP
 
 `https://redesign-life-os-ui.vercel.app/api/mcp/<secret>` (or `/api/mcp` with `Authorization: Bearer <secret>`). Streamable HTTP, stateless. Add it as a custom connector in Claude, ChatGPT (developer mode) or Cursor, or `gemini mcp add` in the Gemini CLI. Tools, all read-only: `get_snapshot`, `get_today`, `get_habits`, `get_months`, `get_game`, `get_health`, `get_arbor`, `get_woodshed`, `get_workouts`, `list_event_types`, `query_events` (raw ledger rows by type and day). Consumer Gemini and a plain ChatGPT chat have no MCP: use the pasted link there.

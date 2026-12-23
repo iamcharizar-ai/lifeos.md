@@ -45,10 +45,11 @@ function readSteps(v: unknown): Step[] | undefined {
   }
   return out.length ? out : undefined
 }
+const load = (v: unknown): Routine['load'] => { const l = obj(v); return l ? some({ also: str(l.also, 80), before: isDay(l.before) ? l.before : undefined }) : undefined }
 export function readPlan(v: unknown): Plan | null {
   const p = obj(v); if (!p || p.v !== 1 || !isDay(p.from)) return null
   const routines: Record<string, Routine> = {}, marks: Record<string, Mark> = {}, items: Item[] = [], counts: Count[] = [], seen = new Set<string>()
-  for (const [id, x] of Object.entries(obj(p.routines) ?? {})) { const r = obj(x); if (r) { const got = some({ block: block(r.block), care: care(r.care), steps: readSteps(r.steps) }); if (Object.keys(got).length) routines[id] = got } }
+  for (const [id, x] of Object.entries(obj(p.routines) ?? {})) { const r = obj(x); if (r) { const got = some({ block: block(r.block), care: care(r.care), steps: readSteps(r.steps), load: load(r.load) }); if (Object.keys(got).length) routines[id] = got } }
   for (const x of Array.isArray(p.items) ? p.items : []) {
     const i = obj(x), id = str(i?.id, 61), name = str(i?.name, 80), rule = readRule(i?.rule)
     if (!i || !id || !ID.test(id) || seen.has(id) || !name || !rule) continue

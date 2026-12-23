@@ -5,6 +5,8 @@
 // is absent means "not measured", never zero. (A band that was not worn sends
 // nothing; a band that was worn on a lazy day sends a real 0.)
 
+import { NIGHT_FROM, nightOf } from './night.ts'
+
 export interface LedgerEvent {
   /** the table's primary key; the bridge sets it so a repeated write is kept once (plan.ts) */
   id?: string
@@ -189,6 +191,7 @@ export function sleepParts(d: VitalsDay | undefined, goal: SleepGoal = SLEEP_GOA
 }
 
 /**
+ * Nights before NIGHT_FROM only; the later ones are scored in night.ts.
  * A 0-100 sleep score for the sleep filed under `day`, built only from what
  * the band reports (the API has no score of its own): how long (40), how much
  * of it was deep or REM (20), how unbroken (20), and how steady the bedtime
@@ -201,7 +204,7 @@ export function sleepScore(d: VitalsDay | undefined, goal: SleepGoal = SLEEP_GOA
   return Math.round(p.length * w.length + (p.depth ?? p.length) * w.depth + (p.unbroken ?? p.length) * w.unbroken + (p.steady ?? p.length) * w.steady)
 }
 /** The same, with the earlier nights known, so steadiness counts. */
-export const sleepScoreOn = (s: VitalsState, day: string, goal: SleepGoal = SLEEP_GOAL): number | null => sleepScore(s.days[day], goal, steadiness(s, day))
+export const sleepScoreOn = (s: VitalsState, day: string, goal: SleepGoal = SLEEP_GOAL): number | null => (day >= NIGHT_FROM ? nightOf(s.days, day)?.score ?? null : sleepScore(s.days[day], goal, steadiness(s, day)))
 export const sleepPartsOn = (s: VitalsState, day: string, goal: SleepGoal = SLEEP_GOAL): SleepParts | null => sleepParts(s.days[day], goal, steadiness(s, day))
 
 // ── baselines ───────────────────────────────────────────────────────────────

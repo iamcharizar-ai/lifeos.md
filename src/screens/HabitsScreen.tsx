@@ -26,6 +26,9 @@ import { ArborTile, CardioRow, GuitarTile, PillarTile, SleepTile, StrongTile, ty
 import { VitalTile } from '../components/VitalTile'
 import { WeighCard } from '../components/WeighCard'
 import type { Weigh } from '../lib/weighDay'
+import { NIGHT_FROM } from '../../bridge/night'
+import { creatineOf, creatineWord, type Load } from '../lib/creatine'
+import { CreatineSheet } from '../components/BodySheets'
 import { DueRow, Row, RoutineSheet, todayLine, type RoutineCtx } from '../components/RoutineSheet'
 import { LoadPlan, NewItem, StepsEditor } from '../components/PlanEditor'
 import { AskCard, Counts } from '../components/PlanCards'
@@ -270,6 +273,7 @@ function ChecklistRow({
   actions,
   linked,
   mark,
+  load,
   routine,
   onSteps,
   head,
@@ -288,6 +292,8 @@ function ChecklistRow({
   linked: LinkedCtx
   /** version 22: the pillar's track and the leader's mark, drawn on the tile with no words */
   mark?: TrackMarkData
+  /** it is creatine: the row says about how full the muscles are */
+  load?: Load
   /** the steps inside it today, when it has any */
   routine?: { shown: Shown[]; ctx: RoutineCtx }
   onSteps: () => void
@@ -315,6 +321,7 @@ function ChecklistRow({
   const run = useMemo(() => (pillar ? runOf(ticks, habit.id, today) : 0), [pillar, ticks, habit.id, today])
   const strongLinked = useStrongLinked()
   const [stepsOpen, setStepsOpen] = useState(false)
+  const creatine = useMemo(() => (load ? creatineOf(habit.id, load, ticks, today) : null), [load, habit.id, ticks, today])
 
   return (
     <Reorder.Item
@@ -366,11 +373,17 @@ function ChecklistRow({
         ) : link === 'arbor' ? (
           <ArborTile today={today} xp={xp} ticked={ticked} card={linked.arbor} />
         ) : link === 'vitals' ? (
-          <SleepTile name={habit.name} state={linked.sleep.state} night={linked.sleep.night} ticked={ticked} selfXp={TIER_XP.core} onToggle={() => actions.onToggle(habit.id)} check={linked.sleep.check} />
+          <SleepTile name={habit.name} state={linked.sleep.state} night={linked.sleep.night} nights={linked.sleep.nights} today={today} ticked={ticked} selfXp={TIER_XP.core} onToggle={() => actions.onToggle(habit.id)} check={linked.sleep.check} />
         ) : link === 'steps' || link === 'water' ? (
           <VitalTile kind={link} name={habit.name} emoji={habit.emoji} reading={link === 'steps' ? linked.vitals.steps : linked.vitals.waterMl} ticked={ticked} xp={xp} />
         ) : link === 'woodshed' ? (
           <GuitarTile xp={xp} ticked={ticked} card={linked.guitar} />
+        ) : creatine ? (
+          <Row emoji={habit.emoji} name={habit.name} sub={creatineWord(creatine)} done={ticked} onOpen={() => { if (!arranging) setStepsOpen(true) }} onCheck={() => { if (!arranging) actions.onToggle(habit.id) }}
+            xp={<span ref={xpEl} className="num shrink-0 text-base font-bold text-neo-gray-dark">{ticked ? `+${xp}` : xp}</span>}>
+            <i className="load-bar" aria-hidden><u style={{ width: `${creatine.pct}%` }} /></i>
+            {stepsOpen && <CreatineSheet c={creatine} done={ticked} onToggle={() => actions.onToggle(habit.id)} onClose={() => setStepsOpen(false)} />}
+          </Row>
         ) : routine && !pillar ? (
           <Row emoji={habit.emoji} name={habit.name} sub={todayLine(routine.shown)} done={ticked} onOpen={() => { if (!arranging) setStepsOpen(true) }}
             onCheck={() => { if (arranging) return; if (ticked) routine.ctx.onUndo(habit.id, false, routine.shown); else routine.ctx.onFinish(habit.id, false, routine.shown, routine.shown.map((s) => s.id)) }}
@@ -733,7 +746,8 @@ export function HabitsScreen({
   }, [todayRaw, now, live, showAll])
   // a tick older than DONE_HIDE_MS (or one with no usable time) is done and out of the way
   const isHidden = (id: string): boolean => {
-    // a measured night is logged whatever its score: a low one is not ticked, but the row is still done
+    // a measured night is logged whatever its score: a low one is not ticked, but the row is still done. It stays in view while it has something to say about tonight
+    if (id === SLEEP_HABIT && isDone(id) && today >= NIGHT_FROM && (linked.sleep.night?.score ?? 100) < 80) return false
     if (id === SLEEP_HABIT && !todayTicks[id] && isDone(id)) return true
     const at = todayTicks[id]
     if (!at) return false
@@ -875,6 +889,7 @@ export function HabitsScreen({
             <ChecklistRow
               key={h.id}
               head={head}
+              load={plan?.routines[h.id]?.load}
               routine={routineCtx && steps[h.id] ? { shown: steps[h.id], ctx: routineCtx } : undefined}
               onSteps={() => setEditing({ id: h.id, item: false })}
               habit={h}

@@ -524,6 +524,7 @@ function simplify(kind, raw) {
 				end: civilOf(iv.civilEndTime) ?? localOf(iv.endTime, iv.endUtcOffset),
 				minutesAsleep: sum.minutesAsleep,
 				minutesAwake: sum.minutesAwake,
+				wakes: (Array.isArray(s.shortAwakenings) ? s.shortAwakenings.length : 0) + (Array.isArray(sum.stagesSummary) ? sum.stagesSummary.map(obj).filter((x) => x.type === "AWAKE").reduce((n, x) => n + (Number(x.count) || 0), 0) : 0),
 				stageMinutes,
 				isNap: obj(s.metadata).nap === true
 			};
@@ -585,6 +586,117 @@ async function readHealth(token, from, to, fetcher, base = HEALTH_BASE, kinds = 
 		}
 	}));
 	return out;
+}
+const NIGHT_POINTS = {
+	length: 30,
+	bed: 14,
+	wake: 13,
+	hours: 18,
+	gaps: 15,
+	stages: 10
+};
+const NAME = {
+	length: "Time asleep",
+	bed: "Same bedtime",
+	wake: "Same wake time",
+	hours: "At night",
+	gaps: "Unbroken",
+	stages: "Deep and REM"
+};
+/** where the hours should drift to: an evening's 22:30 and a morning's 06:30 */
+const BED_AIM = 270, WAKE_AIM = 750;
+/** the middle of the night: full from 01:00 to 03:30, nothing three hours outside it */
+const MID = [420, 570], MID_FADE = 180;
+const FULL = 30, ZERO = 120, LAST = 7, FEW = 3;
+const clamp = (x) => Math.max(0, Math.min(1, x));
+/** Minutes after 18:00, so an evening and the morning after it are on one line. */
+const line = (stamp) => {
+	const m = /(\d{2}):(\d{2})$/.exec(stamp ?? "");
+	return m ? (Number(m[1]) * 60 + Number(m[2]) - 1080 + 1440) % 1440 : null;
+};
+const clock = (n) => {
+	const t = ((Math.round(n) + 1080) % 1440 + 1440) % 1440;
+	return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+};
+const long = (m) => {
+	const h = Math.floor(m / 60), r = Math.round(m % 60);
+	return [h ? `${h} h` : "", r || !h ? `${r} min` : ""].filter(Boolean).join(" ");
+};
+const median = (xs) => {
+	const a = [...xs].sort((x, y) => x - y), m = a.length >> 1;
+	return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+};
+const back = (day, n) => (/* @__PURE__ */ new Date(Date.parse(day + "T12:00:00Z") - n * 864e5)).toISOString().slice(0, 10);
+/** Minutes off your usual. Moving toward the hours to aim for is never held against you: only the other way is. */
+const off = (mine, usual, aim) => Math.max(0, Math.min(usual, aim) - mine, mine - Math.max(usual, aim));
+function nightOf(nights, day) {
+	const n = nights[day];
+	if (n?.sleepMin === void 0) return null;
+	const bed = line(n.bed), wake = line(n.wake), slept = n.sleepMin, before = Array.from({ length: LAST }, (_, i) => nights[back(day, i + 1)]);
+	const times = (k) => before.flatMap((x) => {
+		const t = line(x?.[k]);
+		return t === null ? [] : [t];
+	});
+	const usual = (k) => {
+		const t = times(k);
+		return t.length < FEW ? null : median(t);
+	};
+	const parts = [], add = (id, share, say) => {
+		if (share !== null) parts.push({
+			id,
+			name: NAME[id],
+			got: clamp(share) * NIGHT_POINTS[id],
+			of: NIGHT_POINTS[id],
+			say
+		});
+	};
+	add("length", (slept - 180) / 270, slept >= 450 ? long(slept) : `${long(slept)} of ${long(450)}`);
+	for (const [k, mine, aim] of [[
+		"bed",
+		bed,
+		BED_AIM
+	], [
+		"wake",
+		wake,
+		WAKE_AIM
+	]]) {
+		const u = usual(k);
+		if (mine === null || u === null) continue;
+		const o = off(mine, u, aim), d = Math.round(Math.abs(mine - u));
+		add(k, 1 - (o - FULL) / (ZERO - FULL), `${clock(mine)}, ${d <= FULL ? "about as usual" : `${long(d)} ${mine > u ? "later" : "earlier"} than usual`}`);
+	}
+	if (bed !== null && wake !== null && wake > bed) {
+		const mid = (bed + wake) / 2;
+		add("hours", 1 - Math.max(MID[0] - mid, mid - MID[1], 0) / MID_FADE, `the middle of it was ${clock(mid)}; best is ${clock(MID[0])} to ${clock(MID[1])}`);
+	}
+	if (n.awakeMin !== void 0 && slept + n.awakeMin > 0) add("gaps", (slept / (slept + n.awakeMin) - .75) / .15, `${long(n.awakeMin)} awake`);
+	if (n.deepMin !== void 0 && n.remMin !== void 0 && slept > 0) {
+		const s = (n.deepMin + n.remMin) / slept;
+		add("stages", s / .4, `${Math.round(s * 100)}% of the night; a band only estimates this`);
+	}
+	const of = parts.reduce((a, p) => a + p.of, 0), score = Math.round(100 * parts.reduce((a, p) => a + p.got, 0) / of);
+	const worst = [...parts].sort((a, b) => b.of - b.got - (a.of - a.got))[0], late = parts.find((p) => p.id === "hours");
+	const beds = [...times("bed"), ...bed === null ? [] : [bed]], wakes = [...times("wake"), ...wake === null ? [] : [wake]];
+	let tonight = null;
+	if (beds.length) {
+		const u = median(beds), shift = late && late.got < late.of * .9 ? 30 : 0;
+		tonight = clock(Math.max(BED_AIM, Math.floor((Math.min(u, median(wakes) - 450 - 20) - shift) / 15) * 15));
+	}
+	const WHY = {
+		length: "Mostly it was too short.",
+		bed: "Mostly it was the bedtime: far from your other nights.",
+		wake: "Mostly it was the waking: far from your other mornings.",
+		hours: "Mostly it was the hour: too much of it was after sunrise.",
+		gaps: "Mostly it was broken up.",
+		stages: "Little deep or REM sleep."
+	};
+	if (late && worst.id === "hours" && bed !== null && wake !== null && (bed + wake) / 2 < MID[0]) WHY.hours = "Mostly it was the hour: it was over too early in the night.";
+	return {
+		score,
+		parts,
+		tonight,
+		why: worst.of - worst.got < 3 ? "A good night all round." : WHY[worst.id]
+	};
 }
 //#endregion
 //#region bridge/model.ts
@@ -714,6 +826,7 @@ function sleepParts(d, goal = SLEEP_GOAL, steady = null) {
 	};
 }
 /**
+* Nights before NIGHT_FROM only; the later ones are scored in night.ts.
 * A 0-100 sleep score for the sleep filed under `day`, built only from what
 * the band reports (the API has no score of its own): how long (40), how much
 * of it was deep or REM (20), how unbroken (20), and how steady the bedtime
@@ -726,7 +839,7 @@ function sleepScore(d, goal = SLEEP_GOAL, steady = null) {
 	return Math.round(p.length * w.length + (p.depth ?? p.length) * w.depth + (p.unbroken ?? p.length) * w.unbroken + (p.steady ?? p.length) * w.steady);
 }
 /** The same, with the earlier nights known, so steadiness counts. */
-const sleepScoreOn = (s, day, goal = SLEEP_GOAL) => sleepScore(s.days[day], goal, steadiness(s, day));
+const sleepScoreOn = (s, day, goal = SLEEP_GOAL) => day >= "2026-12-24" ? nightOf(s.days, day)?.score ?? null : sleepScore(s.days[day], goal, steadiness(s, day));
 /** Your own normal for a reading: the median of up to four weeks before `day`. null until a week of data exists. */
 function baseline(s, field, day) {
 	const xs = [];
@@ -886,7 +999,8 @@ function rowsToWrite(days, known, knownScores = {}) {
 	for (const [day, p] of Object.entries(days)) {
 		const full = { ...p };
 		const s = sleepScoreOn(merged, day);
-		if (s !== null && p.sleepMin !== void 0) full.sleepScore = s;
+		const given = knownScores[day]?.sleepScore, same = given !== void 0 && NIGHT.every((k) => p[k] === void 0 || p[k] === known.days[day]?.[k]);
+		if (s !== null && p.sleepMin !== void 0) full.sleepScore = same ? given : s;
 		const r = recovery(merged, day);
 		if (r !== null) full.recovery = r;
 		const before = {

@@ -61,7 +61,7 @@ export function startOffer(offer: Offer, habits: readonly Habit[], reserved: rea
   const gone = new Set(offer.shelve.flatMap((n) => { const h = matchHabit(habits.filter((x) => isLive(x) && !taken.has(x.id)), [n]); return h ? [h.id] : [] }))
   const rest = habits.filter((h) => !taken.has(h.id)).map((h) => { if (!gone.has(h.id)) return h; news.shelved.push(h.name); return archiveOn(h, today) })
   const routines: Plan['routines'] = {}, marks: Plan['marks'] = {}
-  for (const h of offer.habits) { const id = idOf.get(h.ref); if (!id) continue; const r = { ...offer.plan.routines[h.ref], ...(h.block ? { block: h.block } : {}) }; if (Object.keys(r).length) routines[id] = r }
+  for (const h of offer.habits) { const id = idOf.get(h.ref); if (!id) continue; const r = { ...offer.plan.routines[h.ref], ...(h.block ? { block: h.block } : {}) }; if (r.load?.also) r.load = { ...r.load, also: idOf.get(r.load.also) ?? r.load.also }; if (Object.keys(r).length) routines[id] = r }
   for (const [k, m] of Object.entries(offer.plan.marks)) { const ref = /^s:([^:]+):(.+)$/.exec(k); marks[ref && idOf.has(ref[1]) ? `s:${idOf.get(ref[1])}:${ref[2]}` : k] = m }
   return { habits: [...out, ...rest], plan: { ...offer.plan, from: today, routines, marks }, news }
 }

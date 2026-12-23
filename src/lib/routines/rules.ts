@@ -55,7 +55,7 @@ export interface Breath { in: number; out: number; minutes: number }
 /** Looking after yourself, in four parts: the game's contests read how much of each was done (never what it was). Chores have none. */
 export const CARES = ['skin', 'hair', 'body', 'smile'] as const
 export type Care = (typeof CARES)[number]
-export interface Routine { block?: Block; steps?: Step[]; care?: Care }
+export interface Routine { block?: Block; steps?: Step[]; care?: Care; /** this habit is creatine: its row says about how full the muscles are (lib/creatine.ts). `also`: the habit it was part of before `before` */ load?: { also?: string; before?: string } }
 export interface Item { id: string; name: string; emoji: string; block?: Block; tier: 'basic' | 'standard' | 'core'; care?: Care; rule: Rule; steps?: Step[]; how?: string; cycle?: string[]; /** may be put off, and for how long is asked */ delay?: true }
 /** Something only counted, with a number a week not to pass, which goes down as it is kept. It is never asked about and pays nothing. */
 export interface Count { id: string; name: string; steps: number[] }
