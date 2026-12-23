@@ -30,8 +30,9 @@ import {
 } from './lib/habitConfig'
 import { ensureMonths, seedLegacyMonths, setSleepScores } from './lib/monthSnapshot'
 import { useCloudSync } from './lib/cloudSync'
-import { StatsScreen } from './screens/StatsScreen'
-import { takeKey } from './lib/stats'
+import type { TaskCtx } from './components/TaskRows'
+import { applyTasks, useTasks } from './lib/tasks'
+import { newTask, tasksToday } from './lib/taskList'
 import { TabBar, type Tab } from './components/TabBar'
 import { HabitsScreen, type HabitActions } from './screens/HabitsScreen'
 import { MonthView } from './components/MonthView'
@@ -65,7 +66,7 @@ import { addDays } from './game-core/facts.ts'
 const isHandLocked = (habitId: string): boolean => isLocked(habitId) || habitId === ARBOR_HABIT || habitId === GUITAR_HABIT || habitId === SLEEP_HABIT
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>(() => (takeKey() ? 'stats' : 'daily'))
+  const [tab, setTab] = useState<Tab>('daily')
   const [ownTicks, setTicks] = useState<Ticks>(() => loadTicks())
   // what Strong's cardio ticks is worked out here and never stored, so a session deleted there is gone here too
   const cardio = useGameLink().cardio
@@ -455,6 +456,15 @@ export default function App() {
     cloud.emit('day_start', {}, calendar)
   }
 
+  // ── one-off tasks ──
+  const oneOffs = useTasks()
+  const taskCtx: TaskCtx = {
+    tasks: useMemo(() => tasksToday(oneOffs, ticks, today), [oneOffs, ticks, today]),
+    onTick: (key, on) => setKeys(on ? [key] : [], on ? [] : [key]),
+    onAdd: (text, how, day) => { const payload = newTask(crypto.randomUUID(), text, how); if (!payload) return; applyTasks([{ type: 'task', day, at: new Date().toISOString(), payload }]); cloud.emit('task', payload, day) },
+    onRemove: (id) => { applyTasks([{ type: 'task_gone', day: today, at: new Date().toISOString(), payload: { id } }]); cloud.emit('task_gone', { id }, today) },
+  }
+
   // ── not-every-day blocks: month-end review + Sunday reset ──
   const sundayTasks = useSundayTasks()
   const reviews = useMemo(() => reviewsToShow(ticks, today), [ticks, today])
@@ -593,11 +603,11 @@ export default function App() {
             weekly={weekly}
             week={week}
             weigh={settled && weighDue(today, weighed) ? { last: weighed } : null}
-            planCtx={{ plan: myPlan, reserved: getConfig().deleted, onPlan: pushPlan, onFinish: finishRoutine, onUndo: undoRoutine, onAnswer: (q, yes) => myPlan && pushPlan(answered(myPlan, q, yes, today)), onTick: (k, on) => setKeys(on ? [k] : [], on ? [] : [k]), onStart: startPlan }}
+            taskCtx={taskCtx}
+            planCtx={{ plan: myPlan, reserved: getConfig().deleted, onPlan: pushPlan, onFinish: finishRoutine, onUndo: undoRoutine, onAnswer: (q, yes) => myPlan && pushPlan(answered(myPlan, q, yes, today)), onTick: (k, on) => setKeys(on ? [k] : [], on ? [] : [k]), onKey: (k, on, days) => days.forEach((d) => setDayTick(d, k, on)), onStart: startPlan }}
             aim={aim ? { ...aim, have: aimNow(aim, facts, link.exercise, today) } : null}
           />
         )}
-        {tab === 'stats' && <StatsScreen today={today} />}
         {tab === 'monthly' && (
           <MonthView habits={habits} ticks={ticks} today={today} initialYm={monthFocus ?? undefined} nights={link.nights} vitals={dayVitals} onBackfill={backfill} isHandLocked={isHandLocked} />
         )}

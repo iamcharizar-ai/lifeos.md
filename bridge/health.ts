@@ -161,7 +161,7 @@ export function simplify(kind: Kind, raw: unknown): Simple {
         const s = obj(o.sleep), iv = obj(s.interval), sum = obj(s.summary)
         const stageMinutes: Obj = {}
         for (const st of Array.isArray(sum.stagesSummary) ? (sum.stagesSummary as unknown[]) : []) stageMinutes[String(obj(st).type)] = obj(st).minutes
-        return { start: civilOf(iv.civilStartTime) ?? localOf(iv.startTime, iv.startUtcOffset), end: civilOf(iv.civilEndTime) ?? localOf(iv.endTime, iv.endUtcOffset), minutesAsleep: sum.minutesAsleep, minutesAwake: sum.minutesAwake, wakes: (Array.isArray(s.shortAwakenings) ? s.shortAwakenings.length : 0) + (Array.isArray(sum.stagesSummary) ? sum.stagesSummary.map(obj).filter((x) => x.type === 'AWAKE').reduce((n, x) => n + (Number(x.count) || 0), 0) : 0), stageMinutes, isNap: obj(s.metadata).nap === true }
+        return { start: civilOf(iv.civilStartTime) ?? localOf(iv.startTime, iv.startUtcOffset), end: civilOf(iv.civilEndTime) ?? localOf(iv.endTime, iv.endUtcOffset), minutesAsleep: sum.minutesAsleep, minutesAwake: sum.minutesAwake, stageMinutes, isNap: obj(s.metadata).nap === true }
       }
       if (kind === 'weight') {
         const w = obj(o.weight), t = obj(w.sampleTime)

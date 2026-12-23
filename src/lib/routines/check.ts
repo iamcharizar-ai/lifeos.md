@@ -53,7 +53,7 @@ export function readPlan(v: unknown): Plan | null {
   for (const x of Array.isArray(p.items) ? p.items : []) {
     const i = obj(x), id = str(i?.id, 61), name = str(i?.name, 80), rule = readRule(i?.rule)
     if (!i || !id || !ID.test(id) || seen.has(id) || !name || !rule) continue
-    seen.add(id); items.push(some({ id, name, emoji: str(i.emoji, 12) ?? '⭐', block: block(i.block), tier: i.tier === 'core' || i.tier === 'standard' ? i.tier : ('basic' as const), care: care(i.care), rule, steps: readSteps(i.steps), how: str(i.how), cycle: words(i.cycle), delay: i.delay === true ? (true as const) : undefined }))
+    seen.add(id); items.push(some({ id, name, emoji: str(i.emoji, 12) ?? '⭐', block: block(i.block), tier: i.tier === 'core' || i.tier === 'standard' ? i.tier : ('basic' as const), care: care(i.care), rule, steps: readSteps(i.steps), how: str(i.how), cycle: words(i.cycle), delay: i.delay === true ? (true as const) : undefined, list: i.list === true ? (true as const) : undefined }))
   }
   for (const x of Array.isArray(p.counts) ? p.counts : []) { const c = obj(x), id = str(c?.id, 61), name = str(c?.name, 60), steps = (Array.isArray(c?.steps) ? c.steps : []).filter((n): n is number => int(n, 0, 99) !== undefined); if (id && ID.test(id) && name && steps.length) counts.push({ id, name, steps }) }
   for (const [k, x] of Object.entries(obj(p.marks) ?? {})) { const m = obj(x); if (m) { const got = some({ stage: int(m.stage, 0, 20), since: isDay(m.since) ? m.since : undefined, quiet: isDay(m.quiet) ? m.quiet : undefined, askAt: isDay(m.askAt) ? m.askAt : undefined }); if (Object.keys(got).length) marks[k] = got } }

@@ -9,7 +9,7 @@ LifeOS is a personal web app (built by Rishabh, for Rishabh) that acts like a si
 
 ## What it actually does
 
-Three tabs. **Stats** is every reading Google Health has, behind a private key (`bridge/README.md`). **Daily** is the day: the Pokedex card (the trips today has earned, and what earns the next), then a progress bar with one cell per habit, then your checklist (tap to tick, Arrange to drag), and a "shelf" underneath holding every habit you've switched off. **Monthly** is the history: the month in numbers (with the change from the month before), the daily completion bars on a 0-100 scale (green 80+, blue 50+, orange 25+, red under, a dashed line for the month's average; tap a bar to see that day's done and missed habits), the habit-by-day grid (it opens on today), and, folded shut at the bottom, the habits ranked best kept first. ← and → step through the months.
+Two tabs. **Daily** is the day: the Pokedex card (the trips today has earned, and what earns the next), then a progress bar with one cell per habit, then your checklist (tap to tick, Arrange to drag), and a "shelf" underneath holding every habit you've switched off. **Monthly** is the history: the month in numbers (with the change from the month before), the daily completion bars on a 0-100 scale (green 80+, blue 50+, orange 25+, red under, a dashed line for the month's average; tap a bar to see that day's done and missed habits), the habit-by-day grid (it opens on today), and, folded shut at the bottom, the habits ranked best kept first. ← and → step through the months.
 
 ## Pillars wear their own look
 
@@ -34,6 +34,9 @@ Three habits are fed by other apps through the same event ledger and wear those 
 - **Gym** is ticked by Strong. Finishing a workout there writes a `workout` event; Life OS ticks Gym from it. Once the first workout has come through, Gym can no longer be ticked by hand (until then it still can, so you are never locked out).
 - **Arbor skills** opens into the calisthenics skills the Arbor coach picked for this morning. Tick each one here; type a number first to log what you actually did, even if it is lower than last time. Every tick is a `skill` event that Arbor reads, and the habit ticks itself when all of them are done. The day's plan is published once (a `plan` event) so the phone, the desktop and Strong all show the same thing.
 
+- **One-off tasks** (`src/lib/taskList.ts`) stand at the top of the day until they are ticked. Write one with + Task, or tell Claude (`add_task` on the MCP server, or `npm run task -- "Buy an SD card"` on this PC). Each is its own ledger row. They pay nothing and are in no count, graph or perfect day. Anyone with the apps' public key can read the ledger, so nothing secret belongs in one.
+- **Checklists that wait**: an item of the plan with `"list": true` keeps what was ticked over days and is done when everything is (`listOf` in `src/lib/routines/rules.ts`).
+- **The month's percentages** weigh a habit by its tier from January 2027 (pillar 4, core 3, standard 2, basic 1); earlier months keep the plain count. Tasks and now-and-then items never count against a day.
 - **Guitar** opens into today's practice session from the Woodshed coach. Log each item by how it went (rough, nearly, clean); every log is a `guitar` event that Woodshed reads, and the habit ticks itself when the whole session is logged. Woodshed has the tabs and the metronome. Set `VITE_WOODSHED_URL` to its address so the link in the block points there.
 
 `src/woodshed-core/` is copied from the Woodshed repo (`npm run core` there): the guitar course and the coach. Do not edit it here.

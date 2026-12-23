@@ -56,7 +56,7 @@ export interface Breath { in: number; out: number; minutes: number }
 export const CARES = ['skin', 'hair', 'body', 'smile'] as const
 export type Care = (typeof CARES)[number]
 export interface Routine { block?: Block; steps?: Step[]; care?: Care; /** this habit is creatine: its row says about how full the muscles are (lib/creatine.ts). `also`: the habit it was part of before `before` */ load?: { also?: string; before?: string } }
-export interface Item { id: string; name: string; emoji: string; block?: Block; tier: 'basic' | 'standard' | 'core'; care?: Care; rule: Rule; steps?: Step[]; how?: string; cycle?: string[]; /** may be put off, and for how long is asked */ delay?: true }
+export interface Item { id: string; name: string; emoji: string; block?: Block; tier: 'basic' | 'standard' | 'core'; care?: Care; rule: Rule; steps?: Step[]; how?: string; cycle?: string[]; /** may be put off, and for how long is asked */ delay?: true; /** a checklist: each thing is ticked when it is, over as many days as it takes, and it is done when all are */ list?: true }
 /** Something only counted, with a number a week not to pass, which goes down as it is kept. It is never asked about and pays nothing. */
 export interface Count { id: string; name: string; steps: number[] }
 /** Where a rule stands: its stage and since when, and until when it was told to keep quiet. */
@@ -138,6 +138,12 @@ export function itemsToday(plan: Plan, ticks: Ticks, today: string): DueItem[] {
     const turn = turnOf(it.cycle, key, ticks, today)
     return [{ ...it, key, done, since, ...(turn ? { turn } : {}) }]
   })
+}
+
+/** A checklist's things, and which are ticked this time round: since the last time it was finished. */
+export function listOf(it: Item, ticks: Ticks, today: string): { step: Step; key: string; /** the days it was ticked this round */ on: string[] }[] {
+  const past = doneBefore(ticks, itemKey(it.id), today), from = past[past.length - 1] ?? '', days = Object.keys(ticks).filter((d) => d > from && d <= today)
+  return (it.steps ?? []).map((step) => { const key = stepKey(it.id, step.id); return { step, key, on: days.filter((d) => ticks[d][key]) } })
 }
 
 export interface Question { key: string; /** what it is about */ about: string; text: string; yes: string; no: string; again: number; to: number }

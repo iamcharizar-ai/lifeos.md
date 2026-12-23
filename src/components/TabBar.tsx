@@ -1,14 +1,13 @@
 import { motion } from 'framer-motion'
 
-// Three tabs. Stats came 2026-12-23: every reading Google Health has. The Library tab merged back into Daily (2026-09-07):
+// Two tabs, by design. The Library tab merged back into Daily (2026-09-07):
 // shaping the day and running it were one job split across two screens, so the
 // checklist, the shelf of switched-off habits, and the add/edit/reorder
 // controls all live on Daily now. Monthly is read-only history.
-export type Tab = 'daily' | 'stats' | 'monthly'
+export type Tab = 'daily' | 'monthly'
 
 const TABS: { id: Tab; emoji: string; label: string }[] = [
   { id: 'daily', emoji: '⚡', label: 'Daily' },
-  { id: 'stats', emoji: '📈', label: 'Stats' },
   { id: 'monthly', emoji: '📅', label: 'Monthly' },
 ]
 

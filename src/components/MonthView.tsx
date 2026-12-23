@@ -26,6 +26,7 @@ import {
   daysInMonth,
   frozenSnapshot,
   shiftYm,
+  weightIn,
   useMonths,
   ymOf,
   type MonthSnapshot,
@@ -65,19 +66,21 @@ function cellOf(snap: MonthSnapshot, today: string, habitId: string, d: number):
   return c === '1' ? 'done' : c === '0' ? 'missed' : 'na'
 }
 
-function dayStatsOf(snap: MonthSnapshot, today: string): DayStat[] {
+function dayStatsOf(snap: MonthSnapshot, today: string, as = snap.ym): DayStat[] {
   return Array.from({ length: daysInMonth(snap.ym) }, (_, i) => {
     const d = i + 1
     let done = 0
     let expected = 0
+    let got = 0
+    let of = 0
     for (const h of snap.habits) {
-      const c = cellOf(snap, today, h.id, d)
-      if (c === 'done') {
-        done++
-        expected++
-      } else if (c === 'missed') expected++
+      const c = cellOf(snap, today, h.id, d), w = weightIn(as, h.tier)
+      if (c !== 'done' && c !== 'missed') continue
+      expected++
+      of += w
+      if (c === 'done') { done++; got += w }
     }
-    return { d, done, expected, pct: expected === 0 ? null : done / expected }
+    return { d, done, expected, pct: of === 0 ? null : got / of }
   })
 }
 
@@ -158,7 +161,7 @@ export function MonthView({
   const rows = snap.habits
   const dayStats = useMemo(() => dayStatsOf(snap, today), [snap, today])
   const avgPct = averageOf(dayStats)
-  const prevAvg = useMemo(() => averageOf(dayStatsOf(prevSnap, today)), [prevSnap, today])
+  const prevAvg = useMemo(() => averageOf(dayStatsOf(prevSnap, today, ym)), [prevSnap, today, ym])
   const scored = dayStats.filter((s) => s.pct !== null)
   const perfectDays = scored.filter((s) => (s.pct as number) >= 1).length
   const zeroDays = scored.filter((s) => s.done === 0).length
@@ -241,7 +244,7 @@ export function MonthView({
   const delta = avgPct !== null && prevAvg !== null ? avgPct - prevAvg : null
   const status =
     when === 'current'
-      ? { chip: 'Running', cls: 'bg-neo-yellow', line: 'Shows exactly the habits on your checklist right now. It seals itself the day the month turns over.' }
+      ? { chip: 'Running', cls: 'bg-neo-yellow', line: 'Shows exactly the habits on your checklist right now. It seals itself the day the month turns over.' + (weightIn(ym, 'pillar') > 1 ? ' Pillars count most, small habits least; tasks and now-and-then things never count against a day.' : '') }
       : when === 'ahead'
         ? { chip: 'Ahead', cls: 'bg-white', line: 'Hasn’t happened yet.' }
         : sealed

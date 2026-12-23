@@ -27,6 +27,7 @@ import { currentDay } from './day'
 import { inOrder } from '../game-core/order.ts'
 import { SEED_AT, applySundayList, getSundayList, type SundayTask } from './sundayTasks'
 import { applyPlan, planRow } from './routines/store'
+import { applyTasks } from './tasks'
 import { loadRows, saveRows } from './rowCache'
 
 /** The sleep habit Vitals can tick, and how early "on time" is (the habit says 10; half an hour of grace). */
@@ -72,6 +73,9 @@ export type EventType =
   | 'day_start'
   // the routines and what comes round now and then (lib/routines): each row is the whole plan
   | 'routines'
+  // a one-off task, and one taken off the list (lib/tasks.ts)
+  | 'task'
+  | 'task_gone'
 
 export interface LifeEvent {
   device: string
@@ -322,6 +326,10 @@ function applyEvent(ev: LifeEvent, s: CloudSetters): void {
       } catch {
         /* malformed payload — ignore */
       }
+      break
+    case 'task':
+    case 'task_gone':
+      applyTasks([ev])
       break
     case 'routines':
       try {

@@ -27,6 +27,7 @@ import { VitalTile } from '../components/VitalTile'
 import { WeighCard } from '../components/WeighCard'
 import type { Weigh } from '../lib/weighDay'
 import { NIGHT_FROM } from '../../bridge/night'
+import { NewTask, TaskRow, type TaskCtx } from '../components/TaskRows'
 import { creatineOf, creatineWord, type Load } from '../lib/creatine'
 import { CreatineSheet } from '../components/BodySheets'
 import { DueRow, Row, RoutineSheet, todayLine, type RoutineCtx } from '../components/RoutineSheet'
@@ -56,6 +57,7 @@ export interface PlanCtx {
   onUndo: RoutineCtx['onUndo']
   onAnswer: (q: Question, yes: boolean) => void
   onTick: (key: string, on: boolean) => void
+  onKey: RoutineCtx['onKey']
   onStart: (s: Started) => void
 }
 
@@ -665,6 +667,7 @@ export function HabitsScreen({
   aim,
   weigh,
   planCtx,
+  taskCtx,
 }: {
   /** whole registry, in order */
   habits: Habit[]
@@ -688,6 +691,7 @@ export function HabitsScreen({
   /** the weekly weigh-in, when it is due (lib/weighDay.ts) */
   weigh: { last: Weigh | null } | null
   planCtx: PlanCtx
+  taskCtx: TaskCtx
 }) {
   const dueRef = useRef<DueItem[]>([])
   const [openId, setOpenId] = useState<string | null>(null)
@@ -758,20 +762,22 @@ export function HabitsScreen({
 
   // ── the plan: steps inside a habit, and what comes round today ──
   const { plan } = planCtx
-  const routineCtx: RoutineCtx | null = plan && { plan, ticks, today, onFinish: planCtx.onFinish, onUndo: planCtx.onUndo, onPlan: planCtx.onPlan }
+  const routineCtx: RoutineCtx | null = plan && { plan, ticks, today, onFinish: planCtx.onFinish, onUndo: planCtx.onUndo, onPlan: planCtx.onPlan, onKey: planCtx.onKey }
   const due = useMemo(() => (plan ? itemsToday(plan, ticks, today) : []), [plan, ticks, today])
   dueRef.current = due
   const steps = useMemo(() => Object.fromEntries((plan ? live : []).flatMap((h) => { const s = stepsToday(h.id, plan!.routines[h.id]?.steps, plan!, ticks, today); return s.length ? [[h.id, s] as const] : [] })), [plan, live, ticks, today])
   const asks = useMemo(() => (plan ? questions(plan, ticks, today, (id) => live.find((h) => h.id === id)?.name) : []), [plan, live, ticks, today])
-  const [editing, setEditing] = useState<{ id: string; item: boolean } | null>(null), [adding, setAdding] = useState(false)
+  const [editing, setEditing] = useState<{ id: string; item: boolean } | null>(null), [adding, setAdding] = useState(false), [writing, setWriting] = useState(false)
   // the habits that count toward the game's "half the habits" trip
   const small = live.filter((h) => h.tier !== 'pillar')
-  const doneHidden = [...live.map((h) => h.id), ...due.map((x) => x.key)].filter(isHidden).length
+  const doneHidden = [...live.map((h) => h.id), ...due.map((x) => x.key), ...taskCtx.tasks.map((t) => t.key)].filter(isHidden).length
   // what comes round stands at the end of its part of the day; the weigh-in is a morning thing
   const blockOf = (h: Habit): Block | undefined => plan?.routines[h.id]?.block, at = (b?: Block): number => (b ? BLOCKS.indexOf(b) : -1), parts = !arranging && live.some(blockOf)
   const extra: { block?: Block; key: string; node: React.ReactNode }[] = arranging ? [] : [
     ...(weigh ? [{ block: 'waking' as const, key: 'weigh', node: <WeighCard today={today} last={weigh.last} /> }] : []),
     ...due.filter((x) => x.key !== CARDIO_ITEM && (showAll || !isHidden(x.key))).map((x) => ({ block: x.block, key: x.key, node: <DueRow item={x} shown={stepsToday(x.id, x.steps, plan!, ticks, today)} ctx={routineCtx!} onEdit={() => setEditing({ id: x.id, item: true })} /> })),
+    // one-offs stand at the top (so they are put in last): they are the only things on the list that are not here every day or by themselves
+    ...taskCtx.tasks.filter((t) => showAll || !isHidden(t.key)).reverse().map((t) => ({ key: t.key, node: <TaskRow t={t} today={today} ctx={taskCtx} /> })),
   ]
   type Entry = { habit: Habit; i: number } | (typeof extra)[number]
   // each part of the day stands once, in the day's order; inside it the rows keep the order they were given (and Arrange shows that order plainly)
@@ -940,6 +946,8 @@ export function HabitsScreen({
         onChange={weekly.sunday.onChange}
       />}
 
+      <button type="button" className="neo-button task-add" onClick={() => setWriting(true)}>＋ Task</button>
+      {writing && <NewTask today={today} onAdd={taskCtx.onAdd} onClose={() => setWriting(false)} />}
       <div className="add-two"><AddHabit onAdd={actions.onAdd} /><button type="button" className="neo-button" onClick={() => setAdding(true)}>＋ Now and then</button></div>
       {plan && plan.items.length > 0 && <Coming plan={plan} ticks={ticks} today={today} onEdit={(id) => setEditing({ id, item: true })} />}
       {adding && <NewItem plan={plan} today={today} onPlan={planCtx.onPlan} onClose={() => setAdding(false)} />}

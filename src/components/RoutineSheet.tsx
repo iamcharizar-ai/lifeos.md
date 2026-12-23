@@ -1,7 +1,7 @@
 // The steps of a routine, in the order they are done, each with its fine detail in sight. Tap them off one by one or all at once: what matters to the
 // schedule (a step that is not for every day) is remembered; an everyday step left out simply lapses.
 import { useState, type ReactNode } from 'react'
-import { ruleSaid, stageOf, toStage, putOff, doneBefore, type Item, type Plan, type Shown, type Step } from '../lib/routines/rules'
+import { itemKey, listOf, ruleSaid, stageOf, toStage, putOff, doneBefore, type Item, type Plan, type Shown, type Step } from '../lib/routines/rules'
 import { setProgress, useProgress } from '../lib/routines/store'
 import type { Ticks } from '../lib/store'
 import { BreathPacer } from './BreathPacer'
@@ -15,6 +15,8 @@ export interface RoutineCtx {
   onFinish: (owner: string, isItem: boolean, shown: Shown[], done: string[]) => void
   onUndo: (owner: string, isItem: boolean, shown: Shown[]) => void
   onPlan: (plan: Plan, coalesce?: boolean) => void
+  /** one key on or off, on these days */
+  onKey: (key: string, on: boolean, days: string[]) => void
 }
 const LATER: [string, number][] = [['3 days', 3], ['1 week', 7], ['2 weeks', 14], ['1 month', 30], ['3 months', 91]]
 
@@ -74,8 +76,31 @@ function Stage({ step, ctx: { plan, ticks, today, onPlan } }: { step: Shown; ctx
   )
 }
 
+/** A checklist that waits: what is ticked stays ticked, what is not stays in sight, for as many days as it takes. */
+function ListRow({ item, ctx, onEdit }: { item: Item & { done: boolean }; ctx: RoutineCtx; onEdit?: () => void }) {
+  const [open, setOpen] = useState(false), { ticks, today } = ctx, all = listOf(item, ticks, today), left = all.filter((x) => !x.on.length), key = itemKey(item.id)
+  const sub = item.done ? 'All there' : left.length === all.length ? `${all.length} to check` : left.length === 0 ? 'All there' : `Left: ${left.map((x) => x.step.text).join(', ')}`
+  const flip = (x: (typeof all)[number]) => { if (item.done) return; ctx.onKey(x.key, !x.on.length, x.on.length ? x.on : [today]); if (!x.on.length && left.length === 1) { ctx.onKey(key, true, [today]); setOpen(false) } }
+  const finish = () => { for (const x of left) ctx.onKey(x.key, true, [today]); ctx.onKey(key, true, [today]); setOpen(false) }
+  let group: string | undefined
+  return (
+    <Row emoji={item.emoji} name={item.name} sub={sub} done={item.done} due onOpen={() => setOpen(true)} onCheck={() => (item.done ? ctx.onKey(key, false, [today]) : setOpen(true))}>
+      {open && <Sheet title={`${item.emoji} ${item.name}`} sub={item.done || !left.length ? 'All there' : `${left.length} left`} onClose={() => setOpen(false)} foot={item.done ? <button type="button" className="sheet-go is-undo" onClick={() => { ctx.onKey(key, false, [today]) }}>✓ Done · Undo</button> : <button type="button" className="sheet-go" onClick={finish}>{left.length === all.length ? 'Have it all' : left.length ? `Have the other ${left.length} too` : 'Done'}</button>}>
+        {item.how && <p className="step-lead">{item.how}</p>}
+        <ul className="steps is-list">{all.map((x) => { const head = x.step.group && x.step.group !== group ? x.step.group : null; group = x.step.group; return (
+          <li key={x.key}>{head && <h3>{head}</h3>}<button type="button" role="checkbox" aria-checked={x.on.length > 0} disabled={item.done} onClick={() => flip(x)}><i aria-hidden>{x.on.length ? '✓' : ''}</i><span><b>{x.step.text}</b>{x.step.how && <small>{x.step.how}</small>}</span></button></li>
+        ) })}</ul>
+        {onEdit && <div className="step-more"><button type="button" onClick={() => { setOpen(false); onEdit() }}>Edit</button></div>}
+      </Sheet>}
+    </Row>
+  )
+}
+
 /** Something due today that is not an everyday habit. */
 export function DueRow({ item, shown, ctx, onEdit }: { item: Item & { done: boolean; turn?: string; since: string | null }; shown: Shown[]; ctx: RoutineCtx; onEdit?: () => void }) {
+  return item.list ? <ListRow item={item} ctx={ctx} onEdit={onEdit} /> : <OnceRow item={item} shown={shown} ctx={ctx} onEdit={onEdit} />
+}
+function OnceRow({ item, shown, ctx, onEdit }: { item: Item & { done: boolean; turn?: string; since: string | null }; shown: Shown[]; ctx: RoutineCtx; onEdit?: () => void }) {
   const [open, setOpen] = useState(false)
   const waited = item.since ? `Since ${new Date(item.since + 'T12:00:00').toLocaleDateString('en-IN', { weekday: 'long' })}` : null
   const sub = [item.turn, shown.length ? `${shown.length} steps` : null, waited].filter(Boolean).join(' · ') || ruleSaid(item.rule, ctx.plan.marks[`r:${item.id}`])

@@ -28,6 +28,12 @@ export const setSleepScores = (scores: Record<string, number>): void => { sleepS
 const sleepCode = (day: string, active: boolean): string | null =>
   day < V13_START ? null : typeof sleepScores[day] === 'number' ? (sleepScores[day] >= SLEEP_DONE ? '1' : '0') : active ? '-' : '-'
 
+/** From this month on a day is judged by what its habits are worth, not by how many there are: missing incense is not missing the gym. */
+export const WEIGHED_FROM = '2027-01'
+const WEIGHT: Record<Tier, number> = { pillar: 4, core: 3, standard: 2, basic: 1 }
+/** What a habit counts for in a month's percentages. `as`: judge it the way this month is judged, so two months compare fairly. */
+export const weightIn = (as: string, tier: Tier): number => (as >= WEIGHED_FROM ? WEIGHT[tier] ?? 1 : 1)
+
 export type CellCode = '1' | '0' | '-'
 
 export interface SnapHabit {

@@ -1556,7 +1556,6 @@ function simplify(kind, raw) {
 				end: civilOf(iv.civilEndTime) ?? localOf(iv.endTime, iv.endUtcOffset),
 				minutesAsleep: sum.minutesAsleep,
 				minutesAwake: sum.minutesAwake,
-				wakes: (Array.isArray(s.shortAwakenings) ? s.shortAwakenings.length : 0) + (Array.isArray(sum.stagesSummary) ? sum.stagesSummary.map(obj).filter((x) => x.type === "AWAKE").reduce((n, x) => n + (Number(x.count) || 0), 0) : 0),
 				stageMinutes,
 				isNap: obj(s.metadata).nap === true
 			};

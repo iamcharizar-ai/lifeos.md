@@ -20,13 +20,9 @@ Add to any of them: `?days=60` (history, 14 by default, 120 at most), `?sections
 
 The page starts with a short "how to read this" that explains the apps and the words (pillar, partner, boss), so a model that has never seen the system can use it. A default 14-day page is about 4,000 tokens; 120 days about 7,000.
 
-## Your own Stats screen
-
-The same key opens the Stats tab in Life OS (`/api/stats`, header only). `npm run ai:links` prints a link to open once on each of your devices; it is not for an AI.
-
 ## MCP
 
-`https://redesign-life-os-ui.vercel.app/api/mcp/<secret>` (or `/api/mcp` with `Authorization: Bearer <secret>`). Streamable HTTP, stateless. Add it as a custom connector in Claude, ChatGPT (developer mode) or Cursor, or `gemini mcp add` in the Gemini CLI. Tools, all read-only: `get_snapshot`, `get_today`, `get_habits`, `get_months`, `get_game`, `get_health`, `get_arbor`, `get_woodshed`, `get_workouts`, `list_event_types`, `query_events` (raw ledger rows by type and day). Consumer Gemini and a plain ChatGPT chat have no MCP: use the pasted link there.
+`https://redesign-life-os-ui.vercel.app/api/mcp/<secret>` (or `/api/mcp` with `Authorization: Bearer <secret>`). Streamable HTTP, stateless. Add it as a custom connector in Claude, ChatGPT (developer mode) or Cursor, or `gemini mcp add` in the Gemini CLI. Tools, all read-only but for the three about tasks (`list_tasks`, `add_task`, `remove_task`: one-off tasks on the day's list, added when the owner asks; a `?redact=health` connector does not have them): `get_snapshot`, `get_today`, `get_habits`, `get_months`, `get_game`, `get_health`, `get_arbor`, `get_woodshed`, `get_workouts`, `list_event_types`, `query_events` (raw ledger rows by type and day). Consumer Gemini and a plain ChatGPT chat have no MCP: use the pasted link there.
 
 ## How it works
 
@@ -45,7 +41,7 @@ Changing a rule in `game-core` (copied from the Pokedex) changes what the snapsh
 
 ## Read-only, and what was checked
 
-Nothing here writes: every request to the database is a GET (a test fails if any other method is sent), and the MCP server has no write tool. `npm test` covers the key (wrong, missing, short, three ways to send it), paging past the 1,000-row cap, the warm refresh asking only for newer rows, the MCP protocol, redaction, and the Markdown for an empty ledger. Run against the real ledger on 2026-11-08: 4,551 rows read in 1.7 s over 6 GETs, built in under 100 ms.
+Only the two task tools write, and only by adding a row of type `task` or `task_gone`: every other request to the database is a GET (a test fails if any other is sent). A pasted `/ai/` link cannot write at all. From this PC: `npm run task -- "Buy an SD card" --day 2027-01-05 --details "64 GB"`, `npm run task -- --list`, `npm run task -- --remove <id>`. `npm test` covers the key (wrong, missing, short, three ways to send it), paging past the 1,000-row cap, the warm refresh asking only for newer rows, the MCP protocol, redaction, and the Markdown for an empty ledger. Run against the real ledger on 2026-11-08: 4,551 rows read in 1.7 s over 6 GETs, built in under 100 ms.
 
 Not checked before the first deploy: the Vercel rewrites (`/ai/:token` on each app, and the external ones to Life OS) and the dynamic `api/ai/[token]` route. `curl` the links after the first deploy.
 

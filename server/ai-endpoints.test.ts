@@ -137,7 +137,7 @@ test('MCP: initialize, tools/list, a notification, and a tool call', async () =>
   const list = await (await POST(rpc(path, { jsonrpc: '2.0', id: 2, method: 'tools/list' }))).json()
   const names = list.result.tools.map((t: { name: string }) => t.name)
   for (const t of ['get_snapshot', 'get_today', 'get_habits', 'get_game', 'get_health', 'get_arbor', 'get_woodshed', 'get_workouts', 'query_events', 'list_event_types']) assert.ok(names.includes(t), t)
-  assert.ok(list.result.tools.every((t: { annotations: { readOnlyHint: boolean } }) => t.annotations.readOnlyHint === true), 'every tool says it only reads')
+  assert.deepEqual(list.result.tools.filter((t: { annotations: { readOnlyHint: boolean } }) => t.annotations.readOnlyHint !== true).map((t: { name: string }) => t.name), ['add_task', 'remove_task'], 'every other tool says it only reads')
   const today = await (await POST(rpc(path, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_today', arguments: {} } }))).json()
   assert.ok(today.result.content[0].text.includes('## Today') && !today.result.isError)
   const q = await (await POST(rpc(path, { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'query_events', arguments: { type: 'vitals', limit: 5 } } }))).json()
