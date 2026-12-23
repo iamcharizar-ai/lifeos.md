@@ -55,6 +55,9 @@ export function isActiveOn(h: Habit, day: string): boolean {
   return h.spans.some((s) => day >= s.from && (s.to === null || day < s.to))
 }
 
+/** A habit can be set to start on a later day: until then it is neither on today's list nor on the shelf. */
+export const notYet = (h: Habit, today: string): boolean => isLive(h) && h.spans[h.spans.length - 1].from > today
+
 /** Currently on the checklist (i.e. the newest span is still open). */
 export function isLive(h: Habit): boolean {
   return h.spans.length > 0 && h.spans[h.spans.length - 1].to === null

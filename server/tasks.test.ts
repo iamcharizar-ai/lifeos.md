@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { dayAfter, foldTasks, newTask, noTasks, planning, taskKey, tasksToday } from '../src/lib/taskList.ts'
 import { itemsToday, listOf, stepKey, type Plan } from '../src/lib/routines/rules.ts'
 import { readPlan } from '../src/lib/routines/check.ts'
+import { readOffer, startOffer } from '../src/lib/routines/store.ts'
+import { isActiveOn, notYet } from '../src/config/habits.ts'
 const T = '2027-01-10', plus = (n: number) => new Date(Date.parse(T + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10), row = (type: string, day: string, payload: object) => ({ type, day, at: `${day}T05:00:00.000Z`, payload: payload as Record<string, unknown> })
 test('a task stands from its day until it is ticked, then only for the rest of that day', () => {
   const t = foldTasks(noTasks(), [row('task', plus(-3), { id: 'aaaa', text: '  Buy   an SD card ' }), row('task', plus(1), { id: 'bbbb', text: 'Later' }), row('task', T, { id: 'cccc', text: 'Now', how: 'x' })]), on = (d: string, ticks = {}) => tasksToday(t, ticks, d).map((x) => `${x.text}${x.done ? '*' : ''}`)
@@ -17,6 +19,17 @@ test('a checklist waits for what is left over days, and the next round starts cl
   const left = (ticks: Record<string, Record<string, string>>, d: string) => listOf(it, ticks, d).filter((x) => !x.on.length).map((x) => x.step.text), ticks: Record<string, Record<string, string>> = { '2027-01-03': { [k('a')]: 'x' } }
   assert.equal(itemsToday(plan, {}, '2027-01-02').length, 0); assert.deepEqual(left(ticks, '2027-01-08'), ['B']); assert.equal(itemsToday(plan, ticks, '2027-01-08').length, 1, 'still there days later')
   ticks['2027-01-08'] = { [k('b')]: 'x', 'r:restock': 'x' }; assert.deepEqual(left(ticks, '2027-01-08'), []); assert.equal(itemsToday(plan, ticks, '2027-01-09').length, 0); assert.equal(itemsToday(plan, ticks, '2027-02-05').length, 1); assert.deepEqual(left(ticks, '2027-02-05'), ['A', 'B'])
+})
+test('a card for every night that lapses with its day never says it has been waiting; one that carries still does', () => {
+  const nightly = (carry?: false) => readPlan({ v: 1, from: '2027-01-01', routines: {}, marks: {}, items: [{ id: 'bed', name: 'Bed', rule: { k: 'days', on: [0, 1, 2, 3, 4, 5, 6], ...(carry === false ? { carry } : {}) } }] }) as Plan
+  assert.equal(itemsToday(nightly(false), {}, T)[0].since, null); assert.equal(itemsToday(nightly(), {}, T)[0].since, plus(-9))
+})
+test('a habit the plan starts later is off the list until that day, keeps what it had, and loading the file twice changes nothing', () => {
+  const offer = readOffer({ title: 'x', habits: [{ ref: 'photo', is: ['Photo'], from: plus(9) }], plan: { v: 1, from: T, routines: {}, marks: {}, items: [] } })!, had = [{ id: 'p', name: 'Photo', emoji: 'x', tier: 'basic' as const, spans: [{ from: plus(-30), to: null }] }]
+  const once = startOffer(offer, had, [], T).habits[0], twice = startOffer(offer, [once], [], T).habits[0]
+  assert.deepEqual(once.spans, [{ from: plus(-30), to: T }, { from: plus(9), to: null }]); assert.deepEqual(twice.spans, once.spans)
+  assert.ok(isActiveOn(once, plus(-1)) && !isActiveOn(once, T) && !isActiveOn(once, plus(8)) && isActiveOn(once, plus(9))); assert.ok(notYet(once, plus(8)) && !notYet(once, plus(9)))
+  assert.deepEqual(startOffer(offer, [once], [], plus(12)).habits[0].spans, once.spans, 'loaded after its day, it is left alone')
 })
 test('Planning is done when the next day has been planned, and comes back once that day is here', () => {
   const plan = row('planned', plus(1), { n: 1 }), t = foldTasks(noTasks(), [plan, row('task', plus(1), { id: 'aaaa', text: 'Call' }), row('task', plus(2), { id: 'bbbb', text: 'Not yet' })])

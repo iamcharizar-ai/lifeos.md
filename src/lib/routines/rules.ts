@@ -134,7 +134,8 @@ export function itemsToday(plan: Plan, ticks: Ticks, today: string): DueItem[] {
     if (!done && !isDue(it.rule, key, plan, ticks, today)) return []
     let since: string | null = null
     // how long it has waited: only as far back as it was due without a break
-    if (!done) for (let n = 1; n <= 60; n++) { const d = addDays(today, -n); if (!isDue(it.rule, key, plan, ticks, d)) break; since = d }
+    // one that lapses with its day has never waited
+    if (!done && !(it.rule.k === 'days' && it.rule.carry === false)) for (let n = 1; n <= 60; n++) { const d = addDays(today, -n); if (!isDue(it.rule, key, plan, ticks, d)) break; since = d }
     const turn = turnOf(it.cycle, key, ticks, today)
     return [{ ...it, key, done, since, ...(turn ? { turn } : {}) }]
   })
