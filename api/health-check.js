@@ -72,6 +72,23 @@ function strongSpans(events) {
 			});
 		} catch {}
 	}
+	return [...out.values(), ...cardioSpans(events)];
+}
+/** When cardio was done in Strong. */
+function cardioSpans(events) {
+	const gone = new Set(events.filter((e) => e.type === "cardio_delete").map((e) => String(e.payload?.id ?? ""))), out = /* @__PURE__ */ new Map();
+	for (const e of events) {
+		const p = e.payload;
+		if (e.type !== "cardio" || typeof p?.id !== "string" || typeof p.json !== "string" || gone.has(p.id)) continue;
+		try {
+			const c = JSON.parse(p.json), start = Date.parse(c.startedAt ?? ""), end = Date.parse(c.finishedAt ?? "");
+			if (end > start) out.set(p.id, {
+				start,
+				end,
+				as: typeof p.google === "string" && sortOf(p.google) === "cardio" ? p.google : p.kind === "run" ? "TREADMILL" : "CARDIO_WORKOUT"
+			});
+		} catch {}
+	}
 	return [...out.values()];
 }
 /** Do two stretches hold the same session: is half of the shorter one inside the other? */
@@ -103,11 +120,18 @@ function distinct(found, strong) {
 		const had = byId.get(s.id);
 		if (!had || s.updated >= had.updated) byId.set(s.id, s);
 	}
-	const kept = [];
-	for (const s of [...byId.values()].sort(better)) {
+	const kept = [], gym = strong.filter((w) => !w.as), cardio = strong.filter((w) => w.as);
+	const named = [...byId.values()].map((s) => {
+		const own = s.strong || sortOf(s.type) === "cardio" && !GENERIC.has(s.type) ? void 0 : cardio.find((w) => same(w, s));
+		return own ? {
+			...s,
+			type: own.as
+		} : s;
+	});
+	for (const s of named.sort(better)) {
 		const sort = sortOf(s.type);
 		if (s.strong || sort === "strength" || sort === "none") continue;
-		if ((sort === "unsorted" || sort === "mixed" || GENERIC.has(s.type)) && strong.some((w) => same(w, s))) continue;
+		if ((sort === "unsorted" || sort === "mixed" || GENERIC.has(s.type)) && !cardio.some((w) => same(w, s)) && gym.some((w) => same(w, s))) continue;
 		if (!kept.some((k) => same(k, s))) kept.push(s);
 	}
 	return kept;
@@ -1015,7 +1039,7 @@ async function knownVitals(since) {
 }
 /** When Strong's workouts were, around these days: a session the band also saw is counted once, as Strong's. */
 async function strongAround(from, to) {
-	const res = await sb(`events?select=type,payload&type=in.(workout,workout_delete)&day=gte.${addDays$1(from, -1)}&limit=1000`);
+	const res = await sb(`events?select=type,payload&type=in.(workout,workout_delete,cardio,cardio_delete)&day=gte.${addDays$1(from, -1)}&limit=1000`);
 	if (!res.ok) throw new Error(`ledger read ${res.status}`);
 	return strongSpans(await res.json());
 }

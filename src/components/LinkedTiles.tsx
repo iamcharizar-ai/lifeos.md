@@ -25,6 +25,8 @@ export interface LinkedCtx {
   gymNext: string
   arbor: ArborCard
   guitar: GuitarCard
+  /** cardio done in Strong today */
+  cardio: { min: number } | undefined
   /** last night: measured by the band, waiting for its reading, or no band in use */
   sleep: { state: SleepState; night: SleepNight | undefined; check?: CheckAnswer | null }
   /** today's readings from Google Health, for the Steps and Water tiles (absent = nothing reported yet) */
@@ -132,6 +134,20 @@ export function StrongTile({
       <Lock open={ticked} />
       <span className="num shrink-0 text-base font-bold">{ticked ? `+${xp}` : xp}</span>
     </a>
+  )
+}
+
+/** Cardio, on the days it is due: Strong decides what it is and ticks it, so a tap opens it there. */
+export function CardioRow({ today, name, done, onEdit }: { today: string; name: string; done: { min: number } | undefined; onEdit?: () => void }) {
+  return (
+    <div className={`due-row neo-button cardio-due ${done ? 'is-done' : ''}`}>
+      <a href={practiceUrl(STRONG_URL, today) + '&open=cardio'} target="_blank" rel="noreferrer" className="routine-open" aria-label={`${name}. ${done ? `Done, ${done.min} min` : 'Opens in Strong, which ticks it'}`}>
+        <span aria-hidden className="due-icon">🫀</span>
+        <span className="min-w-0 flex-1"><b>{name}</b><small>{done ? `Done · ${done.min} min` : 'Strong has it ready ↗'}</small></span>
+        <Lock open={Boolean(done)} />
+      </a>
+      {onEdit && <button type="button" className="cardio-more" onClick={onEdit} aria-label={`Edit ${name}`}>⋯</button>}
+    </div>
   )
 }
 

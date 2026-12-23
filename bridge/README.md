@@ -30,10 +30,11 @@ Read with `list`, filtered by `exercise.interval.civil_start_time` (the only fil
 - **A night read again** is that night whole, and always goes out with its score: a bedtime without one is what a night typed by hand looks like, and would tick that evening.
 - **Two reads at once**: rows carry the time Google was asked, and a read gives way to anything the ledger learned after that. `server/healthpath.test.ts` drives all of this end to end on made-up records.
 - **Once each**: by the record's own id, then Strong's signature in the notes, then the clock (half of the shorter one shared is one session). A band's "Workout" over a Strong workout is that workout. A treadmill run inside one is still a run.
+- **Cardio done in Strong** (`cardio` rows): a record over the same time is that session and takes its name, whatever the band called it (an uphill walk, a circuit, a workout). The day's row still holds only what Google has; the apps take the larger of it and Strong's own minutes (`src/game-core/cardio.ts`), so it is never added twice, and one the band missed still counts.
 - **A day with none** is written as 0 only if the band was heard from that day (it has steps). Otherwise nothing is written: not synced is not "did nothing". A refused or half-read list changes no day.
 - **Kept**: minutes, metres and a word for what it was. Notes, heart rate, energy and routes are dropped as the record is read.
 - **When**: with every steps notification, with the app's own refresh, and by hand. Adding `exercise` to the webhook subscriber would make it immediate, and `webhook.ts` already accepts it; the subscriber itself has not been changed.
-- **Forgot to record one?** Add it in Google Health. There is no second log here.
+- **Forgot to record one?** Add it in Google Health.
 
 ## Steps and Water tiles
 

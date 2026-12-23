@@ -45,7 +45,8 @@ import { mondayOf } from './game-core/facts.ts'
 import type { WeekCtx } from './components/WeekReview'
 import { GUITAR_HABIT, applyShedEvents, sessionToday, useShed } from './lib/guitarLink'
 import { useGame } from './lib/game'
-import { applyGameEvents, getGameLink, sealUse, sleepMeasured, sleepState, useGameLink } from './lib/gameLink'
+import { applyGameEvents, getGameLink, sealUse, sleepMeasured, sleepState, useGameLink, withCardio } from './lib/gameLink'
+import { CARDIO_ITEM } from './game-core/cardio.ts'
 import { getPlan, savePlan, usePlan, type Started } from './lib/routines/store'
 import { answered, careToday, itemKey, itemsToday, settled as settledPlan, type Plan, type Shown } from './lib/routines/rules'
 import { useSavedWeigh, weighDue } from './lib/weighDay'
@@ -63,7 +64,10 @@ const isHandLocked = (habitId: string): boolean => isLocked(habitId) || habitId 
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('daily')
-  const [ticks, setTicks] = useState<Ticks>(() => loadTicks())
+  const [ownTicks, setTicks] = useState<Ticks>(() => loadTicks())
+  // what Strong's cardio ticks is worked out here and never stored, so a session deleted there is gone here too
+  const cardio = useGameLink().cardio
+  const ticks = useMemo(() => withCardio(ownTicks, cardio), [ownTicks, cardio])
   const [metrics, setMetrics] = useState<MetricsMap>(() => loadMetrics())
   const [health, setHealth] = useState<HealthMap>(() => loadHealth())
   const [workouts, setWorkouts] = useState<WorkoutMap>(() => loadWorkouts())
@@ -75,14 +79,14 @@ export default function App() {
   const live = useMemo(() => habits.filter(isLive), [habits])
   const shelf = useMemo(() => habits.filter((h) => !isLive(h)), [habits])
 
-  useEffect(() => saveTicks(ticks), [ticks])
+  useEffect(() => saveTicks(ownTicks), [ownTicks])
   useEffect(() => saveMetrics(metrics), [metrics])
   useEffect(() => saveHealth(health), [health])
   useEffect(() => saveWorkouts(workouts), [workouts])
 
   const stores = useMemo(
-    () => ({ ticks, metrics, health, workouts }),
-    [ticks, metrics, health, workouts],
+    () => ({ ticks: ownTicks, metrics, health, workouts }),
+    [ownTicks, metrics, health, workouts],
   )
 
   // Phone↔PC sync via Supabase event ledger
@@ -325,6 +329,15 @@ export default function App() {
     applyGameEvents([{ type: 'day_list', day: today, at: new Date().toISOString(), payload }])
     cloud.emit('day_list', payload, today)
   }, [settled, link.lists, link.care, habits, myPlan, ticks, today, cloud])
+
+  // cardio done last night after this app was closed: yesterday's list gets it too, or it would never pay
+  useEffect(() => {
+    const y = addDays(today, -1), stands = link.lists[y], item = myPlan?.items.find((x) => itemKey(x.id) === CARDIO_ITEM)
+    if (!settled || !item || !stands?.length || !link.cardio[y] || stands.some((h) => h.id === CARDIO_ITEM)) return
+    const payload = { habits: JSON.stringify([...stands, { id: CARDIO_ITEM, tier: item.tier, tag: 'routine' }]) }
+    applyGameEvents([{ type: 'day_list', day: y, at: new Date().toISOString(), payload }])
+    cloud.emit('day_list', payload, y)
+  }, [settled, link.lists, link.cardio, myPlan, today, cloud])
 
   // Once the band reports sleep, the Sleep habit follows last night's score
   // (done at SLEEP_DONE or more) instead of a hand tick.
@@ -574,7 +587,7 @@ export default function App() {
             facts={facts}
             exercise={link.exercise}
             actions={actions}
-            linked={{ workout: workouts[today], gymNext: nextGymDay(workouts, today).name, arbor: arborToday, guitar: guitarToday, sleep: { state: sleepState(link, today), night: link.nights[today], check: sleepCheck }, vitals: { steps: link.body[today]?.steps, waterMl: link.water[today] } }}
+            linked={{ workout: workouts[today], gymNext: nextGymDay(workouts, today).name, arbor: arborToday, guitar: guitarToday, cardio: link.cardio[today], sleep: { state: sleepState(link, today), night: link.nights[today], check: sleepCheck }, vitals: { steps: link.body[today]?.steps, waterMl: link.water[today] } }}
             weekly={weekly}
             week={week}
             weigh={settled && weighDue(today, weighed) ? { last: weighed } : null}

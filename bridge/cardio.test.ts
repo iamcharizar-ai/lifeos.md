@@ -106,6 +106,16 @@ test('a Strong workout that comes back from Google Health is not a second sessio
   assert.equal(exerciseDays(S(rec('CARDIO_WORKOUT', `${D}T19:05`, 20)), strong)[D].cardioMin, 20)
 })
 
+test('cardio done in Strong is recognised whatever the band calls it, and is one session', () => {
+  const g = gear('c1', `${D}T07:00`, 30), ev = (google: string, kind: string) => ({ type: 'cardio', payload: { id: 'c1', min: 30, google, kind, json: JSON.stringify(g) } }), hill = strongSpans([ev('INCLINE_WALK', 'run')])
+  for (const t of ['INCLINE_WALK', 'WALKING', 'WORKOUT', 'HIIT', 'STRENGTH_TRAINING', 'CARDIO_WORKOUT', 'TREADMILL']) assert.deepEqual(exerciseDays(S(rec(t, `${D}T07:01`, 28)), hill), { [D]: { cardioMin: 28, cardioN: 1, cardioKinds: 'run' } }, t)
+  assert.deepEqual(exerciseDays(S(rec('WORKOUT', `${D}T07:01`, 28, { id: 'a' }), rec('STATIONARY_BIKE', `${D}T07:00`, 30, { id: 'b' })), strongSpans([ev('STATIONARY_BIKE', 'cycle')])), { [D]: { cardioMin: 30, cardioN: 1, cardioKinds: 'cycle' } })
+  // a walk at another time stays a walk, a workout in the gym stays the gym's, and a deleted session names nothing
+  assert.deepEqual(exerciseDays(S(rec('WALKING', `${D}T09:00`, 30)), hill), { [D]: { walkMin: 30 } })
+  assert.deepEqual(exerciseDays(S(rec('WORKOUT', `${D}T18:00`, 55)), strongSpans([ev('INCLINE_WALK', 'run'), { type: 'workout', payload: { gear: JSON.stringify(gear('w1', `${D}T18:00`, 60)) } }])), {})
+  assert.deepEqual(exerciseDays(S(rec('WALKING', `${D}T07:00`, 30)), strongSpans([ev('INCLINE_WALK', 'run'), { type: 'cardio_delete', payload: { id: 'c1' } }])), { [D]: { walkMin: 30 } })
+})
+
 test('a workout deleted in Strong no longer hides anything', () => {
   const ev = { type: 'workout', payload: { gear: JSON.stringify(gear('w1', `${D}T18:00`, 60)) } }
   assert.equal(strongSpans([ev]).length, 1)

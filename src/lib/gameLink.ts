@@ -12,6 +12,7 @@ import { isOptIn } from '../game-core/journey.ts'
 import { isChoice, playing, sealed } from '../game-core/adventure.ts'
 import { inOrder } from '../game-core/order.ts'
 import { SLEEP_HABIT } from '../game-core/rules.ts'
+import { CARDIO_EVENT, CARDIO_GONE, CARDIO_ITEM, cardioDays } from '../game-core/cardio.ts'
 import { DAY_START_EVENT } from '../game-core/day.ts'
 import { strongMarks } from '../game-core/strong.ts'
 import type { DayMarks } from '../game-core/facts.ts'
@@ -35,6 +36,8 @@ export interface GameLink {
   water: Record<string, number>
   /** the latest weight the ledger holds. Read only here (the weekly weigh-in) */
   weigh: Weigh | null
+  /** day → cardio done in Strong, and when: what ticks the plan's `cardio` item */
+  cardio: ReturnType<typeof cardioDays>
   /** day → exercise recorded in Google Health, for the condition strip (the game reads the cardio minutes from `body`) */
   exercise: Record<string, ExerciseDay>
   /** what the game reads on that day, in the adventure that day belongs to (game-core/adventure.ts): what was done in another is not in it */
@@ -51,7 +54,7 @@ const keyOf = (e: Stored): string => `${e.device ?? ''}|${e.at}|${e.day}|${e.typ
 const READ = ['weightKg', 'sleepScore', 'steps', 'recovery', 'waterMl', 'foodLogged', 'cardioMin', 'cardioN', 'cardioM', 'cardioKinds', 'walkMin', 'mixedMin', 'unsortedMin', 'sleepMin', 'awakeMin', 'deepMin', 'remMin', 'lightMin', 'bed', 'wake']
 // a vitals row matters here only when it carries something the game reads
 const relevant = (e: Stored): boolean =>
-  e.type === USE_EVENT || e.type === LIST_EVENT || e.type === DAY_START_EVENT || e.type === CARD_EVENT || e.type === BOSS_DAY_EVENT ||
+  e.type === USE_EVENT || e.type === LIST_EVENT || e.type === DAY_START_EVENT || e.type === CARD_EVENT || e.type === BOSS_DAY_EVENT || e.type === CARDIO_EVENT || e.type === CARDIO_GONE ||
   // a workout from Strong (it carries the whole session as `gear`), and a deleted one
   (e.type === 'workout' && typeof e.payload?.gear === 'string') || e.type === 'workout_delete' || (e.type === BODY_EVENT && READ.some((k) => k in (e.payload ?? {})))
 
@@ -96,7 +99,7 @@ export const sealUse = (today: string, payload: Record<string, string>): { uid: 
 const derive = (): GameLink => {
   const sorted = inOrder(events)
   const body = bodyOf(sorted)
-  return { weigh: lastWeigh(sorted), water: waterOf(sorted), exercise: exerciseOf(sorted), body, game: rowsOn(events), lists: listsOf(sorted), care: careOf(sorted), band: bandFrom({ habits: [], ticks: {}, today: '', body }), nights: sleepOf(sorted), started: [...new Set(sorted.filter((e) => e.type === DAY_START_EVENT).map((e) => e.day))] }
+  return { weigh: lastWeigh(sorted), water: waterOf(sorted), exercise: exerciseOf(sorted), cardio: cardioDays(sorted), body, game: rowsOn(events), lists: listsOf(sorted), care: careOf(sorted), band: bandFrom({ habits: [], ticks: {}, today: '', body }), nights: sleepOf(sorted), started: [...new Set(sorted.filter((e) => e.type === DAY_START_EVENT).map((e) => e.day))] }
 }
 let state: GameLink = derive()
 
@@ -120,6 +123,12 @@ export function applyGameEvents(fresh: Stored[]): void {
     /* quota: the ledger still has it */
   }
   listeners.forEach((l) => l())
+}
+
+/** The ticks with what Strong's cardio adds: the plan's `cardio` item, on each day a session was done. */
+export function withCardio<T extends Record<string, Record<string, string>>>(ticks: T, cardio: GameLink['cardio']): T {
+  const days = Object.entries(cardio)
+  return days.length ? { ...ticks, ...Object.fromEntries(days.map(([d, c]) => [d, { ...ticks[d], [CARDIO_ITEM]: c.at }])) } : ticks
 }
 
 /** A sleep habit is filled by the band only on a morning it has a reading. (Since version 13 it is never ticked by hand: with no reading it waits.) */

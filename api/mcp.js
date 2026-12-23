@@ -170,6 +170,42 @@ function settled(events) {
 		};
 	});
 }
+/** What Life OS ticks when one is done: the item with the id `cardio` in the plan, if there is one (lib/routines). */
+const CARDIO_ITEM = "r:cardio";
+/** Every session Strong logged and nobody deleted, once each. */
+function cardioDone(events) {
+	const out = /* @__PURE__ */ new Map(), gone = /* @__PURE__ */ new Set();
+	for (const e of events) {
+		const p = e.payload ?? {}, id = typeof p.id === "string" ? p.id : "";
+		if (!id) continue;
+		if (e.type === "cardio_delete") gone.add(id);
+		else if (e.type === "cardio" && typeof p.min === "number" && Number.isFinite(p.min) && p.min > 0) out.set(id, {
+			id,
+			day: e.day,
+			at: typeof p.at === "string" ? p.at : e.at,
+			min: Math.min(600, p.min),
+			kind: typeof p.kind === "string" ? p.kind : ""
+		});
+	}
+	return [...out.values()].filter((c) => !gone.has(c.id));
+}
+/** day → what Strong logged on it */
+function cardioDays(events) {
+	const out = {};
+	for (const c of cardioDone(events)) {
+		const d = out[c.day] ??= {
+			min: 0,
+			n: 0,
+			kinds: [],
+			at: c.at
+		};
+		d.min += c.min;
+		d.n++;
+		if (c.kind && !d.kinds.includes(c.kind)) d.kinds.push(c.kind);
+		if (c.at < d.at) d.at = c.at;
+	}
+	return out;
+}
 //#endregion
 //#region src/game-core/contest.ts
 const CARES = [
@@ -762,6 +798,7 @@ function bodyOf(events) {
 			else if (v === null && out[ev.day]) delete out[ev.day][k];
 		}
 	}
+	for (const [day, c] of Object.entries(cardioDays(events))) (out[day] ??= {}).cardioMin = Math.max(out[day].cardioMin ?? 0, c.min);
 	return out;
 }
 /** Items used from the Bag, in the order they were used. */
@@ -40697,6 +40734,7 @@ function ticksOf(sorted) {
 			if (date && time >= "18:00" && time <= SLEEP_BED_BY && !t[date]?.["sleep-before-10"]) (t[date] ??= {})[SLEEP_HABIT] = ev.at;
 		}
 	}
+	for (const [day, c] of Object.entries(cardioDays(sorted))) (t[day] ??= {})[CARDIO_ITEM] ??= c.at;
 	return t;
 }
 /** day → everything the band and the hand-entered metrics said that day. Later rows win; null takes a value back. */
@@ -40707,6 +40745,10 @@ function vitalsOf(sorted) {
 		const day = out[ev.day] ??= {};
 		for (const [k, v] of Object.entries(ev.payload ?? {})) if (v === null) delete day[k];
 		else day[k] = v;
+	}
+	for (const [day, c] of Object.entries(cardioDays(sorted))) {
+		const d = out[day] ??= {};
+		d.cardioMin = Math.max(Number(d.cardioMin) || 0, c.min);
 	}
 	return out;
 }

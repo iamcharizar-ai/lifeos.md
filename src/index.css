@@ -698,3 +698,6 @@ body {
 .ed-del { min-height: 44px; margin-top: 6px; font-size: 14.5px; font-weight: 700; color: #a31515; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; } .ed-sure { display: flex; align-items: center; gap: 18px; font-weight: 700; } .ed-sure button { min-height: 44px; margin: 0; font-weight: 700; } .ed-said { margin: 8px 0 0; font-size: 14.5px; color: #374151; }
 .load-part { margin-bottom: 16px; } .load-part h3 { margin: 0 0 4px; font: 700 16px/1.2 var(--font-display); } .load-part p { margin: 0; font-size: 15px; line-height: 1.5; }
 .pacer { display: grid; justify-items: center; gap: 10px; padding: 14px 0; } .pacer-ring { display: grid; place-items: center; width: 180px; height: 180px; } .pacer-ring i { grid-area: 1 / 1; width: 100%; height: 100%; background: var(--color-neo-green); border: 3px solid #111; border-radius: 50%; transform: scale(.62); transition-property: transform; transition-timing-function: ease-in-out; } .pacer-ring b { grid-area: 1 / 1; z-index: 1; font-size: 19px; } .pacer small { font-size: 13.5px; font-weight: 600; color: #4b5563; }
+
+/* cardio: Strong's blue card, opened there and ticked from there */
+.cardio-due { background: #7db5ff; border-style: solid; } .cardio-due .routine-open { color: inherit; text-decoration: none; } .cardio-more { min-width: 44px; min-height: 44px; font-weight: 700; }

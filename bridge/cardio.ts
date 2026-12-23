@@ -87,7 +87,7 @@ export function sessionOf(raw: unknown): Session | null {
   }
 }
 
-export interface Span { start: number; end: number }
+export interface Span { start: number; end: number; /** a cardio session done in Strong, by the exercise type it is: a record over it is that session, whatever the band called it */ as?: string }
 /** When Strong's own workouts were, from the ledger: the first and best witness of a gym session. */
 export function strongSpans(events: readonly { type: string; payload?: Record<string, unknown> | null }[]): Span[] {
   const gone = new Set(events.filter((e) => e.type === 'workout_delete').map((e) => String(e.payload?.id ?? '')))
@@ -99,6 +99,19 @@ export function strongSpans(events: readonly { type: string; payload?: Record<st
       const start = Date.parse(w.startedAt ?? ''), end = Date.parse(w.finishedAt ?? '')
       if (w.id && !gone.has(w.id) && end > start) out.set(w.id, { start, end })
     } catch { /* not a workout */ }
+  }
+  return [...out.values(), ...cardioSpans(events)]
+}
+/** When cardio was done in Strong. */
+function cardioSpans(events: readonly { type: string; payload?: Record<string, unknown> | null }[]): Span[] {
+  const gone = new Set(events.filter((e) => e.type === 'cardio_delete').map((e) => String(e.payload?.id ?? ''))), out = new Map<string, Span>()
+  for (const e of events) {
+    const p = e.payload
+    if (e.type !== 'cardio' || typeof p?.id !== 'string' || typeof p.json !== 'string' || gone.has(p.id)) continue
+    try {
+      const c = JSON.parse(p.json) as { startedAt?: string; finishedAt?: string }, start = Date.parse(c.startedAt ?? ''), end = Date.parse(c.finishedAt ?? '')
+      if (end > start) out.set(p.id, { start, end, as: typeof p.google === 'string' && sortOf(p.google) === 'cardio' ? p.google : p.kind === 'run' ? 'TREADMILL' : 'CARDIO_WORKOUT' })
+    } catch { /* not a session */ }
   }
   return [...out.values()]
 }
@@ -118,13 +131,15 @@ const better = (a: Session, b: Session): number =>
 export function distinct(found: readonly Session[], strong: readonly Span[]): Session[] {
   const byId = new Map<string, Session>()
   for (const s of found) { const had = byId.get(s.id); if (!had || s.updated >= had.updated) byId.set(s.id, s) }
-  const kept: Session[] = []
-  for (const s of [...byId.values()].sort(better)) {
+  const kept: Session[] = [], gym = strong.filter((w) => !w.as), cardio = strong.filter((w) => w.as)
+  // done in Strong as cardio: an uphill walk, a circuit or a nameless workout at that time is that session, so it counts as what it was
+  const named = [...byId.values()].map((s) => { const own = s.strong || sortOf(s.type) === 'cardio' && !GENERIC.has(s.type) ? undefined : cardio.find((w) => same(w, s)); return own ? { ...s, type: own.as! } : s })
+  for (const s of named.sort(better)) {
     const sort = sortOf(s.type)
     // the gym is Strong's to report: a strength record here is that workout, or one never logged, and either way it is not cardio
     if (s.strong || sort === 'strength' || sort === 'none') continue
     // over a Strong workout, a record that names no activity of its own is that workout seen by the band. A run is still a run.
-    if ((sort === 'unsorted' || sort === 'mixed' || GENERIC.has(s.type)) && strong.some((w) => same(w, s))) continue
+    if ((sort === 'unsorted' || sort === 'mixed' || GENERIC.has(s.type)) && !cardio.some((w) => same(w, s)) && gym.some((w) => same(w, s))) continue
     if (!kept.some((k) => same(k, s))) kept.push(s)
   }
   return kept

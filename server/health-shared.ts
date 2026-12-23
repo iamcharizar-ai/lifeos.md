@@ -74,7 +74,7 @@ export async function knownVitals(since: string): Promise<LedgerEvent[]> {
 
 /** When Strong's workouts were, around these days: a session the band also saw is counted once, as Strong's. */
 async function strongAround(from: string, to: string): Promise<Span[]> {
-  const res = await sb(`events?select=type,payload&type=in.(workout,workout_delete)&day=gte.${addDays(from, -1)}&limit=1000`)
+  const res = await sb(`events?select=type,payload&type=in.(workout,workout_delete,cardio,cardio_delete)&day=gte.${addDays(from, -1)}&limit=1000`)
   if (!res.ok) throw new Error(`ledger read ${res.status}`)
   return strongSpans((await res.json()) as LedgerEvent[])
 }

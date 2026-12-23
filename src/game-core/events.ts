@@ -1,6 +1,7 @@
 // The two kinds of ledger event the game reads directly, turned into what
 // facts.ts takes. Pokedex and Life OS both call these, so the two apps cannot
 // read the same event differently.
+import { cardioDays } from './cardio.ts'
 import { readCare, type CareDay } from './contest.ts'
 import type { BodyFacts, ItemUse } from './facts.ts'
 import type { Moment } from './fold.ts'
@@ -33,6 +34,8 @@ export function bodyOf(events: GameEvent[]): Record<string, BodyFacts> {
       else if (v === null && out[ev.day]) delete out[ev.day][k]
     }
   }
+  // cardio done in Strong: the larger of the two readings, never both (cardio.ts)
+  for (const [day, c] of Object.entries(cardioDays(events))) (out[day] ??= {}).cardioMin = Math.max(out[day].cardioMin ?? 0, c.min)
   return out
 }
 
@@ -48,6 +51,10 @@ export function exerciseOf(events: GameEvent[]): Record<string, ExerciseDay> {
       if (k === 'cardioKinds' ? typeof v === 'string' && v : typeof v === 'number' && Number.isFinite(v)) (out[ev.day] ??= {})[k] = v as never
       else if (v === null && out[ev.day]) delete out[ev.day][k]
     }
+  }
+  for (const [day, c] of Object.entries(cardioDays(events))) {
+    const d = (out[day] ??= {}), kinds = [...new Set([...(d.cardioKinds ?? '').split(' '), ...c.kinds])].filter(Boolean).join(' ')
+    d.cardioMin = Math.max(d.cardioMin ?? 0, c.min); d.cardioN = Math.max(d.cardioN ?? 0, c.n); if (kinds) d.cardioKinds = kinds
   }
   return out
 }

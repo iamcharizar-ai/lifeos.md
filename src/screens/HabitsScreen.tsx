@@ -19,7 +19,8 @@ import { nameOf, type Game } from '../game-core/fold.ts'
 import { SLEEP_HABIT, TAGS, tierXp, type Tag } from '../game-core/rules.ts'
 import { WeekReview, type WeekCtx } from '../components/WeekReview'
 import { AREA_NAME, type Aim } from '../lib/weekReview'
-import { ArborTile, GuitarTile, PillarTile, SleepTile, StrongTile, type LinkedCtx } from '../components/LinkedTiles'
+import { CARDIO_ITEM } from '../game-core/cardio.ts'
+import { ArborTile, CardioRow, GuitarTile, PillarTile, SleepTile, StrongTile, type LinkedCtx } from '../components/LinkedTiles'
 import { VitalTile } from '../components/VitalTile'
 import { WeighCard } from '../components/WeighCard'
 import type { Weigh } from '../lib/weighDay'
@@ -752,7 +753,7 @@ export function HabitsScreen({
   const blockOf = (h: Habit): Block | undefined => plan?.routines[h.id]?.block, at = (b?: Block): number => (b ? BLOCKS.indexOf(b) : -1), parts = !arranging && live.some(blockOf)
   const extra: { block?: Block; key: string; node: React.ReactNode }[] = arranging ? [] : [
     ...(weigh ? [{ block: 'waking' as const, key: 'weigh', node: <WeighCard today={today} last={weigh.last} /> }] : []),
-    ...due.filter((x) => showAll || !isHidden(x.key)).map((x) => ({ block: x.block, key: x.key, node: <DueRow item={x} shown={stepsToday(x.id, x.steps, plan!, ticks, today)} ctx={routineCtx!} onEdit={() => setEditing({ id: x.id, item: true })} /> })),
+    ...due.filter((x) => showAll || !isHidden(x.key)).map((x) => ({ block: x.block, key: x.key, node: x.key === CARDIO_ITEM ? <CardioRow today={today} name={x.name} done={linked.cardio} onEdit={() => setEditing({ id: x.id, item: true })} /> : <DueRow item={x} shown={stepsToday(x.id, x.steps, plan!, ticks, today)} ctx={routineCtx!} onEdit={() => setEditing({ id: x.id, item: true })} /> })),
   ]
   type Entry = { habit: Habit; i: number } | (typeof extra)[number]
   // each part of the day stands once, in the day's order; inside it the rows keep the order they were given (and Arrange shows that order plainly)

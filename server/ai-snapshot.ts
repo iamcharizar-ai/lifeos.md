@@ -10,6 +10,7 @@ import { addDays, buildFacts } from '../src/game-core/facts.ts'
 import { LEAGUES } from '../src/game-core/gyms.ts'
 import { foldGame, leaderOf, nameOf } from '../src/game-core/fold.ts'
 import { playing } from '../src/game-core/adventure.ts'
+import { CARDIO_ITEM, cardioDays } from '../src/game-core/cardio.ts'
 import { bossOf } from '../src/game-core/boss.ts'
 import { strongMarks } from '../src/game-core/strong.ts'
 import { GAME_START, SLEEP_DONE, SLEEP_HABIT, V13_START } from '../src/game-core/rules.ts'
@@ -120,6 +121,7 @@ function ticksOf(sorted: Row[]): Ticks {
       if (date && time >= '18:00' && time <= SLEEP_BED_BY && !t[date]?.[SLEEP_HABIT]) (t[date] ??= {})[SLEEP_HABIT] = ev.at
     }
   }
+  for (const [day, c] of Object.entries(cardioDays(sorted))) (t[day] ??= {})[CARDIO_ITEM] ??= c.at
   return t
 }
 
@@ -134,6 +136,7 @@ function vitalsOf(sorted: Row[]): Record<string, Payload> {
       else day[k] = v
     }
   }
+  for (const [day, c] of Object.entries(cardioDays(sorted))) { const d = (out[day] ??= {}); d.cardioMin = Math.max(Number(d.cardioMin) || 0, c.min) }
   return out
 }
 

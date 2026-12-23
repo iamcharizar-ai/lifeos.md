@@ -100,7 +100,7 @@ if (url && key) {
       known.push(...page)
       if (page.length < PAGE) break
     }
-    const w = await call(`events?select=type,payload&type=in.(workout,workout_delete)&day=gte.${addDays(from, -1)}&limit=${PAGE}`, { headers })
+    const w = await call(`events?select=type,payload&type=in.(workout,workout_delete,cardio,cardio_delete)&day=gte.${addDays(from, -1)}&limit=${PAGE}`, { headers })
     if (!w.ok) throw new Error(`ledger read ${w.status}`)
     strong = strongSpans(await w.json())
   } catch (err) {

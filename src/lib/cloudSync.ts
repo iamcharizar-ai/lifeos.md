@@ -44,6 +44,9 @@ export type EventType =
   | 'workout_clear'
   // written by Strong when a logged workout is deleted
   | 'workout_delete'
+  // written by Strong: a cardio session done, and one deleted
+  | 'cardio'
+  | 'cardio_delete'
   | 'config'
   | 'month'
   // the Sunday reset task list (the ticks themselves are plain `tick` events)
@@ -134,7 +137,7 @@ const FOLDED_IN_BULK = new Set<EventType>(['skill', 'plan', 'arbor_goals', 'less
 /** What the Arbor fold reads. Strong's workouts are evidence there too, and are folded by their own case as well. */
 const ARBOR_TYPES = new Set<EventType>(['skill', 'plan', 'arbor_goals', 'lesson', 'workout', 'workout_delete'])
 /** Event types applyEvent passes to the game link (gameLink.ts). */
-const GAME_TYPES = new Set<EventType>(['day_list', 'item_use', 'boss_card', 'boss_day', 'day_start', 'vitals', 'workout', 'workout_delete'])
+const GAME_TYPES = new Set<EventType>(['day_list', 'item_use', 'boss_card', 'boss_day', 'day_start', 'vitals', 'workout', 'workout_delete', 'cardio', 'cardio_delete'])
 
 /** What a tick, reading or workout row is about. For each of these the last row in the ledger's order stands. */
 function slotOf(ev: LifeEvent): string | null {
@@ -244,6 +247,11 @@ function applyEvent(ev: LifeEvent, s: CloudSetters): void {
       )
       break
     }
+    // the row it ticks (`r:cardio`) is worked out from all of them, not kept as a tick: see cardioTicks in gameLink.ts
+    case 'cardio':
+    case 'cardio_delete':
+      applyGameEvents([ev])
+      break
     case 'workout_delete':
       applyArborEvents([ev])
       applyGameEvents([ev])
