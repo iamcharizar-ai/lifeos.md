@@ -18,6 +18,10 @@ test('a checklist waits for what is left over days, and the next round starts cl
   assert.equal(itemsToday(plan, {}, '2027-01-02').length, 0); assert.deepEqual(left(ticks, '2027-01-08'), ['B']); assert.equal(itemsToday(plan, ticks, '2027-01-08').length, 1, 'still there days later')
   ticks['2027-01-08'] = { [k('b')]: 'x', 'r:restock': 'x' }; assert.deepEqual(left(ticks, '2027-01-08'), []); assert.equal(itemsToday(plan, ticks, '2027-01-09').length, 0); assert.equal(itemsToday(plan, ticks, '2027-02-05').length, 1); assert.deepEqual(left(ticks, '2027-02-05'), ['A', 'B'])
 })
+test('a card for every night that lapses with its day never says it has been waiting; one that carries still does', () => {
+  const nightly = (carry?: false) => readPlan({ v: 1, from: '2027-01-01', routines: {}, marks: {}, items: [{ id: 'bed', name: 'Bed', rule: { k: 'days', on: [0, 1, 2, 3, 4, 5, 6], ...(carry === false ? { carry } : {}) } }] }) as Plan
+  assert.equal(itemsToday(nightly(false), {}, T)[0].since, null); assert.equal(itemsToday(nightly(), {}, T)[0].since, plus(-9))
+})
 test('Planning is done when the next day has been planned, and comes back once that day is here', () => {
   const plan = row('planned', plus(1), { n: 1 }), t = foldTasks(noTasks(), [plan, row('task', plus(1), { id: 'aaaa', text: 'Call' }), row('task', plus(2), { id: 'bbbb', text: 'Not yet' })])
   assert.equal(planning(noTasks(), T).at, null); assert.equal(planning(t, T).at, plan.at); assert.deepEqual(planning(t, T).tasks.map((x) => x.text), ['Call']); assert.equal(planning(t, plus(1)).at, null, 'the next evening it is asked again'); assert.equal(planning(t, plus(-1)).at, null)

@@ -641,6 +641,9 @@ function AddHabit({ onAdd }: { onAdd: HabitActions['onAdd'] }) {
 /** A tick stays on the checklist this long, so a mis-tap can be undone. After it, the habit leaves today's view. */
 const DONE_HIDE_MS = 10_000
 
+/** A plan's item with this id is the last thing of the day (the words on it are the plan's). */
+const BEDTIME_ITEM = itemKey('lights-out')
+
 export function HabitsScreen({
   habits,
   live,
@@ -775,6 +778,9 @@ export function HabitsScreen({
     if (gym < 0 && parts && cardio.block) entries.forEach((e, i) => { const b = 'habit' in e ? blockOf(e.habit) : e.block; if (b && at(b) <= at(cardio.block)) n = i + 1 })
     entries.splice(n, 0, { block: gym >= 0 ? blockOf((entries[gym] as { habit: Habit }).habit) : cardio.block, key: CARDIO_ITEM, node })
   }
+  // the card that ends the day is the very last row, under Planning too: it is what they see lying down
+  const bed = entries.findIndex((e) => !('habit' in e) && e.key === BEDTIME_ITEM)
+  if (bed >= 0) entries.push(...entries.splice(bed, 1))
   const partName = (e: Entry | undefined): string => { if (!e) return ''; const b = 'habit' in e ? blockOf(e.habit) : e.block; return b ? BLOCK_NAME[b] : 'Any time' }
 
   const tickCounts = useMemo(() => {
