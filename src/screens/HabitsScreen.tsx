@@ -35,7 +35,6 @@ import { LoadPlan, NewItem, StepsEditor } from '../components/PlanEditor'
 import { AskCard, Counts } from '../components/PlanCards'
 import { BLOCKS, BLOCK_NAME, awaySaid, itemKey, itemsToday, nextDue, questions, ruleSaid, stepsToday, type Block, type DueItem, type Item, type Plan, type Question, type Shown } from '../lib/routines/rules'
 import type { Started } from '../lib/routines/store'
-import { TrackMark, trackMarkFor, type TrackMarkData } from '../components/TrackMark'
 import { MonthReviews, SundayPanel, type WeeklyCtx } from '../components/WeeklyPanels'
 import { linkOf, useStrongLinked } from '../lib/arborLink'
 
@@ -274,7 +273,6 @@ function ChecklistRow({
   tickCount,
   actions,
   linked,
-  mark,
   load,
   routine,
   onSteps,
@@ -292,8 +290,6 @@ function ChecklistRow({
   tickCount: number
   actions: HabitActions
   linked: LinkedCtx
-  /** version 22: the pillar's track and the leader's mark, drawn on the tile with no words */
-  mark?: TrackMarkData
   /** it is creatine: the row says about how full the muscles are */
   load?: Load
   /** the steps inside it today, when it has any */
@@ -349,7 +345,6 @@ function ChecklistRow({
         } ${open ? 'mb-0' : ''}`}
         data-tag={pillar ? domainOf(habit) : undefined}
       >
-        {mark && !arranging && <TrackMark {...mark} />}
         {arranging ? (
           <Grip
             label={habit.name}
@@ -908,7 +903,6 @@ export function HabitsScreen({
               tickCount={tickCounts[h.id] ?? 0}
               actions={arranging ? idle : actions}
               linked={linked}
-              mark={trackMarkFor(game, h)}
             />
             )
           })}

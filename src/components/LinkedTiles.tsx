@@ -2,8 +2,8 @@
 // lib/guitarLink.ts). Each wears its own app's look so it is obvious at a
 // glance that it is not an ordinary tick: Strong's is a yellow neo-brutalist
 // slab with a padlock, Arbor's is a dark pixel-art panel that opens
-// today's lesson, Woodshed's is a painted guitar body with cream plates that
-// opens the app.
+// today's lesson, Woodshed's is its shed at night, with
+// today's lanterns.
 import { useMemo, useState } from 'react'
 import type { ArborCard } from '../lib/arborDay'
 import { G, renderPose } from '../arbor-core/pixel/figure.js'
@@ -14,6 +14,10 @@ import { getGameLink } from '../lib/gameLink'
 const practiceUrl = (app:string, today:string) => app+'/?day='+today+'&start='+startsAt(getGameLink())
 import { ARBOR_URL, STRONG_URL } from '../lib/arborLink'
 import { WOODSHED_URL } from '../lib/guitarLink'
+import lanternDim from '../assets/woodshed/lantern-dim.svg'
+import lanternLit from '../assets/woodshed/lantern-lit.svg'
+import wickGlad from '../assets/woodshed/wick-delighted.svg'
+import wickIdle from '../assets/woodshed/wick-idle.svg'
 import type { GuitarCard } from '../lib/guitarDay'
 import type { DayWorkout } from '../lib/ledger'
 import { NIGHT_FROM, nightOf } from '../../bridge/night'
@@ -174,20 +178,24 @@ export function ArborTile({ today, xp, ticked, card }: { today: string; xp: numb
   )
 }
 
-/** The Woodshed row: what is next and where you stopped. One tap opens Woodshed there, and the habit ticks itself when the session is logged. */
+/** The Woodshed row, as the shed looks: what is next, and a lantern for each thing in the session, lit once it is played. One tap opens it there. */
 export function GuitarTile({ xp, ticked, card }: { xp: number; ticked: boolean; card: GuitarCard }) {
+  const all = card.of > 0 && card.done === card.of
   return (
-    <a href={WOODSHED_URL ? WOODSHED_URL + '/#resume' : undefined} target="_blank" rel="noreferrer" className="shed-row" aria-label={`${card.title}. ${card.line}. Open in Woodshed`}>
-      <span className="shed-frets" aria-hidden="true" />
+    <a href={WOODSHED_URL ? WOODSHED_URL + '/#resume' : undefined} target="_blank" rel="noreferrer" className="shed-row" aria-label={`Woodshed. ${card.title}. ${card.line}.${card.of > 0 ? ` ${card.done} of ${card.of} played.` : ''} Open in Woodshed`}>
+      <svg className="shed-lights" viewBox="0 0 360 14" preserveAspectRatio="none" aria-hidden="true"><path d="M0 1Q90 13 180 5T360 2" fill="none" stroke="#05081c" strokeWidth="1.5" />{LIGHTS.map(([x, y, c]) => <ellipse key={x} cx={x} cy={y} rx="2.6" ry="2.8" fill={c} />)}</svg>
+      <img className="shed-wick" src={all ? wickGlad : wickIdle} alt="" />
       <span className="shed-words">
         <b>{card.title}</b>
         <span>{card.line}</span>
-        {(card.gain ?? card.stopped) && <small>{card.gain ?? card.stopped}</small>}
+        {card.of > 0 && <span className="shed-lans">{Array.from({ length: Math.min(card.of, 8) }, (_, i) => <img key={i} src={i < card.done ? lanternLit : lanternDim} alt="" className={i < card.done ? undefined : 'is-dim'} />)}</span>}
       </span>
-      <span className="shed-end"><b className="num">{ticked ? `+${xp}` : xp}</b>{card.of > 0 && <i className="num">{card.done}/{card.of}</i>}</span>
+      <b className="shed-xp num">{ticked ? `+${xp}` : xp}</b>
     </a>
   )
 }
+/** The bulbs, on the string above them. */
+const LIGHTS: [number, number, string][] = Array.from({ length: 18 }, (_, i) => { const x = 10 + i * 20, t = x <= 180 ? x / 180 : (x - 180) / 180, [a, b, c] = x <= 180 ? [1, 13, 5] : [5, -3, 2]; return [x, 2.5 + (1 - t) ** 2 * a + 2 * t * (1 - t) * b + t * t * c, ['#ffc857', '#ffb347', '#ffe9c2'][i % 3]] })
 
 // ── Sleep: the night as the band measured it ────────────────────────────────
 const Moon = () => (
