@@ -25,6 +25,8 @@ export interface LinkedCtx {
   gymNext: string
   arbor: ArborCard
   guitar: GuitarCard
+  /** the first day of the game's adventure, when one was chosen */
+  journey: string | null
   /** cardio done in Strong today */
   cardio: { min: number } | undefined
   /** last night: measured by the band, waiting for its reading, or no band in use */
@@ -137,16 +139,17 @@ export function StrongTile({
   )
 }
 
-/** Cardio, on the days it is due: Strong decides what it is and ticks it, so a tap opens it there. */
-export function CardioRow({ today, name, done, onEdit }: { today: string; name: string; done: { min: number } | undefined; onEdit?: () => void }) {
+/** Cardio, in the look of its own side of Strong (Second Wind): what it is gets decided there, and it is ticked from there, so a tap opens it. */
+export function CardioRow({ today, name, xp, due, done, onEdit }: { today: string; name: string; xp: number; due: boolean; done: { min: number } | undefined; onEdit?: () => void }) {
+  const line = done ? `Done · ${done.min} min` : due ? 'Ready when you are ↗' : 'Rest today, or go anyway ↗'
   return (
-    <div className={`due-row neo-button cardio-due ${done ? 'is-done' : ''}`}>
-      <a href={practiceUrl(STRONG_URL, today) + '&open=cardio'} target="_blank" rel="noreferrer" className="routine-open" aria-label={`${name}. ${done ? `Done, ${done.min} min` : 'Opens in Strong, which ticks it'}`}>
-        <span aria-hidden className="due-icon">🫀</span>
-        <span className="min-w-0 flex-1"><b>{name}</b><small>{done ? `Done · ${done.min} min` : 'Strong has it ready ↗'}</small></span>
-        <Lock open={Boolean(done)} />
+    <div className={`wind-row neo-button ${done ? 'is-done' : due ? '' : 'is-rest'}`}>
+      <a href={practiceUrl(STRONG_URL, today) + '&open=cardio'} target="_blank" rel="noreferrer" className="routine-open" aria-label={`${name}. ${line.replace(' ↗', '')}. Opens Second Wind, which ticks it`}>
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true" className="shrink-0"><path d="M2 9h11.5a3 3 0 1 0-2.8-4" /><path d="M2 14h16a3 3 0 1 1-2.8 4" /></svg>
+        <span className="min-w-0 flex-1"><b>{name}</b><small>{line}</small></span>
+        <span className="num shrink-0 text-base font-bold">{done ? `+${xp}` : xp}</span>
       </a>
-      {onEdit && <button type="button" className="cardio-more" onClick={onEdit} aria-label={`Edit ${name}`}>⋯</button>}
+      {onEdit && <button type="button" className="wind-more" onClick={onEdit} aria-label={`Edit ${name}`}>⋯</button>}
     </div>
   )
 }

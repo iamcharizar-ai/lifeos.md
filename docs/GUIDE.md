@@ -148,7 +148,7 @@ Four habits are fed by other apps and wear those apps' looks:
 - **Gym** is ticked by Strong. Finishing a workout writes a `workout` event; Life OS ticks Gym from it. Once the first Strong workout has ever come through, Gym can no longer be ticked by hand. Until then it can, so you are never locked out before the link is proven.
 - **Arbor skills** opens into the skills the coach picked. You tick each one in Life OS (type a number first to log what you actually did, even if lower than last time). The habit ticks itself when all are done.
 - **Woodshed** opens into today's session. You log each item with how it felt. The habit ticks itself when the session is done.
-- **The partner card** at the top is the Pokedex's window into Life OS.
+- **The Pokedex card** at the top says what the game has for you (`src/lib/nextUp.ts`), which of today's trips are earned, and what earns the next one (`src/lib/tripsCard.ts`). It replaced the partner card with its level bar and momentum dots on 2026-12-23.
 
 ### The shared cores
 
@@ -261,7 +261,7 @@ Kanto at the start. Every two fully trained partners open the next: Johto, Hoenn
 ### Sleep and badges
 
 - **Dozing.** After two days in a row with no pillar at all, the partner is shown asleep until the next pillar. It costs nothing except the Bond ribbon. This is "never miss twice" made visible.
-- **Badges.** A Monday-to-Sunday week with five counting days earns a badge. The partner card shows the week's count.
+- **Badges.** A Monday-to-Sunday week with five counting days earns a badge.
 
 ### Deliberately left out
 

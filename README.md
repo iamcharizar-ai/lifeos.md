@@ -9,7 +9,7 @@ LifeOS is a personal web app (built by Rishabh, for Rishabh) that acts like a si
 
 ## What it actually does
 
-Two tabs. **Daily** is the day: the partner card, then a progress bar with one cell per habit, then your checklist (tap to tick, Arrange to drag), and a "shelf" underneath holding every habit you've switched off. **Monthly** is the history: the month in numbers (with the change from the month before), the daily completion bars on a 0-100 scale (green 80+, blue 50+, orange 25+, red under, a dashed line for the month's average; tap a bar to see that day's done and missed habits), the habit-by-day grid (it opens on today), and, folded shut at the bottom, the habits ranked best kept first. ← and → step through the months.
+Two tabs. **Daily** is the day: the Pokedex card (the trips today has earned, and what earns the next), then a progress bar with one cell per habit, then your checklist (tap to tick, Arrange to drag), and a "shelf" underneath holding every habit you've switched off. **Monthly** is the history: the month in numbers (with the change from the month before), the daily completion bars on a 0-100 scale (green 80+, blue 50+, orange 25+, red under, a dashed line for the month's average; tap a bar to see that day's done and missed habits), the habit-by-day grid (it opens on today), and, folded shut at the bottom, the habits ranked best kept first. ← and → step through the months.
 
 ## Pillars wear their own look
 

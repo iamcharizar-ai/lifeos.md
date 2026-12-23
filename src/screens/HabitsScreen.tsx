@@ -12,6 +12,7 @@ import * as kit from '../ui-kit/motion.js'
 import { TIERS, TIER_XP, domainOf, type Habit, type Tier } from '../config/habits'
 import { dateISO, streakFor, type Ticks } from '../lib/store'
 import { PartnerStrip } from '../components/PartnerStrip'
+import { tripsCard } from '../lib/tripsCard'
 import { ConditionCard } from '../components/ConditionCard'
 import type { DayFacts } from '../game-core/facts.ts'
 import type { ExerciseDay } from '../game-core/events.ts'
@@ -19,6 +20,7 @@ import { nameOf, type Game } from '../game-core/fold.ts'
 import { SLEEP_HABIT, TAGS, tierXp, type Tag } from '../game-core/rules.ts'
 import { WeekReview, type WeekCtx } from '../components/WeekReview'
 import { AREA_NAME, type Aim } from '../lib/weekReview'
+import { GYM_HABIT } from '../lib/arborLink'
 import { CARDIO_ITEM } from '../game-core/cardio.ts'
 import { ArborTile, CardioRow, GuitarTile, PillarTile, SleepTile, StrongTile, type LinkedCtx } from '../components/LinkedTiles'
 import { VitalTile } from '../components/VitalTile'
@@ -748,12 +750,14 @@ export function HabitsScreen({
   const steps = useMemo(() => Object.fromEntries((plan ? live : []).flatMap((h) => { const s = stepsToday(h.id, plan!.routines[h.id]?.steps, plan!, ticks, today); return s.length ? [[h.id, s] as const] : [] })), [plan, live, ticks, today])
   const asks = useMemo(() => (plan ? questions(plan, ticks, today, (id) => live.find((h) => h.id === id)?.name) : []), [plan, live, ticks, today])
   const [editing, setEditing] = useState<{ id: string; item: boolean } | null>(null), [adding, setAdding] = useState(false)
+  // the habits that count toward the game's "half the habits" trip
+  const small = live.filter((h) => h.tier !== 'pillar')
   const doneHidden = [...live.map((h) => h.id), ...due.map((x) => x.key)].filter(isHidden).length
   // what comes round stands at the end of its part of the day; the weigh-in is a morning thing
   const blockOf = (h: Habit): Block | undefined => plan?.routines[h.id]?.block, at = (b?: Block): number => (b ? BLOCKS.indexOf(b) : -1), parts = !arranging && live.some(blockOf)
   const extra: { block?: Block; key: string; node: React.ReactNode }[] = arranging ? [] : [
     ...(weigh ? [{ block: 'waking' as const, key: 'weigh', node: <WeighCard today={today} last={weigh.last} /> }] : []),
-    ...due.filter((x) => showAll || !isHidden(x.key)).map((x) => ({ block: x.block, key: x.key, node: x.key === CARDIO_ITEM ? <CardioRow today={today} name={x.name} done={linked.cardio} onEdit={() => setEditing({ id: x.id, item: true })} /> : <DueRow item={x} shown={stepsToday(x.id, x.steps, plan!, ticks, today)} ctx={routineCtx!} onEdit={() => setEditing({ id: x.id, item: true })} /> })),
+    ...due.filter((x) => x.key !== CARDIO_ITEM && (showAll || !isHidden(x.key))).map((x) => ({ block: x.block, key: x.key, node: <DueRow item={x} shown={stepsToday(x.id, x.steps, plan!, ticks, today)} ctx={routineCtx!} onEdit={() => setEditing({ id: x.id, item: true })} /> })),
   ]
   type Entry = { habit: Habit; i: number } | (typeof extra)[number]
   // each part of the day stands once, in the day's order; inside it the rows keep the order they were given (and Arrange shows that order plainly)
@@ -764,6 +768,14 @@ export function HabitsScreen({
     let n = 0
     if (parts && x.block) entries.forEach((e, i) => { const b = 'habit' in e ? blockOf(e.habit) : e.block; if (b && at(b) <= at(x.block)) n = i + 1 })
     entries.splice(n, 0, x)
+  }
+  // cardio stands right under Gym, rest days too: it is the other half of training, and the way into its own side of Strong
+  const cardio = arranging ? undefined : plan?.items.find((x) => itemKey(x.id) === CARDIO_ITEM)
+  if (cardio && (showAll || !isHidden(CARDIO_ITEM))) {
+    const gym = entries.findIndex((e) => 'habit' in e && e.habit.id === GYM_HABIT), node = <CardioRow today={today} name={cardio.name} xp={TIER_XP[cardio.tier]} due={due.some((x) => x.key === CARDIO_ITEM)} done={linked.cardio} onEdit={() => setEditing({ id: cardio.id, item: true })} />
+    let n = gym + 1
+    if (gym < 0 && parts && cardio.block) entries.forEach((e, i) => { const b = 'habit' in e ? blockOf(e.habit) : e.block; if (b && at(b) <= at(cardio.block)) n = i + 1 })
+    entries.splice(n, 0, { block: gym >= 0 ? blockOf((entries[gym] as { habit: Habit }).habit) : cardio.block, key: CARDIO_ITEM, node })
   }
   const partName = (e: Entry | undefined): string => { if (!e) return ''; const b = 'habit' in e ? blockOf(e.habit) : e.block; return b ? BLOCK_NAME[b] : 'Any time' }
 
@@ -788,7 +800,7 @@ export function HabitsScreen({
 
   return (
     <div className="space-y-4">
-      <PartnerStrip game={game} known={gameKnown} />
+      <PartnerStrip game={game} known={gameKnown} card={tripsCard(game, live.filter((h) => h.tier === 'pillar').map((h) => ({ tag: domainOf(h), name: h.name, emoji: h.emoji })), linked.vitals.steps, { done: small.filter((h) => isDone(h.id)).length, of: small.length }, linked.journey)} />
 
       <div className="today-head">
         <div className="flex items-center justify-between gap-3">

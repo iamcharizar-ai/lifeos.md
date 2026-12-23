@@ -1,15 +1,14 @@
-// The game, in one card: the partner, its XP bar and the week's pace.
-// Everything else lives on the Pokedex site.
+// The game, in one card, and its news. Everything else lives on the Pokedex site.
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { nameOf, type Game, type Moment } from '../game-core/fold.ts'
-import { MOMENTUM_OLD_STEPS, MOMENTUM_WINDOW } from '../game-core/rules.ts'
 import { POKEDEX_URL, freshMoments, momentKey, momentText, spriteUrl } from '../lib/game'
 import { newsKey } from '../game-core/events.ts'
-import { goTo, nextUp } from '../lib/nextUp'
+import { goTo } from '../lib/nextUp'
+import type { TripsCard } from '../lib/tripsCard'
 
 /** A sprite from the Pokedex site; a plain block with the initial if it cannot load. */
-function Sprite({ form, shiny, size, dim }: { form: string; shiny?: boolean; size: number; dim?: boolean }) {
+function Sprite({ form, shiny, size }: { form: string; shiny?: boolean; size: number }) {
   const [broken, setBroken] = useState<string | null>(null)
   const src = spriteUrl(form, shiny)
   if (broken === src)
@@ -25,69 +24,25 @@ function Sprite({ form, shiny, size, dim }: { form: string; shiny?: boolean; siz
       width={size}
       height={size}
       onError={() => setBroken(src)}
-      className={`partner-sprite ${dim ? 'is-asleep' : ''}`}
+      className="partner-sprite"
       style={{ width: size, height: size }}
     />
   )
 }
 
-/**
- * The game, in one small card: the partner, its XP bar and the week's pace.
- * Everything else (wallet, foes, rewards) lives on the Pokedex site.
- */
-export function PartnerStrip({ game, known = true }: { game: Game; /** false until this device has heard who your partner is */ known?: boolean }) {
-  if (!known) return <section className="dex-card is-lean" aria-label="Your partner" aria-busy="true"><span className="dex-hero" aria-hidden><span className="partner-blank" style={{ width: 56, height: 56 }} /></span><div className="dex-lean-body"><span className="dex-lv">Finding your partner</span></div></section>
-  return <Partner game={game} />
-}
-function Partner({ game }: { game: Game }) {
-  const { partner, today, momentum } = game, next = nextUp(game)
-  const pct = Math.max(0, Math.min(1, game.into / game.need))
-  // the bar has two parts: what was banked before today, and what today added on top
-  const before = Math.max(0, Math.min(pct, game.intoBeforeToday / game.need))
-  // the seven days before today, oldest first, then today
-  const prev = game.days.slice(-(MOMENTUM_WINDOW + 1), -1)
-  const missing = MOMENTUM_WINDOW - prev.length
-  // the steps come from the rule itself (game-core), so the dots and the multiplier beside them cannot disagree
-  const steps = momentum.steps ?? MOMENTUM_OLD_STEPS
-  const rule = `Days that counted in the last seven: ${steps.map(([d, m]) => `${d} make XP ×${m}`).join(', ')}. A day counts with two pillars; a good night can be one of them, never the only one. It slides back a day at a time, never resets.`
-
+/** The game, in one small card: who is with you, what today has earned, and what earns the next trip. One tap opens the Pokédex where it matters. */
+export function PartnerStrip({ game, card, known = true }: { game: Game; card: TripsCard; /** false until this device has heard who your partner is */ known?: boolean }) {
+  if (!known) return <section className="trip-card" aria-label="Pokédex" aria-busy="true"><span className="trip-mon" /><span className="trip-body"><b>Finding your partner</b></span></section>
+  const got = card.slots.filter((s) => s.on).length
   return (
-    <section className={`dex-card is-lean ${game.aura ? `aura-${game.aura}` : ''}`} aria-label="Your partner">
-      <a href={POKEDEX_URL || undefined} target="_blank" rel="noreferrer" className="dex-hero" title={`${nameOf(game.display)}: open the Pokedex`}>
-        <Sprite form={game.display} shiny={partner.shiny} size={56} dim={game.asleep} />
-        {game.asleep && <span className="partner-zzz" aria-hidden>z z z</span>}
-      </a>
-      <div className="dex-lean-body">
-        <div className="dex-lean-row">
-          <span className="dex-lv">{nameOf(game.display)} <b>Lv {game.level}</b></span>
-          <div
-            className="dex-xp"
-            data-reward-target="xp"
-            role="progressbar"
-            aria-label={`Level ${game.level} progress`}
-            aria-valuemin={0}
-            aria-valuemax={game.need}
-            aria-valuenow={Math.round(game.into)}
-            aria-valuetext={`${Math.round(game.into)} of ${game.need} XP, ${Math.round(game.into - game.intoBeforeToday)} of it earned today`}
-            title={`${Math.round(game.into).toLocaleString('en-IN')} / ${game.need.toLocaleString('en-IN')} XP`}
-          >
-            <motion.i className="bar-base" animate={{ width: `${before * 100}%` }} transition={{ type: 'spring', stiffness: 120, damping: 22 }} />
-            <motion.i className="bar-today" animate={{ width: `${(pct - before) * 100}%` }} transition={{ type: 'spring', stiffness: 120, damping: 22 }} />
-          </div>
-        </div>
-        <div className="dex-lean-row" title={rule}>
-          <span className="dex-week" aria-label={`Momentum: ${momentum.days} of the last 7 days counted`}>
-            {Array.from({ length: MOMENTUM_WINDOW }, (_, i) => {
-              const d = prev[i - missing]
-              return <i key={i} className={d?.counts ? 'on' : d ? 'off' : 'none'} title={d ? `${d.day}: ${d.pillars} of ${d.pillarTotal} pillars` : 'before the game began'} />
-            })}
-            <i className={`now ${today.counts ? 'on' : ''}`} title={`Today: ${today.pillars} of ${today.pillarTotal} pillars`} />
-          </span>
-          <b className={`dex-mult ${momentum.mult > 1 ? 'is-hot' : ''}`}>×{momentum.mult}</b>
-        </div>
-        {next && POKEDEX_URL && <a href={goTo(POKEDEX_URL, next.go)} className="dex-move" target="_blank" rel="noreferrer">{next.say} ↗</a>}
-      </div>
-    </section>
+    <a className={`trip-card ${game.aura ? `aura-${game.aura}` : ''}`} href={POKEDEX_URL ? goTo(POKEDEX_URL, card.go) : undefined} target="_blank" rel="noreferrer" aria-label={`Pokédex. ${card.say}.${card.slots.length ? ` ${got} of ${card.slots.length} trips earned today.` : ''}${card.hint ? ` ${card.hint}.` : ''}`}>
+      <span className="trip-mon" data-reward-target="xp"><Sprite form={game.display} shiny={game.partner.shiny} size={60} /></span>
+      <span className="trip-body">
+        <b>{card.say}</b>
+        {card.slots.length > 0 && <span className="trip-slots" aria-hidden>{card.slots.map((s) => <i key={s.key} className={s.on ? 'on' : ''} title={s.name}>{s.icon}</i>)}{card.winds > 0 && <em title="Second winds waiting">💨 {card.winds}</em>}</span>}
+        {card.hint && <small>{card.hint}</small>}
+      </span>
+    </a>
   )
 }
 
