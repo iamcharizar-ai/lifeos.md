@@ -242,24 +242,9 @@ body {
 .shed-words > .shed-lans { display: flex; flex-wrap: wrap; margin: 4px 0 0 -6px; } .shed-lans img { width: 28px; height: 32px; margin-right: -2px; } .shed-lans .is-dim { filter: brightness(1.9) saturate(0.75); }
 .shed-title { font: 800 18px/1.1 'Bricolage Grotesque Variable', system-ui, sans-serif; }
 .shed-xp { flex: none; font-size: 16px; font-weight: 700; color: #ffc857; }
-/* Sprites from the Pokedex site (the partner card, the foes, the toasts) */
-.partner-sprite { image-rendering: pixelated; object-fit: contain; }
-.partner-blank { display: grid; place-items: center; background: #3d4a66; color: #9aa6c2; font-family: 'Lilita One', sans-serif; border-radius: 4px; }
 
-/* Moments: one line, said once, above the tab bar. The same night screen as the partner card */
 /* One grid cell, not a flex row: when a card replaces another, the old one is still mounted for its exit animation,
    and in a row the new card was pushed off to the side until the old one left, then slid to the middle. In one cell they overlap. */
-.moment-wrap { position: fixed; left: 0; right: 0; bottom: 96px; z-index: 60; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; padding: 0 16px; pointer-events: none; }
-.moment-wrap > * { grid-area: 1 / 1; }
-.moment {
-  pointer-events: auto; display: flex; align-items: center; gap: 12px; max-width: 420px; width: 100%; padding: 10px 14px;
-  color: #f4f6ff; background: radial-gradient(420px 160px at 30% -40%, #2c3a7d 0, transparent 70%), linear-gradient(#1a2152, #11163a);
-  border: 3px solid var(--color-neo-black); border-radius: 14px; box-shadow: 5px 5px 0 0 var(--color-neo-black);
-}
-.moment-evolve, .moment-catch, .moment-graduate, .moment-form, .moment-gym, .moment-league, .moment-key, .moment-mega { box-shadow: 5px 5px 0 0 var(--color-neo-black), inset 0 0 0 2px #ffc93a, 0 0 28px rgba(255, 200, 40, 0.35); }
-.moment-quest { box-shadow: 5px 5px 0 0 var(--color-neo-black), inset 0 0 0 2px #45d483; }
-.moment-title { display: block; font-family: 'Lilita One', sans-serif; font-weight: 400; font-size: 18px; letter-spacing: 0.02em; color: #fff; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.4); }
-.moment-text { display: block; font-size: 13px; line-height: 1.35; color: #c9d2f5; }
 
 /* Sunday reset: a lavender sticker sheet with a dashed cut-line, its title stamped on at a slant */
 .sunday-panel {
@@ -293,20 +278,6 @@ body {
 }
 
 
-/* The moments worth stopping for (a catch, an evolution, a badge, a hatch...) are staged where you ticked:
-   in the middle of the screen, the sprite large with rays turning behind it. A tap sends it away; it leaves by itself too. */
-.moment-wrap.is-big { top: 0; bottom: 0; align-items: center; background: rgba(10, 14, 30, 0.55); pointer-events: auto; }
-.moment.moment-big { flex-direction: column; text-align: center; gap: 6px; max-width: 340px; padding: 18px 18px 16px; overflow: hidden; }
-.moment-big .text-left { text-align: center; }
-.moment-art { position: relative; display: grid; place-items: center; }
-.moment-big .moment-art { width: 150px; height: 130px; }
-.moment-big .moment-art::before { content: ''; position: absolute; width: 320px; height: 320px; border-radius: 50%; background: repeating-conic-gradient(rgba(255, 216, 74, 0.3) 0 10deg, transparent 10deg 20deg); mask-image: radial-gradient(circle, #000 0 28%, transparent 66%); animation: moment-spin 12s linear infinite; }
-.moment-big .moment-art > * { position: relative; animation: moment-pop 0.6s cubic-bezier(0.2, 1.6, 0.4, 1) both; filter: drop-shadow(0 5px 0 rgba(0, 0, 0, 0.35)); }
-.moment-big .moment-title { font-size: 26px; }
-.moment-big .moment-text { font-size: 15px; }
-@keyframes moment-spin { to { transform: rotate(360deg); } }
-@keyframes moment-pop { 0% { transform: scale(0.2) rotate(-14deg); opacity: 0; } 60% { transform: scale(1.2); } }
-@media (prefers-reduced-motion: reduce) { .moment-big .moment-art::before, .moment-big .moment-art > * { animation: none; } }
 
 /* Sleep once the band is in use: a night sky, with the score lit like a small moon */
 .tile-vitals {
@@ -638,13 +609,6 @@ body {
 .wind-row { display: flex; align-items: center; width: 100%; min-width: 0; padding: 6px 8px 6px 14px; color: #0b2f5c; background: linear-gradient(100deg, #8fcbff, #dcf1ff); } .wind-row.is-rest { background: #eef7ff; } .wind-row.is-done { background: #a9ecd6; }
 .wind-row .routine-open { color: inherit; text-decoration: none; } .wind-row b { font-size: 18px; font-style: italic; } .wind-row.is-done b { text-decoration: line-through; } .wind-more { min-width: 44px; min-height: 44px; font-weight: 700; }
 
-/* the game's card: who is with you, what today earned, what earns the next trip */
-.trip-card { display: flex; align-items: center; gap: 12px; min-height: 84px; padding: 10px 14px 10px 10px; border: 3px solid var(--color-neo-black); border-radius: 14px; color: #fff; text-decoration: none; background: linear-gradient(#26356f, #18224f); box-shadow: 4px 4px 0 0 var(--color-neo-black); transition: transform 80ms, box-shadow 80ms; }
-a.trip-card:active { transform: translate(3px, 3px); box-shadow: 1px 1px 0 0 var(--color-neo-black); }
-.trip-card.aura-mega { box-shadow: 4px 4px 0 0 var(--color-neo-black), inset 0 0 0 2px #7fe3ff; } .trip-card.aura-gmax { box-shadow: 4px 4px 0 0 var(--color-neo-black), inset 0 0 0 2px #e0559a; }
-.trip-mon { flex: none; display: grid; place-items: center; width: 62px; height: 62px; } .trip-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
-.trip-body > b { font-family: 'Lilita One', sans-serif; font-weight: 400; font-size: 19px; line-height: 1.1; } .trip-body small { font-size: 14px; font-weight: 600; color: #cdd6ff; }
-.trip-slots { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; } .trip-slots i { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; font-style: normal; font-size: 14px; background: rgba(255, 255, 255, 0.1); filter: grayscale(1); opacity: 0.8; } .trip-slots i.on { background: #ffcb2e; color: #1b1b1b; filter: none; opacity: 1; } .trip-slots em { font-style: normal; font-weight: 700; font-size: 14px; margin-left: 4px; }
 
 /* behind the Sleep and Creatine rows */
 .load-bar { position: absolute; left: 3px; right: 3px; bottom: 0; height: 5px; background: #e5e7eb; } .load-bar u { display: block; height: 100%; background: #2563eb; }

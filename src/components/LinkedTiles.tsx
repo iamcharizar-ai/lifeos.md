@@ -32,8 +32,6 @@ export interface LinkedCtx {
   gymNext: string
   arbor: ArborCard
   guitar: GuitarCard
-  /** the first day of the game's adventure, when one was chosen */
-  journey: string | null
   /** cardio done in Strong today */
   cardio: { min: number } | undefined
   /** last night: measured by the band, waiting for its reading, or no band in use */

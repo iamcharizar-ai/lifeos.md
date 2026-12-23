@@ -47,17 +47,16 @@ import { AIM_KEY, WEEK_REVIEW_ID, aimNow, aimText, readAim, reviewWeek, weekOf }
 import { mondayOf } from './game-core/facts.ts'
 import type { WeekCtx } from './components/WeekReview'
 import { GUITAR_HABIT, applyShedEvents, sessionToday, useShed } from './lib/guitarLink'
-import { useGame } from './lib/game'
-import { applyGameEvents, getGameLink, sealUse, sleepMeasured, sleepState, useGameLink, withCardio } from './lib/gameLink'
+import { useFacts } from './lib/facts'
+import { applyGameEvents, sleepMeasured, sleepState, useGameLink, withCardio } from './lib/gameLink'
 import { CARDIO_ITEM } from './game-core/cardio.ts'
 import { getPlan, savePlan, usePlan, type Started } from './lib/routines/store'
 import { answered, careToday, itemKey, itemsToday, settled as settledPlan, type Plan, type Shown } from './lib/routines/rules'
 import { useSavedWeigh, weighDue } from './lib/weighDay'
 import { useHealthCheck, useVitalsRefresh } from './lib/healthCheck'
-import { listAdds, toldOf, toldPayload } from './game-core/events.ts'
+import { listAdds } from './game-core/events.ts'
 import { SLEEP_DONE, SLEEP_HABIT, V13_START } from './game-core/rules.ts'
 import { DAY_START_EVENT, clockOf } from './game-core/day.ts'
-import { Moments } from './components/PartnerStrip'
 import { backfillStamp, canEditDay, cellEditable } from './lib/backfill'
 import { STEPS_HABIT, WATER_HABIT, isVitalHabit, tickFixes } from './lib/vitalHabits'
 import { addDays } from './game-core/facts.ts'
@@ -298,17 +297,7 @@ export default function App() {
   const sleepCheck = useHealthCheck(sleepState(link, today) === 'waiting')
   // keep Steps and Water current while one of them is on the checklist and the app is open
   useVitalsRefresh(live.some((h) => isVitalHabit(h.id)))
-  const { game, facts } = useGame(habits, ticks, arbor, shed, link, today)
-  // news told once, in whichever app told it first (game-core/events.ts): what the Pokedex has told is not announced here, and what is announced here is recorded for it
-  const toldKeys = useMemo(() => toldOf(link.game(today).uses), [link, today])
-  const tellOnce = useCallback((keys: string[]) => {
-    const payload = toldPayload(keys, toldOf(getGameLink().game(today).uses))
-    if (!payload) return
-    const sent = sealUse(today, payload)
-    applyGameEvents([{ type: 'item_use', day: today, at: new Date().toISOString(), payload: sent }])
-    cloud.emit('item_use', sent, today)
-  }, [today, cloud])
-
+  const facts = useFacts(habits, ticks, arbor, shed, link, today)
   // Record today's habit list, with each habit's tier and domain. From rules
   // version 17 the latest list of a day stands, so adding, removing or changing
   // a habit here is what the game counts at once; before it, the first list
@@ -593,13 +582,10 @@ export default function App() {
             shelf={shelf}
             ticks={ticks}
             today={today}
-            game={game}
-            // a phone's first visit has nothing of its own: the game worked out from that would be somebody else's
-            gameKnown={cloud.status !== 'connecting' || Object.keys(ticks).length > 0}
             facts={facts}
             exercise={link.exercise}
             actions={actions}
-            linked={{ workout: workouts[today], gymNext: nextGymDay(workouts, today).name, arbor: arborToday, guitar: guitarToday, cardio: link.cardio[today], journey: link.game(today).journey, sleep: { state: sleepState(link, today), night: link.nights[today], nights: link.nights, check: sleepCheck }, vitals: { steps: link.body[today]?.steps, waterMl: link.water[today] } }}
+            linked={{ workout: workouts[today], gymNext: nextGymDay(workouts, today).name, arbor: arborToday, guitar: guitarToday, cardio: link.cardio[today], sleep: { state: sleepState(link, today), night: link.nights[today], nights: link.nights, check: sleepCheck }, vitals: { steps: link.body[today]?.steps, waterMl: link.water[today] } }}
             weekly={weekly}
             week={week}
             weigh={settled && weighDue(today, weighed) ? { last: weighed } : null}
@@ -612,8 +598,6 @@ export default function App() {
           <MonthView habits={habits} ticks={ticks} today={today} initialYm={monthFocus ?? undefined} nights={link.nights} vitals={dayVitals} onBackfill={backfill} isHandLocked={isHandLocked} />
         )}
       </motion.main>
-
-      <Moments game={game} today={today} ready={settled} told={toldKeys} onTold={tellOnce} />
 
       <TabBar
         tab={tab}

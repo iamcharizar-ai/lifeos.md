@@ -9,7 +9,7 @@ LifeOS is a personal web app (built by Rishabh, for Rishabh) that acts like a si
 
 ## What it actually does
 
-Two tabs. **Daily** is the day: the Pokedex card (the trips today has earned, and what earns the next), then a progress bar with one cell per habit, then your checklist (tap to tick, Arrange to drag), and a "shelf" underneath holding every habit you've switched off. **Monthly** is the history: the month in numbers (with the change from the month before), the daily completion bars on a 0-100 scale (green 80+, blue 50+, orange 25+, red under, a dashed line for the month's average; tap a bar to see that day's done and missed habits), the habit-by-day grid (it opens on today), and, folded shut at the bottom, the habits ranked best kept first. ← and → step through the months.
+Two tabs. **Daily** is the day: a progress bar with one cell per habit, then your checklist (tap to tick, Arrange to drag), and a "shelf" underneath holding every habit you've switched off. **Monthly** is the history: the month in numbers (with the change from the month before), the daily completion bars on a 0-100 scale (green 80+, blue 50+, orange 25+, red under, a dashed line for the month's average; tap a bar to see that day's done and missed habits), the habit-by-day grid (it opens on today), and, folded shut at the bottom, the habits ranked best kept first. ← and → step through the months.
 
 ## Pillars wear their own look
 
@@ -62,9 +62,9 @@ Two things that are not daily habits live on the Daily screen. Neither pays XP o
 
 ## The game
 
-Every tick feeds one partner that levels up and evolves; a perfect day catches a new one. The card at the top of the checklist shows it in the Pokedex's own night-screen look: the partner and today's XP, coins, gems and what waits to be collected, the week's momentum as seven dots, and the wild Pokemon, the gym leader and the boss with their HP. The collection lives on the separate Pokedex site. The three pillar habits (LeetCode, Gym, Woodshed) carry most of the XP; everything else pays a little.
+The game (the Pokedex) is not in this app since 23 December 2026: no card, no news. It runs on the PC and reads the same ledger by itself. What stays here is what it reads: the ticks, and each day's habit list (`day_list`).
 
-Nothing about the game is stored: it is recomputed from the habits and ticks by `src/game-core/`, which is copied from the pokedex repo (`npm run core` there). Do not edit it here. Sprites are not in this repo; they are loaded from the Pokedex site (`VITE_POKEDEX_URL`).
+`src/game-core/` is still copied from the pokedex repo (`npm run core` there), because the waking day, the sleep and cardio readings and the AI snapshot use its rules. Do not edit it here.
 
 How the whole system fits together, and why, is in [docs/GUIDE.md](docs/GUIDE.md).
 

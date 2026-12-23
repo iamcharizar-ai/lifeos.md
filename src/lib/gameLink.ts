@@ -3,13 +3,13 @@
 // partners chosen in the Pokedex (`item_use`), and each day's frozen habit
 // list (`day_list`, written here once a day). Kept as the events
 // themselves and folded by the shared core, so this app and the Pokedex read
-// them the same way. Cached locally so the partner strip is right offline.
+// them the same way. Cached locally so the day is right offline.
 import { useSyncExternalStore } from 'react'
 import { BODY_EVENT, LIST_EVENT, USE_EVENT, bodyOf, careOf, exerciseOf, listsOf, sleepOf, usesOf, type ExerciseDay, type GameEvent, type SleepNight } from '../game-core/events.ts'
 import { bandFrom, type BodyFacts, type FactsInput } from '../game-core/facts.ts'
 import { BOSS_DAY_EVENT, CARD_EVENT, bossOf, type BossInput } from '../game-core/boss.ts'
 import { isOptIn } from '../game-core/journey.ts'
-import { isChoice, playing, sealed } from '../game-core/adventure.ts'
+import { isChoice, playing } from '../game-core/adventure.ts'
 import { inOrder } from '../game-core/order.ts'
 import { SLEEP_HABIT } from '../game-core/rules.ts'
 import { CARDIO_EVENT, CARDIO_GONE, CARDIO_ITEM, cardioDays } from '../game-core/cardio.ts'
@@ -94,8 +94,6 @@ const rowsOn = (rows: Stored[]): GameLink['game'] => {
     return g
   }
 }
-/** An action to send from here (news told), sealed into the adventure being played as the Pokedex seals its own. */
-export const sealUse = (today: string, payload: Record<string, string>): { uid: string; what: string } & Record<string, string> => sealed(state.game(today).id, USE_EVENT, payload as { uid: string; what: string }).payload as never
 const derive = (): GameLink => {
   const sorted = inOrder(events)
   const body = bodyOf(sorted)

@@ -7,16 +7,12 @@
 // coming back.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, Reorder, motion, useDragControls } from 'framer-motion'
-import { flyXpBurst } from '../lib/flyReward'
 import * as kit from '../ui-kit/motion.js'
 import { TIERS, TIER_XP, domainOf, type Habit, type Tier } from '../config/habits'
 import { dateISO, streakFor, type Ticks } from '../lib/store'
-import { PartnerStrip } from '../components/PartnerStrip'
-import { tripsCard } from '../lib/tripsCard'
 import { ConditionCard } from '../components/ConditionCard'
 import type { DayFacts } from '../game-core/facts.ts'
 import type { ExerciseDay } from '../game-core/events.ts'
-import { nameOf, type Game } from '../game-core/fold.ts'
 import { SLEEP_HABIT, TAGS, tierXp, type Tag } from '../game-core/rules.ts'
 import { WeekReview, type WeekCtx } from '../components/WeekReview'
 import { AREA_NAME, type Aim } from '../lib/weekReview'
@@ -651,8 +647,6 @@ export function HabitsScreen({
   shelf,
   ticks,
   today,
-  game,
-  gameKnown,
   facts,
   exercise,
   actions,
@@ -670,9 +664,6 @@ export function HabitsScreen({
   shelf: Habit[]
   ticks: Ticks
   today: string
-  game: Game
-  /** false on a first visit, until the ledger has said who the partner is */
-  gameKnown: boolean
   facts: DayFacts[]
   /** day -> exercise recorded in Google Health */
   exercise: Record<string, ExerciseDay>
@@ -708,6 +699,7 @@ export function HabitsScreen({
   // a measured night is logged whatever its score, so it counts as done even when too low to tick
   const isDone = (id: string): boolean => Boolean(todayTicks[id]) || (id === SLEEP_HABIT && linked.sleep.state === 'measured')
   const doneCount = live.filter((h) => isDone(h.id)).length
+  const pillars = live.filter((h) => h.tier === 'pillar')
   // the clock the hiding is judged against; moved on by a timer for the next tick to expire
   const [now, setNow] = useState(() => Date.now())
   const [showDone, setShowDone] = useState(false)
@@ -726,17 +718,6 @@ export function HabitsScreen({
     }
     if (soonest === Infinity) return
     const id = window.setTimeout(() => {
-      // whatever expires now flies its XP to the partner's bar as the row leaves
-      if (!showAll) {
-        const t0 = Date.now() + 25
-        let n = 0
-        for (const h of [...live, ...dueRef.current.map((x) => ({ id: x.key, tier: x.tier }))]) {
-          const at = todayRaw?.[h.id]
-          if (!at || Date.parse(at) + DONE_HIDE_MS > t0) continue
-          const row = document.querySelector(`[data-habit-row="${CSS.escape(h.id)}"]`)
-          if (row) flyXpBurst(row, tierXp(h.tier), n++ * 180) // several leave one after another, not on top of each other
-        }
-      }
       setNow(Date.now())
     }, soonest - Date.now() + 20)
     return () => window.clearTimeout(id)
@@ -763,8 +744,6 @@ export function HabitsScreen({
   const steps = useMemo(() => Object.fromEntries((plan ? live : []).flatMap((h) => { const s = stepsToday(h.id, plan!.routines[h.id]?.steps, plan!, ticks, today); return s.length ? [[h.id, s] as const] : [] })), [plan, live, ticks, today])
   const asks = useMemo(() => (plan ? questions(plan, ticks, today, (id) => live.find((h) => h.id === id)?.name) : []), [plan, live, ticks, today])
   const [editing, setEditing] = useState<{ id: string; item: boolean } | null>(null), [adding, setAdding] = useState(false), [writing, setWriting] = useState(false)
-  // the habits that count toward the game's "half the habits" trip
-  const small = live.filter((h) => h.tier !== 'pillar')
   const doneHidden = [...live.map((h) => h.id), ...due.map((x) => x.key), ...taskCtx.tasks.map((t) => t.key)].filter(isHidden).length
   // what comes round stands at the end of its part of the day; the weigh-in is a morning thing
   const blockOf = (h: Habit): Block | undefined => plan?.routines[h.id]?.block, at = (b?: Block): number => (b ? BLOCKS.indexOf(b) : -1), parts = !arranging && live.some(blockOf)
@@ -815,8 +794,6 @@ export function HabitsScreen({
 
   return (
     <div className="space-y-4">
-      <PartnerStrip game={game} known={gameKnown} card={tripsCard(game, live.filter((h) => h.tier === 'pillar').map((h) => ({ tag: domainOf(h), name: h.name, emoji: h.emoji })), linked.vitals.steps, { done: small.filter((h) => isDone(h.id)).length, of: small.length }, linked.journey)} />
-
       <div className="today-head">
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-baseline gap-2">
@@ -856,7 +833,7 @@ export function HabitsScreen({
             <p className="day-caption">
               {doneCount === live.length
                 ? 'Perfect day. Everything on the list is done.'
-                : `${live.length - doneCount} to a perfect day${game.wild && !game.wild.caught ? `, which catches the wild ${nameOf(game.wild.form)}` : ''} · ${game.today.pillars}/${game.today.pillarTotal} pillars`}
+                : `${live.length - doneCount} to a perfect day${pillars.length ? ` · ${pillars.filter((h) => isDone(h.id)).length}/${pillars.length} pillars` : ''}`}
             </p>
           </>
         )}

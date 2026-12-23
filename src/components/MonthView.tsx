@@ -426,7 +426,7 @@ export function MonthView({
         {editOn && (
           <p className="mb-2 border-2 border-dashed border-black bg-neo-yellow/40 px-3 py-2 text-[11px] font-bold leading-snug" role="status">
             Tap a boxed cell to fill in or undo a day you missed. The last {EDIT_DAYS} days of this month can be edited ({editWindow.length === EDIT_DAYS ? '' : 'only '}
-            {editWindow.length} open now); older days and earlier months are locked. Edits change this graph only: they never pay XP in the Pokedex, and a tick you made in time stays.
+            {editWindow.length} open now); older days and earlier months are locked. Edits change this graph only, and a tick you made in time stays.
           </p>
         )}
 
