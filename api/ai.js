@@ -31643,6 +31643,7 @@ function buildFlex(skills, full, ask, gym, because, skipped = []) {
 			rest: 0,
 			why: `The tape says you are there. The next mark is ${sec} seconds.`
 		});
+		left -= 2;
 	}
 	const top = new Map(parts.map((x) => [x, x.sets + (x.role === "strong" ? 1 : 2)]));
 	if (!gentle) for (let round = 0; round < 2; round++) for (const x of parts.filter((q) => q.kind === "stretch").sort((a, b) => ROUNDS[a.role] - ROUNDS[b.role])) {
