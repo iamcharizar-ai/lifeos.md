@@ -73,7 +73,7 @@ npm run api                     rebuild api/ after changing server/ or bridge/ (
 
 Google tells us when a day changes. `server/health-webhook.ts` (served at `/api/health-webhook`) checks the shared secret and Google's signature, answers 204, then reads the touched days and writes what is new. Notifications come in bursts, so a burst may write the same row a few times; the apps keep the newest value per field, so nothing counts twice.
 
-Vercel production variables (names only, never commit values): `WEBHOOK_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` (the Desktop OAuth client and sign-in from `~/.config/ghealth/`), `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and optionally `HEALTH_TZ` (default Asia/Kolkata). If the sign-in is ever renewed (`ghealth auth login`), update `GOOGLE_REFRESH_TOKEN` and redeploy.
+Vercel production variables (names only, never commit values): `WEBHOOK_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` (the Desktop OAuth client and sign-in from `~/.config/ghealth/`), `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and optionally `HEALTH_TZ` (default Asia/Kolkata). If the sign-in is ever renewed (`ghealth auth login`), update `GOOGLE_REFRESH_TOKEN` and redeploy. Redeploying from the dashboard alone is not enough: `ignoreCommand` in `vercel.json` skips a build when no code changed, and the site keeps the old value. Push a commit that touches one of the watched folders.
 
 The Google Cloud project's consent screen is in production, so the sign-in does not lapse after 7 days. Its homepage and privacy page are `public/privacy.html` here.
 
