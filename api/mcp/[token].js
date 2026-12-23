@@ -4509,8 +4509,7 @@ const SPECIES = {
 		"s": 3,
 		"b": "bulbasaur",
 		"f": "venusaur",
-		"t2": "Poison",
-		"st": 1
+		"t2": "Poison"
 	},
 	"venusaur-gmax": {
 		"n": "Venusaur-Gmax",
@@ -4519,8 +4518,7 @@ const SPECIES = {
 		"s": 3,
 		"b": "bulbasaur",
 		"f": "venusaur",
-		"t2": "Poison",
-		"st": 1
+		"t2": "Poison"
 	},
 	"charmander": {
 		"n": "Charmander",
@@ -4566,8 +4564,7 @@ const SPECIES = {
 		"s": 3,
 		"b": "charmander",
 		"f": "charizard",
-		"t2": "Flying",
-		"st": 1
+		"t2": "Flying"
 	},
 	"charizard-gmax": {
 		"n": "Charizard-Gmax",
@@ -4576,8 +4573,7 @@ const SPECIES = {
 		"s": 3,
 		"b": "charmander",
 		"f": "charizard",
-		"t2": "Flying",
-		"st": 1
+		"t2": "Flying"
 	},
 	"squirtle": {
 		"n": "Squirtle",
@@ -4612,8 +4608,7 @@ const SPECIES = {
 		"t": "Water",
 		"s": 3,
 		"b": "squirtle",
-		"f": "blastoise",
-		"st": 1
+		"f": "blastoise"
 	},
 	"blastoise-gmax": {
 		"n": "Blastoise-Gmax",
@@ -4621,8 +4616,7 @@ const SPECIES = {
 		"t": "Water",
 		"s": 3,
 		"b": "squirtle",
-		"f": "blastoise",
-		"st": 1
+		"f": "blastoise"
 	},
 	"caterpie": {
 		"n": "Caterpie",
@@ -4658,8 +4652,7 @@ const SPECIES = {
 		"s": 3,
 		"b": "caterpie",
 		"f": "butterfree",
-		"t2": "Flying",
-		"st": 1
+		"t2": "Flying"
 	},
 	"weedle": {
 		"n": "Weedle",
@@ -4735,8 +4728,7 @@ const SPECIES = {
 		"s": 3,
 		"b": "pidgey",
 		"f": "pidgeot",
-		"t2": "Flying",
-		"st": 1
+		"t2": "Flying"
 	},
 	"rattata": {
 		"n": "Rattata",
@@ -4825,8 +4817,7 @@ const SPECIES = {
 		"t": "Electric",
 		"s": 2,
 		"b": "pichu",
-		"f": "pikachu",
-		"st": 1
+		"f": "pikachu"
 	},
 	"raichu": {
 		"n": "Raichu",
@@ -4946,8 +4937,7 @@ const SPECIES = {
 		"s": 3,
 		"b": "cleffa",
 		"f": "clefable",
-		"t2": "Flying",
-		"st": 1
+		"t2": "Flying"
 	},
 	"vulpix": {
 		"n": "Vulpix",
@@ -5228,7 +5218,6 @@ const SPECIES = {
 		"t": "Fire",
 		"s": 1,
 		"t2": "Rock",
-		"st": 1,
 		"g": 8,
 		"r": "U",
 		"x": 2,
@@ -5247,7 +5236,6 @@ const SPECIES = {
 		"t": "Fire",
 		"s": 2,
 		"t2": "Rock",
-		"st": 1,
 		"b": "growlithe-hisui"
 	},
 	"poliwag": {
@@ -5343,8 +5331,7 @@ const SPECIES = {
 		"t": "Fighting",
 		"s": 3,
 		"b": "machop",
-		"f": "machamp",
-		"st": 1
+		"f": "machamp"
 	},
 	"bellsprout": {
 		"n": "Bellsprout",
@@ -5382,8 +5369,7 @@ const SPECIES = {
 		"s": 3,
 		"b": "bellsprout",
 		"f": "victreebel",
-		"t2": "Poison",
-		"st": 1
+		"t2": "Poison"
 	},
 	"tentacool": {
 		"n": "Tentacool",
@@ -5493,7 +5479,6 @@ const SPECIES = {
 		"t": "Psychic",
 		"s": 2,
 		"t2": "Fairy",
-		"st": 1,
 		"b": "ponyta-galar"
 	},
 	"slowpoke": {
@@ -5543,8 +5528,7 @@ const SPECIES = {
 		"s": 2,
 		"b": "slowpoke",
 		"f": "slowbro",
-		"t2": "Psychic",
-		"st": 1
+		"t2": "Psychic"
 	},
 	"magnemite": {
 		"n": "Magnemite",
@@ -5714,8 +5698,7 @@ const SPECIES = {
 		"s": 3,
 		"b": "gastly",
 		"f": "gengar",
-		"t2": "Poison",
-		"st": 1
+		"t2": "Poison"
 	},
 	"gengar-gmax": {
 		"n": "Gengar-Gmax",
@@ -5724,8 +5707,7 @@ const SPECIES = {
 		"s": 3,
 		"b": "gastly",
 		"f": "gengar",
-		"t2": "Poison",
-		"st": 1
+		"t2": "Poison"
 	},
 	"onix": {
 		"n": "Onix",
@@ -5779,8 +5761,7 @@ const SPECIES = {
 		"t": "Water",
 		"s": 2,
 		"b": "krabby",
-		"f": "kingler",
-		"st": 1
+		"f": "kingler"
 	},
 	"voltorb": {
 		"n": "Voltorb",
@@ -5816,7 +5797,6 @@ const SPECIES = {
 		"t": "Electric",
 		"s": 2,
 		"t2": "Grass",
-		"st": 1,
 		"b": "voltorb-hisui"
 	},
 	"exeggcute": {
@@ -5950,8 +5930,7 @@ const SPECIES = {
 		"t": "Normal",
 		"s": 1,
 		"b": "kangaskhan",
-		"f": "kangaskhan",
-		"st": 1
+		"f": "kangaskhan"
 	},
 	"horsea": {
 		"n": "Horsea",
@@ -6014,8 +5993,7 @@ const SPECIES = {
 		"s": 2,
 		"b": "staryu",
 		"f": "starmie",
-		"t2": "Psychic",
-		"st": 1
+		"t2": "Psychic"
 	},
 	"mrmime": {
 		"n": "Mr. Mime",
@@ -6078,8 +6056,7 @@ const SPECIES = {
 		"s": 1,
 		"b": "pinsir",
 		"f": "pinsir",
-		"t2": "Flying",
-		"st": 1
+		"t2": "Flying"
 	},
 	"tauros": {
 		"n": "Tauros",
@@ -6116,8 +6093,7 @@ const SPECIES = {
 		"s": 2,
 		"b": "magikarp",
 		"f": "gyarados",
-		"t2": "Dark",
-		"st": 1
+		"t2": "Dark"
 	},
 	"lapras": {
 		"n": "Lapras",
@@ -6137,8 +6113,7 @@ const SPECIES = {
 		"s": 1,
 		"b": "lapras",
 		"f": "lapras",
-		"t2": "Ice",
-		"st": 1
+		"t2": "Ice"
 	},
 	"ditto": {
 		"n": "Ditto",
@@ -6274,8 +6249,7 @@ const SPECIES = {
 		"s": 1,
 		"b": "aerodactyl",
 		"f": "aerodactyl",
-		"t2": "Flying",
-		"st": 1
+		"t2": "Flying"
 	},
 	"snorlax": {
 		"n": "Snorlax",
@@ -6291,8 +6265,7 @@ const SPECIES = {
 		"t": "Normal",
 		"s": 2,
 		"b": "munchlax",
-		"f": "snorlax",
-		"st": 1
+		"f": "snorlax"
 	},
 	"articuno": {
 		"n": "Articuno",
@@ -6350,7 +6323,6 @@ const SPECIES = {
 		"t": "Dark",
 		"s": 1,
 		"t2": "Flying",
-		"st": 1,
 		"g": 8,
 		"r": "U",
 		"x": 1
@@ -6389,8 +6361,7 @@ const SPECIES = {
 		"s": 3,
 		"b": "dratini",
 		"f": "dragonite",
-		"t2": "Flying",
-		"st": 1
+		"t2": "Flying"
 	},
 	"mewtwo": {
 		"n": "Mewtwo",
@@ -6461,8 +6432,7 @@ const SPECIES = {
 		"s": 3,
 		"b": "chikorita",
 		"f": "meganium",
-		"t2": "Fairy",
-		"st": 1
+		"t2": "Fairy"
 	},
 	"cyndaquil": {
 		"n": "Cyndaquil",
@@ -6522,8 +6492,7 @@ const SPECIES = {
 		"s": 3,
 		"b": "totodile",
 		"f": "feraligatr",
-		"t2": "Dragon",
-		"st": 1
+		"t2": "Dragon"
 	},
 	"sentret": {
 		"n": "Sentret",
@@ -7032,7 +7001,6 @@ const SPECIES = {
 		"t": "Dark",
 		"s": 1,
 		"t2": "Poison",
-		"st": 1,
 		"g": 8,
 		"r": "U",
 		"x": 2,
@@ -7084,8 +7052,7 @@ const SPECIES = {
 		"s": 1,
 		"b": "heracross",
 		"f": "heracross",
-		"t2": "Fighting",
-		"st": 1
+		"t2": "Fighting"
 	},
 	"sneasel": {
 		"n": "Sneasel",
@@ -7104,7 +7071,6 @@ const SPECIES = {
 		"t": "Fighting",
 		"s": 1,
 		"t2": "Poison",
-		"st": 1,
 		"g": 8,
 		"r": "U",
 		"x": 2,
@@ -7239,8 +7205,7 @@ const SPECIES = {
 		"s": 1,
 		"b": "skarmory",
 		"f": "skarmory",
-		"t2": "Flying",
-		"st": 1
+		"t2": "Flying"
 	},
 	"houndour": {
 		"n": "Houndour",
@@ -7269,8 +7234,7 @@ const SPECIES = {
 		"s": 2,
 		"b": "houndour",
 		"f": "houndoom",
-		"t2": "Fire",
-		"st": 1
+		"t2": "Fire"
 	},
 	"kingdra": {
 		"n": "Kingdra",
@@ -7525,8 +7489,7 @@ const SPECIES = {
 		"s": 3,
 		"b": "treecko",
 		"f": "sceptile",
-		"t2": "Dragon",
-		"st": 1
+		"t2": "Dragon"
 	},
 	"torchic": {
 		"n": "Torchic",
@@ -7600,8 +7563,7 @@ const SPECIES = {
 		"s": 3,
 		"b": "mudkip",
 		"f": "swampert",
-		"t2": "Ground",
-		"st": 1
+		"t2": "Ground"
 	},
 	"poochyena": {
 		"n": "Poochyena",
@@ -8020,8 +7982,7 @@ const SPECIES = {
 		"s": 1,
 		"b": "sableye",
 		"f": "sableye",
-		"t2": "Ghost",
-		"st": 1
+		"t2": "Ghost"
 	},
 	"mawile": {
 		"n": "Mawile",
@@ -8078,8 +8039,7 @@ const SPECIES = {
 		"t": "Steel",
 		"s": 3,
 		"b": "aron",
-		"f": "aggron",
-		"st": 1
+		"f": "aggron"
 	},
 	"meditite": {
 		"n": "Meditite",
@@ -8225,8 +8185,7 @@ const SPECIES = {
 		"s": 2,
 		"b": "carvanha",
 		"f": "sharpedo",
-		"t2": "Dark",
-		"st": 1
+		"t2": "Dark"
 	},
 	"wailmer": {
 		"n": "Wailmer",
@@ -8272,8 +8231,7 @@ const SPECIES = {
 		"s": 2,
 		"b": "numel",
 		"f": "camerupt",
-		"t2": "Ground",
-		"st": 1
+		"t2": "Ground"
 	},
 	"torkoal": {
 		"n": "Torkoal",
@@ -8382,8 +8340,7 @@ const SPECIES = {
 		"s": 2,
 		"b": "swablu",
 		"f": "altaria",
-		"t2": "Fairy",
-		"st": 1
+		"t2": "Fairy"
 	},
 	"zangoose": {
 		"n": "Zangoose",
@@ -8621,8 +8578,7 @@ const SPECIES = {
 		"s": 2,
 		"b": "chingling",
 		"f": "chimecho",
-		"t2": "Steel",
-		"st": 1
+		"t2": "Steel"
 	},
 	"absol": {
 		"n": "Absol",
@@ -8823,8 +8779,7 @@ const SPECIES = {
 		"s": 3,
 		"b": "beldum",
 		"f": "metagross",
-		"t2": "Psychic",
-		"st": 1
+		"t2": "Psychic"
 	},
 	"regirock": {
 		"n": "Regirock",
@@ -9330,8 +9285,7 @@ const SPECIES = {
 		"s": 2,
 		"b": "buneary",
 		"f": "lopunny",
-		"t2": "Fighting",
-		"st": 1
+		"t2": "Fighting"
 	},
 	"mismagius": {
 		"n": "Mismagius",
@@ -9782,8 +9736,7 @@ const SPECIES = {
 		"s": 3,
 		"b": "ralts",
 		"f": "gallade",
-		"t2": "Fighting",
-		"st": 1
+		"t2": "Fighting"
 	},
 	"probopass": {
 		"n": "Probopass",
@@ -9816,8 +9769,7 @@ const SPECIES = {
 		"s": 2,
 		"b": "snorunt",
 		"f": "froslass",
-		"t2": "Ghost",
-		"st": 1
+		"t2": "Ghost"
 	},
 	"rotom": {
 		"n": "Rotom",
@@ -10029,8 +9981,7 @@ const SPECIES = {
 		"s": 3,
 		"b": "tepig",
 		"f": "emboar",
-		"t2": "Fighting",
-		"st": 1
+		"t2": "Fighting"
 	},
 	"oshawott": {
 		"n": "Oshawott",
@@ -10299,8 +10250,7 @@ const SPECIES = {
 		"s": 2,
 		"b": "drilbur",
 		"f": "excadrill",
-		"t2": "Steel",
-		"st": 1
+		"t2": "Steel"
 	},
 	"audino": {
 		"n": "Audino",
@@ -10319,8 +10269,7 @@ const SPECIES = {
 		"s": 1,
 		"b": "audino",
 		"f": "audino",
-		"t2": "Fairy",
-		"st": 1
+		"t2": "Fairy"
 	},
 	"timburr": {
 		"n": "Timburr",
@@ -10536,7 +10485,6 @@ const SPECIES = {
 		"d": 554,
 		"t": "Ice",
 		"s": 1,
-		"st": 1,
 		"g": 8,
 		"r": "C",
 		"x": 2,
@@ -10554,7 +10502,6 @@ const SPECIES = {
 		"d": 555,
 		"t": "Ice",
 		"s": 2,
-		"st": 1,
 		"b": "darumaka-galar"
 	},
 	"maractus": {
@@ -10630,7 +10577,6 @@ const SPECIES = {
 		"t": "Ground",
 		"s": 1,
 		"t2": "Ghost",
-		"st": 1,
 		"g": 8,
 		"r": "C",
 		"x": 2,
@@ -10723,7 +10669,6 @@ const SPECIES = {
 		"t": "Normal",
 		"s": 1,
 		"t2": "Ghost",
-		"st": 1,
 		"g": 8,
 		"r": "U",
 		"x": 2,
@@ -11090,8 +11035,7 @@ const SPECIES = {
 		"s": 3,
 		"b": "litwick",
 		"f": "chandelure",
-		"t2": "Fire",
-		"st": 1
+		"t2": "Fire"
 	},
 	"axew": {
 		"n": "Axew",
@@ -11177,7 +11121,6 @@ const SPECIES = {
 		"t": "Ground",
 		"s": 1,
 		"t2": "Steel",
-		"st": 1,
 		"g": 8,
 		"r": "C",
 		"x": 1
@@ -11235,8 +11178,7 @@ const SPECIES = {
 		"s": 2,
 		"b": "golett",
 		"f": "golurk",
-		"t2": "Ghost",
-		"st": 1
+		"t2": "Ghost"
 	},
 	"pawniard": {
 		"n": "Pawniard",
@@ -11495,7 +11437,6 @@ const SPECIES = {
 		"d": 650,
 		"t": "Grass",
 		"s": 1,
-		"st": 1,
 		"g": 6,
 		"r": "U",
 		"x": 3,
@@ -11525,8 +11466,7 @@ const SPECIES = {
 		"s": 3,
 		"b": "chespin",
 		"f": "chesnaught",
-		"t2": "Fighting",
-		"st": 1
+		"t2": "Fighting"
 	},
 	"fennekin": {
 		"n": "Fennekin",
@@ -11552,7 +11492,6 @@ const SPECIES = {
 		"t": "Fire",
 		"s": 3,
 		"t2": "Psychic",
-		"st": 1,
 		"b": "fennekin",
 		"m": ["delphox-mega"]
 	},
@@ -11563,8 +11502,7 @@ const SPECIES = {
 		"s": 3,
 		"b": "fennekin",
 		"f": "delphox",
-		"t2": "Psychic",
-		"st": 1
+		"t2": "Psychic"
 	},
 	"froakie": {
 		"n": "Froakie",
@@ -11581,7 +11519,6 @@ const SPECIES = {
 		"d": 657,
 		"t": "Water",
 		"s": 2,
-		"st": 1,
 		"b": "froakie",
 		"e": ["greninja"]
 	},
@@ -11601,15 +11538,13 @@ const SPECIES = {
 		"s": 3,
 		"b": "froakie",
 		"f": "greninja",
-		"t2": "Dark",
-		"st": 1
+		"t2": "Dark"
 	},
 	"bunnelby": {
 		"n": "Bunnelby",
 		"d": 659,
 		"t": "Normal",
 		"s": 1,
-		"st": 1,
 		"g": 6,
 		"r": "C",
 		"x": 2,
@@ -11621,7 +11556,6 @@ const SPECIES = {
 		"t": "Normal",
 		"s": 2,
 		"t2": "Ground",
-		"st": 1,
 		"b": "bunnelby"
 	},
 	"fletchling": {
@@ -11722,8 +11656,7 @@ const SPECIES = {
 		"t": "Fairy",
 		"s": 2,
 		"b": "flabebe",
-		"f": "floette",
-		"st": 1
+		"f": "floette"
 	},
 	"florges": {
 		"n": "Florges",
@@ -11747,7 +11680,6 @@ const SPECIES = {
 		"d": 673,
 		"t": "Grass",
 		"s": 2,
-		"st": 1,
 		"b": "skiddo"
 	},
 	"pancham": {
@@ -11773,7 +11705,6 @@ const SPECIES = {
 		"d": 676,
 		"t": "Normal",
 		"s": 1,
-		"st": 1,
 		"g": 6,
 		"r": "C",
 		"x": 1
@@ -11783,7 +11714,6 @@ const SPECIES = {
 		"d": 677,
 		"t": "Psychic",
 		"s": 1,
-		"st": 1,
 		"g": 6,
 		"r": "C",
 		"x": 2,
@@ -11794,7 +11724,6 @@ const SPECIES = {
 		"d": 678,
 		"t": "Psychic",
 		"s": 2,
-		"st": 1,
 		"b": "espurr"
 	},
 	"honedge": {
@@ -11814,7 +11743,6 @@ const SPECIES = {
 		"t": "Steel",
 		"s": 2,
 		"t2": "Ghost",
-		"st": 1,
 		"b": "honedge",
 		"e": ["aegislash"]
 	},
@@ -11841,7 +11769,6 @@ const SPECIES = {
 		"d": 683,
 		"t": "Fairy",
 		"s": 2,
-		"st": 1,
 		"b": "spritzee"
 	},
 	"swirlix": {
@@ -11897,7 +11824,6 @@ const SPECIES = {
 		"t": "Rock",
 		"s": 2,
 		"t2": "Water",
-		"st": 1,
 		"b": "binacle"
 	},
 	"skrelp": {
@@ -11906,7 +11832,6 @@ const SPECIES = {
 		"t": "Poison",
 		"s": 1,
 		"t2": "Water",
-		"st": 1,
 		"g": 6,
 		"r": "C",
 		"x": 2,
@@ -11954,7 +11879,6 @@ const SPECIES = {
 		"t": "Electric",
 		"s": 2,
 		"t2": "Normal",
-		"st": 1,
 		"b": "helioptile"
 	},
 	"tyrunt": {
@@ -11993,7 +11917,6 @@ const SPECIES = {
 		"t": "Rock",
 		"s": 2,
 		"t2": "Ice",
-		"st": 1,
 		"b": "amaura"
 	},
 	"sylveon": {
@@ -12009,7 +11932,6 @@ const SPECIES = {
 		"t": "Fighting",
 		"s": 1,
 		"t2": "Flying",
-		"st": 1,
 		"g": 6,
 		"r": "U",
 		"x": 1,
@@ -12022,8 +11944,7 @@ const SPECIES = {
 		"s": 1,
 		"b": "hawlucha",
 		"f": "hawlucha",
-		"t2": "Flying",
-		"st": 1
+		"t2": "Flying"
 	},
 	"dedenne": {
 		"n": "Dedenne",
@@ -12105,7 +12026,6 @@ const SPECIES = {
 		"t": "Ghost",
 		"s": 1,
 		"t2": "Grass",
-		"st": 1,
 		"g": 6,
 		"r": "C",
 		"x": 2,
@@ -12117,7 +12037,6 @@ const SPECIES = {
 		"t": "Ghost",
 		"s": 2,
 		"t2": "Grass",
-		"st": 1,
 		"b": "pumpkaboo"
 	},
 	"bergmite": {
@@ -12203,8 +12122,7 @@ const SPECIES = {
 		"s": 1,
 		"b": "diancie",
 		"f": "diancie",
-		"t2": "Fairy",
-		"st": 1
+		"t2": "Fairy"
 	},
 	"hoopa": {
 		"n": "Hoopa",
@@ -12243,7 +12161,6 @@ const SPECIES = {
 		"t": "Grass",
 		"s": 2,
 		"t2": "Flying",
-		"st": 1,
 		"b": "rowlet",
 		"e": ["decidueye"]
 	},
@@ -12253,7 +12170,6 @@ const SPECIES = {
 		"t": "Grass",
 		"s": 3,
 		"t2": "Ghost",
-		"st": 1,
 		"b": "rowlet"
 	},
 	"litten": {
@@ -12271,7 +12187,6 @@ const SPECIES = {
 		"d": 726,
 		"t": "Fire",
 		"s": 2,
-		"st": 1,
 		"b": "litten",
 		"e": ["incineroar"]
 	},
@@ -12407,8 +12322,7 @@ const SPECIES = {
 		"s": 2,
 		"b": "crabrawler",
 		"f": "crabominable",
-		"t2": "Ice",
-		"st": 1
+		"t2": "Ice"
 	},
 	"oricorio": {
 		"n": "Oricorio",
@@ -12416,7 +12330,6 @@ const SPECIES = {
 		"t": "Fire",
 		"s": 1,
 		"t2": "Flying",
-		"st": 1,
 		"g": 7,
 		"r": "C",
 		"x": 1
@@ -12472,7 +12385,6 @@ const SPECIES = {
 		"t": "Poison",
 		"s": 1,
 		"t2": "Water",
-		"st": 1,
 		"g": 7,
 		"r": "C",
 		"x": 2,
@@ -12564,7 +12476,6 @@ const SPECIES = {
 		"t": "Poison",
 		"s": 1,
 		"t2": "Fire",
-		"st": 1,
 		"g": 7,
 		"r": "C",
 		"x": 2,
@@ -12576,7 +12487,6 @@ const SPECIES = {
 		"t": "Poison",
 		"s": 2,
 		"t2": "Fire",
-		"st": 1,
 		"b": "salandit"
 	},
 	"stufful": {
@@ -12621,7 +12531,6 @@ const SPECIES = {
 		"d": 763,
 		"t": "Grass",
 		"s": 3,
-		"st": 1,
 		"b": "bounsweet"
 	},
 	"comfey": {
@@ -12639,7 +12548,6 @@ const SPECIES = {
 		"t": "Normal",
 		"s": 1,
 		"t2": "Psychic",
-		"st": 1,
 		"g": 7,
 		"r": "C",
 		"x": 1
@@ -12649,7 +12557,6 @@ const SPECIES = {
 		"d": 766,
 		"t": "Fighting",
 		"s": 1,
-		"st": 1,
 		"g": 7,
 		"r": "C",
 		"x": 1
@@ -12671,7 +12578,6 @@ const SPECIES = {
 		"t": "Bug",
 		"s": 2,
 		"t2": "Water",
-		"st": 1,
 		"b": "wimpod"
 	},
 	"sandygast": {
@@ -12796,8 +12702,7 @@ const SPECIES = {
 		"s": 1,
 		"b": "drampa",
 		"f": "drampa",
-		"t2": "Dragon",
-		"st": 1
+		"t2": "Dragon"
 	},
 	"dhelmise": {
 		"n": "Dhelmise",
@@ -12872,7 +12777,6 @@ const SPECIES = {
 		"t": "Water",
 		"s": 1,
 		"t2": "Fairy",
-		"st": 1,
 		"g": 7,
 		"r": "L",
 		"x": 1
@@ -12977,7 +12881,6 @@ const SPECIES = {
 		"t": "Dark",
 		"s": 1,
 		"t2": "Dragon",
-		"st": 1,
 		"g": 7,
 		"r": "U",
 		"x": 1
@@ -13016,7 +12919,6 @@ const SPECIES = {
 		"d": 803,
 		"t": "Poison",
 		"s": 1,
-		"st": 1,
 		"g": 7,
 		"r": "U",
 		"x": 2,
@@ -13084,8 +12986,7 @@ const SPECIES = {
 		"t": "Steel",
 		"s": 1,
 		"b": "melmetal",
-		"f": "melmetal",
-		"st": 1
+		"f": "melmetal"
 	},
 	"grookey": {
 		"n": "Grookey",
@@ -13110,7 +13011,6 @@ const SPECIES = {
 		"d": 812,
 		"t": "Grass",
 		"s": 3,
-		"st": 1,
 		"b": "grookey",
 		"gm": "rillaboom-gmax"
 	},
@@ -13120,8 +13020,7 @@ const SPECIES = {
 		"t": "Grass",
 		"s": 3,
 		"b": "grookey",
-		"f": "rillaboom",
-		"st": 1
+		"f": "rillaboom"
 	},
 	"scorbunny": {
 		"n": "Scorbunny",
@@ -13146,7 +13045,6 @@ const SPECIES = {
 		"d": 815,
 		"t": "Fire",
 		"s": 3,
-		"st": 1,
 		"b": "scorbunny",
 		"gm": "cinderace-gmax"
 	},
@@ -13190,15 +13088,13 @@ const SPECIES = {
 		"t": "Water",
 		"s": 3,
 		"b": "sobble",
-		"f": "inteleon",
-		"st": 1
+		"f": "inteleon"
 	},
 	"skwovet": {
 		"n": "Skwovet",
 		"d": 819,
 		"t": "Normal",
 		"s": 1,
-		"st": 1,
 		"g": 8,
 		"r": "C",
 		"x": 2,
@@ -13209,7 +13105,6 @@ const SPECIES = {
 		"d": 820,
 		"t": "Normal",
 		"s": 2,
-		"st": 1,
 		"b": "skwovet"
 	},
 	"rookidee": {
@@ -13246,15 +13141,13 @@ const SPECIES = {
 		"s": 3,
 		"b": "rookidee",
 		"f": "corviknight",
-		"t2": "Steel",
-		"st": 1
+		"t2": "Steel"
 	},
 	"blipbug": {
 		"n": "Blipbug",
 		"d": 824,
 		"t": "Bug",
 		"s": 1,
-		"st": 1,
 		"g": 8,
 		"r": "U",
 		"x": 3,
@@ -13266,7 +13159,6 @@ const SPECIES = {
 		"t": "Bug",
 		"s": 2,
 		"t2": "Psychic",
-		"st": 1,
 		"b": "blipbug",
 		"e": ["orbeetle"]
 	},
@@ -13276,7 +13168,6 @@ const SPECIES = {
 		"t": "Bug",
 		"s": 3,
 		"t2": "Psychic",
-		"st": 1,
 		"b": "blipbug",
 		"gm": "orbeetle-gmax"
 	},
@@ -13294,7 +13185,6 @@ const SPECIES = {
 		"d": 827,
 		"t": "Dark",
 		"s": 1,
-		"st": 1,
 		"g": 8,
 		"r": "C",
 		"x": 2,
@@ -13305,7 +13195,6 @@ const SPECIES = {
 		"d": 828,
 		"t": "Dark",
 		"s": 2,
-		"st": 1,
 		"b": "nickit"
 	},
 	"gossifleur": {
@@ -13313,7 +13202,6 @@ const SPECIES = {
 		"d": 829,
 		"t": "Grass",
 		"s": 1,
-		"st": 1,
 		"g": 8,
 		"r": "C",
 		"x": 2,
@@ -13386,7 +13274,6 @@ const SPECIES = {
 		"d": 836,
 		"t": "Electric",
 		"s": 2,
-		"st": 1,
 		"b": "yamper"
 	},
 	"rolycoly": {
@@ -13405,7 +13292,6 @@ const SPECIES = {
 		"t": "Rock",
 		"s": 2,
 		"t2": "Fire",
-		"st": 1,
 		"b": "rolycoly",
 		"e": ["coalossal"]
 	},
@@ -13453,7 +13339,6 @@ const SPECIES = {
 		"t": "Grass",
 		"s": 2,
 		"t2": "Dragon",
-		"st": 1,
 		"b": "applin",
 		"gm": "flapple-gmax"
 	},
@@ -13472,7 +13357,6 @@ const SPECIES = {
 		"t": "Grass",
 		"s": 2,
 		"t2": "Dragon",
-		"st": 1,
 		"b": "applin",
 		"gm": "appletun-gmax"
 	},
@@ -13509,8 +13393,7 @@ const SPECIES = {
 		"t": "Ground",
 		"s": 2,
 		"b": "silicobra",
-		"f": "sandaconda",
-		"st": 1
+		"f": "sandaconda"
 	},
 	"cramorant": {
 		"n": "Cramorant",
@@ -13574,7 +13457,6 @@ const SPECIES = {
 		"t": "Fire",
 		"s": 1,
 		"t2": "Bug",
-		"st": 1,
 		"g": 8,
 		"r": "U",
 		"x": 2,
@@ -13586,7 +13468,6 @@ const SPECIES = {
 		"t": "Fire",
 		"s": 2,
 		"t2": "Bug",
-		"st": 1,
 		"b": "sizzlipede",
 		"gm": "centiskorch-gmax"
 	},
@@ -13597,8 +13478,7 @@ const SPECIES = {
 		"s": 2,
 		"b": "sizzlipede",
 		"f": "centiskorch",
-		"t2": "Bug",
-		"st": 1
+		"t2": "Bug"
 	},
 	"clobbopus": {
 		"n": "Clobbopus",
@@ -13615,7 +13495,6 @@ const SPECIES = {
 		"d": 853,
 		"t": "Fighting",
 		"s": 2,
-		"st": 1,
 		"b": "clobbopus"
 	},
 	"sinistea": {
@@ -13623,7 +13502,6 @@ const SPECIES = {
 		"d": 854,
 		"t": "Ghost",
 		"s": 1,
-		"st": 1,
 		"g": 8,
 		"r": "U",
 		"x": 2,
@@ -13634,7 +13512,6 @@ const SPECIES = {
 		"d": 855,
 		"t": "Ghost",
 		"s": 2,
-		"st": 1,
 		"b": "sinistea"
 	},
 	"hatenna": {
@@ -13652,7 +13529,6 @@ const SPECIES = {
 		"d": 857,
 		"t": "Psychic",
 		"s": 2,
-		"st": 1,
 		"b": "hatenna",
 		"e": ["hatterene"]
 	},
@@ -13691,7 +13567,6 @@ const SPECIES = {
 		"t": "Dark",
 		"s": 2,
 		"t2": "Fairy",
-		"st": 1,
 		"b": "impidimp",
 		"e": ["grimmsnarl"]
 	},
@@ -13711,8 +13586,7 @@ const SPECIES = {
 		"s": 3,
 		"b": "impidimp",
 		"f": "grimmsnarl",
-		"t2": "Fairy",
-		"st": 1
+		"t2": "Fairy"
 	},
 	"obstagoon": {
 		"n": "Obstagoon",
@@ -13741,7 +13615,6 @@ const SPECIES = {
 		"d": 865,
 		"t": "Fighting",
 		"s": 2,
-		"st": 1,
 		"b": "farfetchd-galar"
 	},
 	"runerigus": {
@@ -13776,8 +13649,7 @@ const SPECIES = {
 		"t": "Fairy",
 		"s": 2,
 		"b": "milcery",
-		"f": "alcremie",
-		"st": 1
+		"f": "alcremie"
 	},
 	"falinks": {
 		"n": "Falinks",
@@ -13869,7 +13741,6 @@ const SPECIES = {
 		"d": 879,
 		"t": "Steel",
 		"s": 2,
-		"st": 1,
 		"b": "cufant",
 		"gm": "copperajah-gmax"
 	},
@@ -13879,8 +13750,7 @@ const SPECIES = {
 		"t": "Steel",
 		"s": 2,
 		"b": "cufant",
-		"f": "copperajah",
-		"st": 1
+		"f": "copperajah"
 	},
 	"dracozolt": {
 		"n": "Dracozolt",
@@ -13898,7 +13768,6 @@ const SPECIES = {
 		"t": "Electric",
 		"s": 1,
 		"t2": "Ice",
-		"st": 1,
 		"g": 8,
 		"r": "U",
 		"x": 1
@@ -13942,8 +13811,7 @@ const SPECIES = {
 		"s": 1,
 		"b": "duraludon",
 		"f": "duraludon",
-		"t2": "Dragon",
-		"st": 1
+		"t2": "Dragon"
 	},
 	"dreepy": {
 		"n": "Dreepy",
@@ -14006,7 +13874,6 @@ const SPECIES = {
 		"d": 891,
 		"t": "Fighting",
 		"s": 1,
-		"st": 1,
 		"g": 8,
 		"r": "L",
 		"x": 2,
@@ -14018,7 +13885,6 @@ const SPECIES = {
 		"t": "Fighting",
 		"s": 2,
 		"t2": "Dark",
-		"st": 1,
 		"b": "kubfu",
 		"gm": "urshifu-gmax"
 	},
@@ -14029,8 +13895,7 @@ const SPECIES = {
 		"s": 2,
 		"b": "kubfu",
 		"f": "urshifu",
-		"t2": "Dark",
-		"st": 1
+		"t2": "Dark"
 	},
 	"zarude": {
 		"n": "Zarude",
@@ -14038,7 +13903,6 @@ const SPECIES = {
 		"t": "Dark",
 		"s": 1,
 		"t2": "Grass",
-		"st": 1,
 		"g": 8,
 		"r": "L",
 		"x": 1
@@ -14048,7 +13912,6 @@ const SPECIES = {
 		"d": 894,
 		"t": "Electric",
 		"s": 1,
-		"st": 1,
 		"g": 8,
 		"r": "L",
 		"x": 1
@@ -14076,7 +13939,6 @@ const SPECIES = {
 		"d": 897,
 		"t": "Ghost",
 		"s": 1,
-		"st": 1,
 		"g": 8,
 		"r": "L",
 		"x": 1
@@ -14105,7 +13967,6 @@ const SPECIES = {
 		"t": "Bug",
 		"s": 2,
 		"t2": "Rock",
-		"st": 1,
 		"b": "scyther"
 	},
 	"ursaluna": {
@@ -14132,7 +13993,6 @@ const SPECIES = {
 		"t": "Fighting",
 		"s": 2,
 		"t2": "Poison",
-		"st": 1,
 		"b": "sneasel-hisui"
 	},
 	"overqwil": {
@@ -14149,7 +14009,6 @@ const SPECIES = {
 		"t": "Fairy",
 		"s": 1,
 		"t2": "Flying",
-		"st": 1,
 		"g": 8,
 		"r": "L",
 		"x": 1
@@ -14159,7 +14018,6 @@ const SPECIES = {
 		"d": 906,
 		"t": "Grass",
 		"s": 1,
-		"st": 1,
 		"g": 9,
 		"r": "U",
 		"x": 3,
@@ -14170,7 +14028,6 @@ const SPECIES = {
 		"d": 907,
 		"t": "Grass",
 		"s": 2,
-		"st": 1,
 		"b": "sprigatito",
 		"e": ["meowscarada"]
 	},
@@ -14180,7 +14037,6 @@ const SPECIES = {
 		"t": "Grass",
 		"s": 3,
 		"t2": "Dark",
-		"st": 1,
 		"b": "sprigatito"
 	},
 	"fuecoco": {
@@ -14188,7 +14044,6 @@ const SPECIES = {
 		"d": 909,
 		"t": "Fire",
 		"s": 1,
-		"st": 1,
 		"g": 9,
 		"r": "U",
 		"x": 3,
@@ -14199,7 +14054,6 @@ const SPECIES = {
 		"d": 910,
 		"t": "Fire",
 		"s": 2,
-		"st": 1,
 		"b": "fuecoco",
 		"e": ["skeledirge"]
 	},
@@ -14209,7 +14063,6 @@ const SPECIES = {
 		"t": "Fire",
 		"s": 3,
 		"t2": "Ghost",
-		"st": 1,
 		"b": "fuecoco"
 	},
 	"quaxly": {
@@ -14217,7 +14070,6 @@ const SPECIES = {
 		"d": 912,
 		"t": "Water",
 		"s": 1,
-		"st": 1,
 		"g": 9,
 		"r": "U",
 		"x": 3,
@@ -14228,7 +14080,6 @@ const SPECIES = {
 		"d": 913,
 		"t": "Water",
 		"s": 2,
-		"st": 1,
 		"b": "quaxly",
 		"e": ["quaquaval"]
 	},
@@ -14238,7 +14089,6 @@ const SPECIES = {
 		"t": "Water",
 		"s": 3,
 		"t2": "Fighting",
-		"st": 1,
 		"b": "quaxly"
 	},
 	"lechonk": {
@@ -14246,7 +14096,6 @@ const SPECIES = {
 		"d": 915,
 		"t": "Normal",
 		"s": 1,
-		"st": 1,
 		"g": 9,
 		"r": "C",
 		"x": 2,
@@ -14257,7 +14106,6 @@ const SPECIES = {
 		"d": 916,
 		"t": "Normal",
 		"s": 2,
-		"st": 1,
 		"b": "lechonk"
 	},
 	"tarountula": {
@@ -14265,7 +14113,6 @@ const SPECIES = {
 		"d": 917,
 		"t": "Bug",
 		"s": 1,
-		"st": 1,
 		"g": 9,
 		"r": "C",
 		"x": 2,
@@ -14276,7 +14123,6 @@ const SPECIES = {
 		"d": 918,
 		"t": "Bug",
 		"s": 2,
-		"st": 1,
 		"b": "tarountula"
 	},
 	"nymble": {
@@ -14284,7 +14130,6 @@ const SPECIES = {
 		"d": 919,
 		"t": "Bug",
 		"s": 1,
-		"st": 1,
 		"g": 9,
 		"r": "C",
 		"x": 2,
@@ -14296,7 +14141,6 @@ const SPECIES = {
 		"t": "Bug",
 		"s": 2,
 		"t2": "Dark",
-		"st": 1,
 		"b": "nymble"
 	},
 	"pawmi": {
@@ -14304,7 +14148,6 @@ const SPECIES = {
 		"d": 921,
 		"t": "Electric",
 		"s": 1,
-		"st": 1,
 		"g": 9,
 		"r": "C",
 		"x": 3,
@@ -14316,7 +14159,6 @@ const SPECIES = {
 		"t": "Electric",
 		"s": 2,
 		"t2": "Fighting",
-		"st": 1,
 		"b": "pawmi",
 		"e": ["pawmot"]
 	},
@@ -14326,7 +14168,6 @@ const SPECIES = {
 		"t": "Electric",
 		"s": 3,
 		"t2": "Fighting",
-		"st": 1,
 		"b": "pawmi"
 	},
 	"tandemaus": {
@@ -14351,7 +14192,6 @@ const SPECIES = {
 		"d": 926,
 		"t": "Fairy",
 		"s": 1,
-		"st": 1,
 		"g": 9,
 		"r": "C",
 		"x": 2,
@@ -14362,7 +14202,6 @@ const SPECIES = {
 		"d": 927,
 		"t": "Fairy",
 		"s": 2,
-		"st": 1,
 		"b": "fidough"
 	},
 	"smoliv": {
@@ -14371,7 +14210,6 @@ const SPECIES = {
 		"t": "Grass",
 		"s": 1,
 		"t2": "Normal",
-		"st": 1,
 		"g": 9,
 		"r": "U",
 		"x": 3,
@@ -14383,7 +14221,6 @@ const SPECIES = {
 		"t": "Grass",
 		"s": 2,
 		"t2": "Normal",
-		"st": 1,
 		"b": "smoliv",
 		"e": ["arboliva"]
 	},
@@ -14393,7 +14230,6 @@ const SPECIES = {
 		"t": "Grass",
 		"s": 3,
 		"t2": "Normal",
-		"st": 1,
 		"b": "smoliv"
 	},
 	"squawkabilly": {
@@ -14402,7 +14238,6 @@ const SPECIES = {
 		"t": "Normal",
 		"s": 1,
 		"t2": "Flying",
-		"st": 1,
 		"g": 9,
 		"r": "C",
 		"x": 1
@@ -14422,7 +14257,6 @@ const SPECIES = {
 		"d": 933,
 		"t": "Rock",
 		"s": 2,
-		"st": 1,
 		"b": "nacli",
 		"e": ["garganacl"]
 	},
@@ -14431,7 +14265,6 @@ const SPECIES = {
 		"d": 934,
 		"t": "Rock",
 		"s": 3,
-		"st": 1,
 		"b": "nacli"
 	},
 	"charcadet": {
@@ -14439,7 +14272,6 @@ const SPECIES = {
 		"d": 935,
 		"t": "Fire",
 		"s": 1,
-		"st": 1,
 		"g": 9,
 		"r": "U",
 		"x": 2,
@@ -14452,7 +14284,6 @@ const SPECIES = {
 		"t": "Fire",
 		"s": 2,
 		"t2": "Psychic",
-		"st": 1,
 		"b": "charcadet"
 	},
 	"ceruledge": {
@@ -14461,7 +14292,6 @@ const SPECIES = {
 		"t": "Fire",
 		"s": 2,
 		"t2": "Ghost",
-		"st": 1,
 		"b": "charcadet"
 	},
 	"tadbulb": {
@@ -14479,7 +14309,6 @@ const SPECIES = {
 		"d": 939,
 		"t": "Electric",
 		"s": 2,
-		"st": 1,
 		"b": "tadbulb"
 	},
 	"wattrel": {
@@ -14488,7 +14317,6 @@ const SPECIES = {
 		"t": "Electric",
 		"s": 1,
 		"t2": "Flying",
-		"st": 1,
 		"g": 9,
 		"r": "C",
 		"x": 2,
@@ -14500,7 +14328,6 @@ const SPECIES = {
 		"t": "Electric",
 		"s": 2,
 		"t2": "Flying",
-		"st": 1,
 		"b": "wattrel"
 	},
 	"maschiff": {
@@ -14508,7 +14335,6 @@ const SPECIES = {
 		"d": 942,
 		"t": "Dark",
 		"s": 1,
-		"st": 1,
 		"g": 9,
 		"r": "U",
 		"x": 2,
@@ -14519,7 +14345,6 @@ const SPECIES = {
 		"d": 943,
 		"t": "Dark",
 		"s": 2,
-		"st": 1,
 		"b": "maschiff"
 	},
 	"shroodle": {
@@ -14528,7 +14353,6 @@ const SPECIES = {
 		"t": "Poison",
 		"s": 1,
 		"t2": "Normal",
-		"st": 1,
 		"g": 9,
 		"r": "C",
 		"x": 2,
@@ -14540,7 +14364,6 @@ const SPECIES = {
 		"t": "Poison",
 		"s": 2,
 		"t2": "Normal",
-		"st": 1,
 		"b": "shroodle"
 	},
 	"bramblin": {
@@ -14549,7 +14372,6 @@ const SPECIES = {
 		"t": "Grass",
 		"s": 1,
 		"t2": "Ghost",
-		"st": 1,
 		"g": 9,
 		"r": "C",
 		"x": 2,
@@ -14561,7 +14383,6 @@ const SPECIES = {
 		"t": "Grass",
 		"s": 2,
 		"t2": "Ghost",
-		"st": 1,
 		"b": "bramblin"
 	},
 	"toedscool": {
@@ -14570,7 +14391,6 @@ const SPECIES = {
 		"t": "Ground",
 		"s": 1,
 		"t2": "Grass",
-		"st": 1,
 		"g": 9,
 		"r": "U",
 		"x": 2,
@@ -14582,7 +14402,6 @@ const SPECIES = {
 		"t": "Ground",
 		"s": 2,
 		"t2": "Grass",
-		"st": 1,
 		"b": "toedscool"
 	},
 	"klawf": {
@@ -14590,7 +14409,6 @@ const SPECIES = {
 		"d": 950,
 		"t": "Rock",
 		"s": 1,
-		"st": 1,
 		"g": 9,
 		"r": "C",
 		"x": 1
@@ -14600,7 +14418,6 @@ const SPECIES = {
 		"d": 951,
 		"t": "Grass",
 		"s": 1,
-		"st": 1,
 		"g": 9,
 		"r": "C",
 		"x": 2,
@@ -14612,7 +14429,6 @@ const SPECIES = {
 		"t": "Grass",
 		"s": 2,
 		"t2": "Fire",
-		"st": 1,
 		"b": "capsakid",
 		"m": ["scovillain-mega"]
 	},
@@ -14623,15 +14439,13 @@ const SPECIES = {
 		"s": 2,
 		"b": "capsakid",
 		"f": "scovillain",
-		"t2": "Fire",
-		"st": 1
+		"t2": "Fire"
 	},
 	"rellor": {
 		"n": "Rellor",
 		"d": 953,
 		"t": "Bug",
 		"s": 1,
-		"st": 1,
 		"g": 9,
 		"r": "C",
 		"x": 2,
@@ -14643,7 +14457,6 @@ const SPECIES = {
 		"t": "Bug",
 		"s": 2,
 		"t2": "Psychic",
-		"st": 1,
 		"b": "rellor"
 	},
 	"flittle": {
@@ -14651,7 +14464,6 @@ const SPECIES = {
 		"d": 955,
 		"t": "Psychic",
 		"s": 1,
-		"st": 1,
 		"g": 9,
 		"r": "C",
 		"x": 2,
@@ -14662,7 +14474,6 @@ const SPECIES = {
 		"d": 956,
 		"t": "Psychic",
 		"s": 2,
-		"st": 1,
 		"b": "flittle"
 	},
 	"tinkatink": {
@@ -14671,7 +14482,6 @@ const SPECIES = {
 		"t": "Fairy",
 		"s": 1,
 		"t2": "Steel",
-		"st": 1,
 		"g": 9,
 		"r": "U",
 		"x": 3,
@@ -14683,7 +14493,6 @@ const SPECIES = {
 		"t": "Fairy",
 		"s": 2,
 		"t2": "Steel",
-		"st": 1,
 		"b": "tinkatink",
 		"e": ["tinkaton"]
 	},
@@ -14693,7 +14502,6 @@ const SPECIES = {
 		"t": "Fairy",
 		"s": 3,
 		"t2": "Steel",
-		"st": 1,
 		"b": "tinkatink"
 	},
 	"wiglett": {
@@ -14701,7 +14509,6 @@ const SPECIES = {
 		"d": 960,
 		"t": "Water",
 		"s": 1,
-		"st": 1,
 		"g": 9,
 		"r": "C",
 		"x": 2,
@@ -14712,7 +14519,6 @@ const SPECIES = {
 		"d": 961,
 		"t": "Water",
 		"s": 2,
-		"st": 1,
 		"b": "wiglett"
 	},
 	"bombirdier": {
@@ -14721,7 +14527,6 @@ const SPECIES = {
 		"t": "Flying",
 		"s": 1,
 		"t2": "Dark",
-		"st": 1,
 		"g": 9,
 		"r": "C",
 		"x": 1
@@ -14731,7 +14536,6 @@ const SPECIES = {
 		"d": 963,
 		"t": "Water",
 		"s": 1,
-		"st": 1,
 		"g": 9,
 		"r": "C",
 		"x": 2,
@@ -14742,7 +14546,6 @@ const SPECIES = {
 		"d": 964,
 		"t": "Water",
 		"s": 2,
-		"st": 1,
 		"b": "finizen"
 	},
 	"varoom": {
@@ -14751,7 +14554,6 @@ const SPECIES = {
 		"t": "Steel",
 		"s": 1,
 		"t2": "Poison",
-		"st": 1,
 		"g": 9,
 		"r": "U",
 		"x": 2,
@@ -14763,7 +14565,6 @@ const SPECIES = {
 		"t": "Steel",
 		"s": 2,
 		"t2": "Poison",
-		"st": 1,
 		"b": "varoom"
 	},
 	"cyclizar": {
@@ -14772,7 +14573,6 @@ const SPECIES = {
 		"t": "Dragon",
 		"s": 1,
 		"t2": "Normal",
-		"st": 1,
 		"g": 9,
 		"r": "U",
 		"x": 1
@@ -14782,7 +14582,6 @@ const SPECIES = {
 		"d": 968,
 		"t": "Steel",
 		"s": 1,
-		"st": 1,
 		"g": 9,
 		"r": "C",
 		"x": 1
@@ -14804,7 +14603,6 @@ const SPECIES = {
 		"t": "Rock",
 		"s": 2,
 		"t2": "Poison",
-		"st": 1,
 		"b": "glimmet",
 		"m": ["glimmora-mega"]
 	},
@@ -14815,15 +14613,13 @@ const SPECIES = {
 		"s": 2,
 		"b": "glimmet",
 		"f": "glimmora",
-		"t2": "Poison",
-		"st": 1
+		"t2": "Poison"
 	},
 	"greavard": {
 		"n": "Greavard",
 		"d": 971,
 		"t": "Ghost",
 		"s": 1,
-		"st": 1,
 		"g": 9,
 		"r": "C",
 		"x": 2,
@@ -14834,7 +14630,6 @@ const SPECIES = {
 		"d": 972,
 		"t": "Ghost",
 		"s": 2,
-		"st": 1,
 		"b": "greavard"
 	},
 	"flamigo": {
@@ -14843,7 +14638,6 @@ const SPECIES = {
 		"t": "Flying",
 		"s": 1,
 		"t2": "Fighting",
-		"st": 1,
 		"g": 9,
 		"r": "U",
 		"x": 1
@@ -14853,7 +14647,6 @@ const SPECIES = {
 		"d": 974,
 		"t": "Ice",
 		"s": 1,
-		"st": 1,
 		"g": 9,
 		"r": "U",
 		"x": 2,
@@ -14864,7 +14657,6 @@ const SPECIES = {
 		"d": 975,
 		"t": "Ice",
 		"s": 2,
-		"st": 1,
 		"b": "cetoddle"
 	},
 	"veluza": {
@@ -14873,7 +14665,6 @@ const SPECIES = {
 		"t": "Water",
 		"s": 1,
 		"t2": "Psychic",
-		"st": 1,
 		"g": 9,
 		"r": "C",
 		"x": 1
@@ -14883,7 +14674,6 @@ const SPECIES = {
 		"d": 977,
 		"t": "Water",
 		"s": 1,
-		"st": 1,
 		"g": 9,
 		"r": "U",
 		"x": 1
@@ -14904,7 +14694,6 @@ const SPECIES = {
 		"t": "Fighting",
 		"s": 3,
 		"t2": "Ghost",
-		"st": 1,
 		"b": "mankey"
 	},
 	"clodsire": {
@@ -14921,7 +14710,6 @@ const SPECIES = {
 		"t": "Normal",
 		"s": 2,
 		"t2": "Psychic",
-		"st": 1,
 		"b": "girafarig"
 	},
 	"dudunsparce": {
@@ -14929,7 +14717,6 @@ const SPECIES = {
 		"d": 982,
 		"t": "Normal",
 		"s": 2,
-		"st": 1,
 		"b": "dunsparce"
 	},
 	"kingambit": {
@@ -14938,7 +14725,6 @@ const SPECIES = {
 		"t": "Dark",
 		"s": 3,
 		"t2": "Steel",
-		"st": 1,
 		"b": "pawniard"
 	},
 	"greattusk": {
@@ -14957,7 +14743,6 @@ const SPECIES = {
 		"t": "Fairy",
 		"s": 1,
 		"t2": "Psychic",
-		"st": 1,
 		"g": 9,
 		"r": "U",
 		"x": 1
@@ -14968,7 +14753,6 @@ const SPECIES = {
 		"t": "Grass",
 		"s": 1,
 		"t2": "Dark",
-		"st": 1,
 		"g": 9,
 		"r": "U",
 		"x": 1
@@ -14989,7 +14773,6 @@ const SPECIES = {
 		"t": "Bug",
 		"s": 1,
 		"t2": "Fighting",
-		"st": 1,
 		"g": 9,
 		"r": "U",
 		"x": 1
@@ -15000,7 +14783,6 @@ const SPECIES = {
 		"t": "Electric",
 		"s": 1,
 		"t2": "Ground",
-		"st": 1,
 		"g": 9,
 		"r": "U",
 		"x": 1
@@ -15011,7 +14793,6 @@ const SPECIES = {
 		"t": "Ground",
 		"s": 1,
 		"t2": "Steel",
-		"st": 1,
 		"g": 9,
 		"r": "U",
 		"x": 1
@@ -15022,7 +14803,6 @@ const SPECIES = {
 		"t": "Ice",
 		"s": 1,
 		"t2": "Water",
-		"st": 1,
 		"g": 9,
 		"r": "U",
 		"x": 1
@@ -15043,7 +14823,6 @@ const SPECIES = {
 		"t": "Dark",
 		"s": 1,
 		"t2": "Flying",
-		"st": 1,
 		"g": 9,
 		"r": "U",
 		"x": 1
@@ -15094,7 +14873,6 @@ const SPECIES = {
 		"t": "Dragon",
 		"s": 3,
 		"t2": "Ice",
-		"st": 1,
 		"b": "frigibax"
 	},
 	"gimmighoul": {
@@ -15161,7 +14939,6 @@ const SPECIES = {
 		"t": "Dragon",
 		"s": 1,
 		"t2": "Dark",
-		"st": 1,
 		"g": 9,
 		"r": "R",
 		"x": 1
@@ -15182,7 +14959,6 @@ const SPECIES = {
 		"t": "Fighting",
 		"s": 1,
 		"t2": "Dragon",
-		"st": 1,
 		"g": 9,
 		"r": "L",
 		"x": 1
@@ -15203,7 +14979,6 @@ const SPECIES = {
 		"t": "Water",
 		"s": 1,
 		"t2": "Dragon",
-		"st": 1,
 		"g": 9,
 		"r": "R",
 		"x": 1
@@ -15214,7 +14989,6 @@ const SPECIES = {
 		"t": "Grass",
 		"s": 1,
 		"t2": "Psychic",
-		"st": 1,
 		"g": 9,
 		"r": "R",
 		"x": 1
@@ -15225,7 +14999,6 @@ const SPECIES = {
 		"t": "Grass",
 		"s": 2,
 		"t2": "Dragon",
-		"st": 1,
 		"b": "applin",
 		"e": ["hydrapple"]
 	},
@@ -15235,7 +15008,6 @@ const SPECIES = {
 		"t": "Grass",
 		"s": 1,
 		"t2": "Ghost",
-		"st": 1,
 		"g": 9,
 		"r": "U",
 		"x": 2,
@@ -15247,7 +15019,6 @@ const SPECIES = {
 		"t": "Grass",
 		"s": 2,
 		"t2": "Ghost",
-		"st": 1,
 		"b": "poltchageist"
 	},
 	"okidogi": {
@@ -15256,7 +15027,6 @@ const SPECIES = {
 		"t": "Poison",
 		"s": 1,
 		"t2": "Fighting",
-		"st": 1,
 		"g": 9,
 		"r": "L",
 		"x": 1
@@ -15267,7 +15037,6 @@ const SPECIES = {
 		"t": "Poison",
 		"s": 1,
 		"t2": "Psychic",
-		"st": 1,
 		"g": 9,
 		"r": "L",
 		"x": 1
@@ -15278,7 +15047,6 @@ const SPECIES = {
 		"t": "Poison",
 		"s": 1,
 		"t2": "Fairy",
-		"st": 1,
 		"g": 9,
 		"r": "L",
 		"x": 1
@@ -15288,7 +15056,6 @@ const SPECIES = {
 		"d": 1017,
 		"t": "Grass",
 		"s": 1,
-		"st": 1,
 		"g": 9,
 		"r": "L",
 		"x": 1
@@ -15299,7 +15066,6 @@ const SPECIES = {
 		"t": "Steel",
 		"s": 2,
 		"t2": "Dragon",
-		"st": 1,
 		"b": "duraludon"
 	},
 	"hydrapple": {
@@ -15326,7 +15092,6 @@ const SPECIES = {
 		"t": "Electric",
 		"s": 1,
 		"t2": "Dragon",
-		"st": 1,
 		"g": 9,
 		"r": "R",
 		"x": 1
@@ -15337,7 +15102,6 @@ const SPECIES = {
 		"t": "Rock",
 		"s": 1,
 		"t2": "Psychic",
-		"st": 1,
 		"g": 9,
 		"r": "R",
 		"x": 1
@@ -15348,7 +15112,6 @@ const SPECIES = {
 		"t": "Steel",
 		"s": 1,
 		"t2": "Psychic",
-		"st": 1,
 		"g": 9,
 		"r": "R",
 		"x": 1
@@ -15368,7 +15131,6 @@ const SPECIES = {
 		"t": "Poison",
 		"s": 1,
 		"t2": "Ghost",
-		"st": 1,
 		"g": 9,
 		"r": "L",
 		"x": 1
@@ -22818,7 +22580,7 @@ function foldGame(facts, opts = {}) {
 			meal: f.body.foodLogged === 1
 		};
 		days.push(result);
-		if (f.care) {
+		if (f.care && v24On(f.day)) {
 			for (const c of caredFor(f.care)) bump(contestKey(c));
 			if (wellKept(f.care) && heartsOf(partner) < HEART_CAP) {
 				partner.fed = (partner.fed ?? 0) + 1;
