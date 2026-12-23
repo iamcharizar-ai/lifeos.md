@@ -29,6 +29,11 @@ export function readRule(v: unknown): Rule | undefined {
     default: return undefined
   }
 }
+const num = (v: unknown, lo: number, hi: number): number | undefined => (typeof v === 'number' && v >= lo && v <= hi ? v : undefined)
+function readPace(v: unknown): Step['pace'] {
+  const p = obj(v), i = num(p?.in, 1, 20), o = num(p?.out, 1, 20), m = num(p?.minutes, 1, 60)
+  return i && o && m ? { in: i, out: o, minutes: m } : undefined
+}
 function readSteps(v: unknown): Step[] | undefined {
   const seen = new Set<string>(), out: Step[] = []
   for (const x of Array.isArray(v) ? v : []) {
@@ -36,7 +41,7 @@ function readSteps(v: unknown): Step[] | undefined {
     if (!s || !id || !ID.test(id) || seen.has(id) || !text) continue
     // a rule that is there and cannot be read must not turn a step for some days into one for every day
     if (s.rule !== undefined && !readRule(s.rule)) continue
-    seen.add(id); out.push(some({ id, text, how: str(s.how), star: s.star === true ? (true as const) : undefined, rule: readRule(s.rule), on: days(s.on), care: care(s.care), group: str(s.group, 60), instead: str(s.instead, 61), unless: words(s.unless), notAfter: words(s.notAfter), cycle: words(s.cycle) }))
+    seen.add(id); out.push(some({ id, text, how: str(s.how), star: s.star === true ? (true as const) : undefined, rule: readRule(s.rule), on: days(s.on), care: care(s.care), group: str(s.group, 60), instead: str(s.instead, 61), unless: words(s.unless), notAfter: words(s.notAfter), cycle: words(s.cycle), pace: readPace(s.pace) }))
   }
   return out.length ? out : undefined
 }

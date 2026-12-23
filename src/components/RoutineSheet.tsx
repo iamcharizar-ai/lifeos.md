@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react'
 import { ruleSaid, stageOf, toStage, putOff, doneBefore, type Item, type Plan, type Shown, type Step } from '../lib/routines/rules'
 import { setProgress, useProgress } from '../lib/routines/store'
 import type { Ticks } from '../lib/store'
+import { BreathPacer } from './BreathPacer'
 import { Sheet } from './Sheet'
 
 export interface RoutineCtx {
@@ -44,6 +45,7 @@ export function RoutineSheet({ owner, isItem = false, name, emoji, shown, how, t
                 <i aria-hidden>{isOn(s) ? '✓' : i + 1}</i>
                 <span><b>{s.text}{s.star && <em>Core</em>}</b>{s.turn && <strong>{s.turn}</strong>}{s.how && <small>{s.how}</small>}</span>
               </button>
+              {s.pace && !done && <BreathPacer pace={s.pace} onFull={() => { if (!part.includes(s.id)) setProgress(today, owner, [...part, s.id]) }} />}
               {s.rule?.k === 'stages' && <Stage step={s} ctx={ctx} />}
             </li>
           )

@@ -48,7 +48,10 @@ export interface Step {
   notAfter?: string[]
   /** a line that changes each time it is done, in turn */
   cycle?: string[]
+  /** a breathing pacer: seconds in, seconds out, for so many minutes */
+  pace?: Breath
 }
+export interface Breath { in: number; out: number; minutes: number }
 /** Looking after yourself, in four parts: the game's contests read how much of each was done (never what it was). Chores have none. */
 export const CARES = ['skin', 'hair', 'body', 'smile'] as const
 export type Care = (typeof CARES)[number]

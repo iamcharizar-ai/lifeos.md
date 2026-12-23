@@ -12,6 +12,12 @@ const ticked = (key: string, ...days: string[]): Ticks => Object.fromEntries(day
 const merge = (...all: Ticks[]): Ticks => { const out: Ticks = {}; for (const t of all) for (const [d, x] of Object.entries(t)) out[d] = { ...out[d], ...x }; return out }
 const due = (rule: Rule, ticks: Ticks, n: number, p = plan()): boolean => isDue(rule, 'k', p, ticks, on(n))
 
+test('a breathing pacer is read whole or not at all', () => {
+  const read = (pace: unknown) => readPlan({ v: 1, from: SUN, routines: { b: { steps: [{ id: 'p', text: 'Breathe', pace }] } }, items: [], marks: {} })?.routines.b.steps?.[0].pace
+  assert.deepEqual(read({ in: 5.5, out: 5.5, minutes: 5 }), { in: 5.5, out: 5.5, minutes: 5 })
+  assert.equal(read({ in: 0, out: 5, minutes: 5 }), undefined)
+})
+
 test('on a day of the week: missed, it waits, once, and then keeps to its day again', () => {
   const sundays: Rule = { k: 'days', on: [0] }
   assert.equal(due(sundays, {}, 0), true); assert.equal(due(sundays, {}, 3), true, 'still waiting on Wednesday')
