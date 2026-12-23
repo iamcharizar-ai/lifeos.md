@@ -55,13 +55,15 @@ export interface Season extends ShedState { aims?: Aims; short?: Record<string, 
 /** The part picked for the season, while there is something left in it to learn. */
 export const picked = (items: readonly Item[], s: Season, v: View): Item | undefined => { const id = aimOf(s.aims, 'woodshed').pick[0]; return items.find((it) => it.id === id && it.kind === 'song' && (v.rank.get(it.id) ?? 0) < 3 && !isParked(s, it.id)) }
 
-/** The song parts being learned right now: the one picked for the season, then the first few in course order that are not owned yet. */
+/**
+ * The song parts being learned right now: the first few in course order that are not owned yet. A piece picked for the season comes first, then
+ * the songs it builds on; until something of it can be played it takes no slot from them, or picking it would only make it later.
+ */
 export function partsInPlay(items: Item[], s: Season, v: View = analyse(items, s)): string[] {
-  const own = picked(items, s, v)
-  return [...(own ? [own] : []), ...items.filter((it) => it !== own)]
-    .filter((it) => it.kind === 'song' && (v.rank.get(it.id) ?? 0) < 3 && !isParked(s, it.id))
-    .slice(0, PARTS_IN_PLAY)
-    .map((it) => it.id)
+  const own = picked(items, s, v), left = items.filter((it) => it !== own && it.kind === 'song' && (v.rank.get(it.id) ?? 0) < 3 && !isParked(s, it.id))
+  if (!own) return left.slice(0, PARTS_IN_PLAY).map((it) => it.id)
+  const needs = needed(items, own.id), open = items.some((it) => partOf(it) === own.id && (v.rank.get(it.id) ?? 0) < 3 && unlocked(it, v))
+  return [own, ...left.filter((it) => needs.has(it.id)), ...left.filter((it) => !needs.has(it.id))].slice(0, PARTS_IN_PLAY + (open ? 0 : 1)).map((it) => it.id)
 }
 
 /**
@@ -79,7 +81,7 @@ export function rotation(items: Item[], s: Season): Item[] {
   const drills = open.filter((it) => !isSong(it)).sort((a, b) => first(a) - first(b))
   const at = (it: Item) => (own && partOf(it) === own.id ? 0 : 1)
   // two phrases that are both solid are joined before a third is begun; once the whole part is being played, that is the join
-  const joins = parts.flatMap((id) => ((v.rank.get(id) ?? 0) >= 1 ? [] : (joinsOf(items).get(id) ?? []).filter((j) => j.req.every((q) => (v.rank.get(q) ?? 0) >= 2) && rankIn(j, s) < 3)))
+  const joins = parts.flatMap((id) => ((v.rank.get(id) ?? 0) >= 1 ? [] : (joinsOf(items).get(id) ?? []).filter((j) => !benched(j, s) && j.req.every((q) => (v.rank.get(q) ?? 0) >= 2) && rankIn(j, s) < 3)))
   const phrases = [...joins, ...open.filter((it) => isSong(it) && playing.has(partOf(it)))].sort((a, b) => at(a) - at(b))
   const nPhrases = Math.min(phrases.length, PHRASE_SLOTS + Math.max(0, DRILL_SLOTS - drills.length))
   const nDrills = Math.min(drills.length, DRILL_SLOTS + PHRASE_SLOTS - nPhrases)

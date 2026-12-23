@@ -30914,7 +30914,7 @@ function loadOn(by, s, full, day) {
 	const worked = /* @__PURE__ */ new Map(), strongToday = /* @__PURE__ */ new Set();
 	const note = (c, d, strong) => {
 		const w = worked.get(c);
-		if (!w || d > w.day) worked.set(c, {
+		if (!w || d > w.day || d === w.day && strong) worked.set(c, {
 			day: d,
 			strong
 		});
@@ -30938,7 +30938,9 @@ const REVIEW$1 = "2027-05-31";
 const BEGAN$1 = "2027-01-01";
 const DAY$2 = 864e5, isDay$1 = (x) => typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) && Number.isFinite(Date.parse(x + "T12:00:00Z"));
 const plusDays = (day, n) => new Date(Date.parse(day + "T12:00:00Z") + n * DAY$2).toISOString().slice(0, 10);
-const daysTo = (a, b) => Math.round((Date.parse(b + "T12:00:00Z") - Date.parse(a + "T12:00:00Z")) / DAY$2);
+const daysTo$1 = (a, b) => Math.round((Date.parse(b + "T12:00:00Z") - Date.parse(a + "T12:00:00Z")) / DAY$2);
+/** Three years from the start: a date beyond that is a slip of the finger, and working the way to it out would take minutes. Such a row is passed over. */
+const FAR$1 = 1100;
 const blank$1 = () => ({
 	from: BEGAN$1,
 	by: REVIEW$1,
@@ -30956,7 +30958,7 @@ function foldAims$1(aims, rows) {
 			"strong",
 			"wind",
 			"woodshed"
-		].includes(app) || !isDay$1(p.from) || !isDay$1(p.by) || out[app] && out[app].at >= r.at) continue;
+		].includes(app) || !isDay$1(p.from) || !isDay$1(p.by) || daysTo$1(p.from, p.by) > FAR$1 || out[app] && out[app].at >= r.at) continue;
 		let pick = [];
 		try {
 			const l = JSON.parse(String(p.pick ?? "[]"));
@@ -30987,7 +30989,7 @@ const APART = 14;
 /** The baseline by the end of the first month, a check at the end of each one after it, and the retest on the day itself. */
 function checkpoints(a) {
 	const out = [];
-	for (let d = monthEnd(a.from); daysTo(d, a.by) >= APART; d = monthEnd(plusDays(d, 1))) if (daysTo(a.from, d) >= APART) out.push({
+	for (let d = monthEnd(a.from); daysTo$1(d, a.by) >= APART; d = monthEnd(plusDays(d, 1))) if (daysTo$1(a.from, d) >= APART) out.push({
 		day: d,
 		kind: out.length ? "check" : "baseline",
 		name: monthName(d)
@@ -31524,16 +31526,24 @@ const measureDue = (s, path, day) => path.measures.map((id) => MEASURE_BY_ID.get
 /** Six weeks and three readings with nothing between them but the width of the tape. */
 function flat(s, path, day) {
 	const m = MEASURE_BY_ID.get(path.measures[0]);
+	if (m.goal !== null && sidesOf(m).every((x) => {
+		const r = newest(s, m.id, x, day);
+		return r && (m.better === "down" ? r.cm - m.goal : m.goal - r.cm) <= m.noise;
+	})) return false;
 	return sidesOf(m).every((x) => {
 		const l = readings(s, m.id, x, day).slice(-3), a = l[0], b = l.at(-1);
 		return l.length === 3 && daysBetween$2(a.day, b.day) >= 42 && Math.abs(a.cm - b.cm) < m.noise;
 	});
 }
 /** Days between two sessions of it, for so many a week. */
-const gapFor = (days) => Math.max(1, Math.floor(7 / days));
+const gapFor = (days) => Math.max(2, Math.floor(7 / days));
+/** Is today one of its days. Once today's is done it is not. */
 function flexDue(s, day) {
-	const last = flexDays(s).filter((d) => d < day).at(-1);
-	return flexOf(s).ids.length > 0 && (!last || daysBetween$2(last, day) >= gapFor(flexOf(s).days));
+	const { ids, days } = flexOf(s), done = flexDays(s).filter((d) => d <= day), last = done.at(-1);
+	if (!ids.length || last === day) return false;
+	if (!last || daysBetween$2(last, day) >= gapFor(days)) return true;
+	const week = done.filter((d) => daysBetween$2(d, day) < 7);
+	return days > 3 && week.length < days && !week.some((d, i) => i > 0 && daysBetween$2(week[i - 1], d) === 1);
 }
 const secondsOf = (d, sets) => sets * ((d.sec ?? (d.reps ?? 0) * 8) * (d.sides ? 2 : 1) + 20);
 /** One session. `because`: why it is this and not a skill, when something chose it over one. */
@@ -31557,7 +31567,7 @@ function buildFlex(skills, full, ask, gym, because, skipped = []) {
 		order,
 		last: flexDays(full, p.id).filter((d) => d < day).at(-1) ?? "",
 		tired: tired(p)
-	})).filter((x) => !not.has(x.p.id)).sort((a, b) => Number(Boolean(a.tired)) - Number(Boolean(b.tired)) || (a.last < b.last ? -1 : a.last > b.last ? 1 : a.order - b.order)), main = open[0];
+	})).filter((x) => !not.has(x.p.id) && (ask.goal || !flexDays(full, x.p.id).includes(day))).sort((a, b) => Number(Boolean(a.tired)) - Number(Boolean(b.tired)) || (a.last < b.last ? -1 : a.last > b.last ? 1 : a.order - b.order)), main = open[0];
 	if (!main) return null;
 	const { p } = main, lv = levelOf(s, p, day), goal = by.get(p.id);
 	const hard = standing(goal, full, day).days.filter((d) => d.day < day && d.q).slice(-2), rough = hard.length === 2 && hard.every((d) => d.q === "miss");
@@ -31641,6 +31651,16 @@ function buildFlex(skills, full, ask, gym, because, skipped = []) {
 			why: `The tape says you are there. The next mark is ${sec} seconds.`
 		});
 	}
+	const top = new Map(parts.map((x) => [x, x.sets + (x.role === "strong" ? 1 : 2)]));
+	if (!gentle) for (let round = 0; round < 2; round++) for (const x of parts.filter((q) => q.kind === "stretch").sort((a, b) => ROUNDS[a.role] - ROUNDS[b.role])) {
+		if (x.sets >= top.get(x) || x.unit === "sec" && (x.sets + 1) * x.target > 240) continue;
+		const more = Math.max(1, Math.round((x.sets + 1) * ((x.unit === "reps" ? x.target * 8 : x.target) * (x.sides ?? 1) + 20) / 60)) - x.minutes;
+		if (more <= left) {
+			x.sets++;
+			x.minutes += more;
+			left -= more;
+		}
+	}
 	const lines = [because, gentle ? `${gentle}, so nothing heavy and shorter holds.` : still ? "No change in six weeks, so more strong work and less hanging about." : because ? "" : due.length ? "Measure first, then the work." : WHY[p.id]];
 	return {
 		track: "flex",
@@ -31655,11 +31675,12 @@ function buildFlex(skills, full, ask, gym, because, skipped = []) {
 		...gentle ? { light: true } : {}
 	};
 }
-const rank = (d) => ({
+const ROUNDS = {
 	shape: 0,
 	strong: 1,
 	open: 2
-})[d.role];
+};
+const rank = (d) => ROUNDS[d.role];
 const ROLE_WHY = {
 	open: "Makes room.",
 	strong: "So the range is yours, not borrowed.",
@@ -41542,7 +41563,11 @@ const ITEMS = assembled.map((it) => {
 const ITEM_BY_ID = new Map(ITEMS.map((it) => [it.id, it]));
 ITEMS.filter((it) => it.kind === "song");
 const REVIEW = "2027-05-31";
-const BEGAN = "2027-01-01", isDay = (x) => typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) && Number.isFinite(Date.parse(x + "T12:00:00Z"));
+const BEGAN = "2027-01-01";
+const DAY$1 = 864e5, isDay = (x) => typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) && Number.isFinite(Date.parse(x + "T12:00:00Z"));
+const daysTo = (a, b) => Math.round((Date.parse(b + "T12:00:00Z") - Date.parse(a + "T12:00:00Z")) / DAY$1);
+/** Three years from the start: a date beyond that is a slip of the finger, and working the way to it out would take minutes. Such a row is passed over. */
+const FAR = 1100;
 const blank = () => ({
 	from: BEGAN,
 	by: REVIEW,
@@ -41560,7 +41585,7 @@ function foldAims(aims, rows) {
 			"strong",
 			"wind",
 			"woodshed"
-		].includes(app) || !isDay(p.from) || !isDay(p.by) || out[app] && out[app].at >= r.at) continue;
+		].includes(app) || !isDay(p.from) || !isDay(p.by) || daysTo(p.from, p.by) > FAR || out[app] && out[app].at >= r.at) continue;
 		let pick = [];
 		try {
 			const l = JSON.parse(String(p.pick ?? "[]"));
@@ -41672,10 +41697,19 @@ const picked = (items, s, v) => {
 	const id = aimOf(s.aims, "woodshed").pick[0];
 	return items.find((it) => it.id === id && it.kind === "song" && (v.rank.get(it.id) ?? 0) < 3 && !isParked(s, it.id));
 };
-/** The song parts being learned right now: the one picked for the season, then the first few in course order that are not owned yet. */
+/**
+* The song parts being learned right now: the first few in course order that are not owned yet. A piece picked for the season comes first, then
+* the songs it builds on; until something of it can be played it takes no slot from them, or picking it would only make it later.
+*/
 function partsInPlay(items, s, v = analyse(items, s)) {
-	const own = picked(items, s, v);
-	return [...own ? [own] : [], ...items.filter((it) => it !== own)].filter((it) => it.kind === "song" && (v.rank.get(it.id) ?? 0) < 3 && !isParked(s, it.id)).slice(0, PARTS_IN_PLAY).map((it) => it.id);
+	const own = picked(items, s, v), left = items.filter((it) => it !== own && it.kind === "song" && (v.rank.get(it.id) ?? 0) < 3 && !isParked(s, it.id));
+	if (!own) return left.slice(0, PARTS_IN_PLAY).map((it) => it.id);
+	const needs = needed(items, own.id), open = items.some((it) => partOf(it) === own.id && (v.rank.get(it.id) ?? 0) < 3 && unlocked(it, v));
+	return [
+		own,
+		...left.filter((it) => needs.has(it.id)),
+		...left.filter((it) => !needs.has(it.id))
+	].slice(0, PARTS_IN_PLAY + (open ? 0 : 1)).map((it) => it.id);
 }
 /**
 * What is in rotation: the first few open, un-owned items in course order
@@ -41690,7 +41724,7 @@ function rotation(items, s) {
 	const needs = own ? needed(items, own.id) : /* @__PURE__ */ new Set(), first = (it) => needs.has(it.id) && (v.rank.get(it.id) ?? 0) < 2 ? 0 : 1;
 	const drills = open.filter((it) => !isSong(it)).sort((a, b) => first(a) - first(b));
 	const at = (it) => own && partOf(it) === own.id ? 0 : 1;
-	const phrases = [...parts.flatMap((id) => (v.rank.get(id) ?? 0) >= 1 ? [] : (joinsOf(items).get(id) ?? []).filter((j) => j.req.every((q) => (v.rank.get(q) ?? 0) >= 2) && rankIn(j, s) < 3)), ...open.filter((it) => isSong(it) && playing.has(partOf(it)))].sort((a, b) => at(a) - at(b));
+	const phrases = [...parts.flatMap((id) => (v.rank.get(id) ?? 0) >= 1 ? [] : (joinsOf(items).get(id) ?? []).filter((j) => !benched(j, s) && j.req.every((q) => (v.rank.get(q) ?? 0) >= 2) && rankIn(j, s) < 3)), ...open.filter((it) => isSong(it) && playing.has(partOf(it)))].sort((a, b) => at(a) - at(b));
 	const nPhrases = Math.min(phrases.length, PHRASE_SLOTS + Math.max(0, DRILL_SLOTS - drills.length));
 	const nDrills = Math.min(drills.length, 5 - nPhrases);
 	return [...drills.slice(0, nDrills), ...phrases.slice(0, nPhrases)];

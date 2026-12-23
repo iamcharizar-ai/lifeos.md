@@ -290,6 +290,19 @@ export default function App() {
     else cloud.emit('untick', { habitId: GUITAR_HABIT })
   }, [settled, session, shed, ticks, today, cloud])
 
+  // A short session finished yesterday while this app was closed: only its short list says that it was the whole of the day, so the tick is put
+  // in now, with the time of the last thing played.
+  useEffect(() => {
+    if (!settled) return
+    const day = addDays(today, -1), plan = shed.plans[day]?.items ?? [], list = sessionLeft(shed, plan, day)
+    if (list.length === plan.length || ticks[day]?.[GUITAR_HABIT]) return
+    const logs = list.map((id) => shed.logs[id]?.[day])
+    if (!logs.every((l) => l?.done)) return
+    const at = logs.map((l) => l!.at).sort().at(-1)!
+    setTicks((prev) => ({ ...prev, [day]: { ...(prev[day] ?? {}), [GUITAR_HABIT]: at } }))
+    cloud.emit('tick', { habitId: GUITAR_HABIT, at }, day)
+  }, [settled, shed, ticks, today, cloud])
+
   const link = useGameLink()
   // the weekly weigh-in: the newer of the ledger's weight and one just saved here
   const savedWeigh = useSavedWeigh()

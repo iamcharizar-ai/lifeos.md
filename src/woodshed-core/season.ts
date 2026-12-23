@@ -28,11 +28,11 @@ export function foldSeason(state: Season, events: LedgerEvent[]): Season {
 
 /** Minutes of a short day. */
 export const SHORT_MIN = 10
-/** The part of a session worth keeping when there is no time for all of it: the piece first, then a drill, while they fit. */
-export function shortOf(plan: readonly string[], s: Season): string[] {
-  const l = plan.map(findItem).filter((x): x is Item => Boolean(x)), v = analyse(ITEMS, s), fresh = l.filter((it) => (it.id.startsWith('join:') ? rankIn(it, s) : v.rank.get(it.id) ?? 0) < 3), song = fresh.filter((it) => it.lane === 'songs'), drill = fresh.filter((it) => it.lane !== 'songs')
+/** The part of a session worth keeping when there is no time for all of it: the piece first, then a drill, while they fit. What was already played on `day` stays, and takes none of the minutes. */
+export function shortOf(plan: readonly string[], s: Season, day = ''): string[] {
+  const had = (id: string) => Boolean(s.logs[id]?.[day]?.done), l = plan.filter((id) => !had(id)).map(findItem).filter((x): x is Item => Boolean(x)), v = analyse(ITEMS, s), fresh = l.filter((it) => (it.id.startsWith('join:') ? rankIn(it, s) : v.rank.get(it.id) ?? 0) < 3), song = fresh.filter((it) => it.lane === 'songs'), drill = fresh.filter((it) => it.lane !== 'songs')
   const out: Item[] = []; for (const it of [song[0], drill[0], song[1], ...l]) if (it && !out.includes(it) && (!out.length || out.reduce((n, x) => n + x.mins, 0) + it.mins <= SHORT_MIN)) out.push(it)
-  return plan.filter((id) => out.some((x) => x.id === id))
+  return plan.filter((id) => had(id) || out.some((x) => x.id === id))
 }
 /** What today is: the short list when that was chosen, else the whole session. */
 export const todayIs = (s: Season, plan: readonly string[], day: string): string[] => { const l = s.short?.[day]?.items.filter((id) => plan.includes(id)) ?? []; return l.length ? l : [...plan] }
@@ -48,9 +48,11 @@ export function cleanShare(s: Season): number {
   const l = Object.values(s.logs).flatMap((x) => Object.entries(x).filter(([, y]) => y.done && y.feel !== undefined).map(([d, y]) => [d, y.feel === 2] as const)).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 30)
   return l.length < 10 ? 0.5 : Math.max(0.33, Math.min(0.9, l.filter(([, c]) => c).length / l.length))
 }
+/** Days worth running ahead: beyond a year or so it says nothing, and takes a phone too long. A later date is told as things stand then. */
+const FAR = 400
 /** The coach run forward from `day`: so many days a week, so many logs clean. What it all looks like on each of `on`. */
 function ahead(s: Season, day: string, on: readonly string[], perWeek: number, clean: number): Season[] {
-  const last = on.at(-1) ?? day, out: Season[] = []; let run: Season = { ...s, plans: {} }, owed = 0, i = 0
+  const end = plusDays(day, FAR), last = (on.at(-1) ?? day) < end ? on.at(-1) ?? day : end, out: Season[] = []; let run: Season = { ...s, plans: {} }, owed = 0, i = 0
   const got = new Map<string, number>()
   for (let d = plusDays(day, 1); d <= last; d = plusDays(d, 1)) {
     owed += perWeek / 7
@@ -63,6 +65,7 @@ function ahead(s: Season, day: string, on: readonly string[], perWeek: number, c
     }
     if (on.includes(d)) out.push(run)
   }
+  while (out.length < on.length) out.push(run)
   return out
 }
 /** Where a part stands, in a line. */
@@ -78,13 +81,15 @@ export function partLine(s: Season, part: Item): string {
   const need = [...needed(ITEMS, part.id)].map((id) => ITEM_BY_ID.get(id)!).filter((it) => it && it.part !== part.id), left = need.filter((it) => (v.rank.get(it.id) ?? 0) < 2).length
   return left ? `Getting ready for it: ${need.length - left} of ${need.length} drills solid` : 'Ready to begin'
 }
+/** A part by its full name. */
+export const titleOf = (part: Item): string => { const c = COLLECTIONS.find((x) => x.key === part.collection); return c && !part.name.includes(c.title) ? `${c.title}: ${part.name}` : part.name }
 export function seasonRoute(s: Season, day: string, aim: Aim = aimOf(s.aims, 'woodshed')): Route | null {
   const part = seasonPart(s); if (!part) return null
   const marks = checkpoints(aim), to = marks.filter((m) => m.day > day).map((m) => m.day), days = practiceDays(s), often = Math.max(1.5, Math.min(7, pace(days, day, 5))), share = cleanShare(s)
-  const plain = ahead(s, day, to, often, share), good = ahead(s, day, to.slice(-1), Math.min(7, often + 1), Math.min(0.95, share + 0.2)), first = marks[0].day, st = statsOf(part, s), c = COLLECTIONS.find((x) => x.key === part.collection)
+  const plain = ahead(s, day, to, often, share), good = ahead(s, day, to.slice(-1), Math.min(7, often + 1), Math.min(0.95, share + 0.2)), first = marks[0].day, st = statsOf(part, s)
   const lines = plain.map((x) => partLine(x, part)), tail = lines.at(-1) ?? partLine(s, part)
   return {
-    id: part.id, title: c && !part.name.includes(c.title) ? `${c.title}: ${part.name}` : part.name, base: days.length ? partLine(before(s, first < day ? first : day), part) : null, now: partLine(s, part), expected: tail, stretch: good.length ? partLine(good[0], part) : tail,
+    id: part.id, title: titleOf(part), base: days.length ? partLine(before(s, first < day ? first : day), part) : null, now: partLine(s, part), expected: tail, stretch: good.length ? partLine(good[0], part) : tail,
     standard: part.target ? `Clean at ${part.target} bpm with the click, on ${part.own ?? OWN_DAYS} separate days, through the joins without stopping.` : `The whole of it clean on ${part.own ?? OWN_DAYS} separate days, without stopping.`,
     marks: marks.map((m) => ({ ...m, text: m.day <= day ? partLine(before(s, m.day), part) : lines[to.indexOf(m.day)] })),
     note: st.ownedOn ? 'It is yours. Pick the next one below.' : gapNote(gapOf(days, day)) ?? (share < 0.4 && days.length > 10 ? 'Most logs lately were not clean yet. Slower for a week gets there sooner.' : null),
