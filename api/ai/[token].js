@@ -19737,6 +19737,97 @@ function settleRoom(r, l, facts) {
 	}
 	return out;
 }
+const freshStory = () => ({
+	done: {},
+	on: {}
+});
+const ID = /^[a-z][a-z0-9-]{1,39}$/, SAID = /^(?:\d(?:,\d){0,11})?$/;
+/** What a scene gives, once. Everything here is something the Mart or a trip gives too. */
+const GIFTS = {
+	"oak-start": { items: [["great-ball", 2]] },
+	"shop-signs": {
+		items: [["great-ball", 2]],
+		coins: 60
+	},
+	"after-brock": {
+		items: [["moon-stone", 1]],
+		coins: 100,
+		badges: 1
+	},
+	"after-misty": {
+		items: [["water-stone", 1]],
+		coins: 100,
+		badges: 2
+	},
+	"after-surge": {
+		items: [["thunderstone", 1]],
+		coins: 120,
+		badges: 3
+	},
+	"after-erika": {
+		items: [["leaf-stone", 1]],
+		coins: 120,
+		badges: 4
+	},
+	"after-koga": {
+		items: [["dusk-ball", 3]],
+		coins: 140,
+		badges: 5
+	},
+	"after-sabrina": {
+		items: [["rare-candy", 2]],
+		coins: 140,
+		badges: 6
+	},
+	"after-blaine": {
+		items: [["fire-stone", 1]],
+		coins: 160,
+		badges: 7
+	},
+	"after-giovanni": {
+		items: [["ultra-ball", 5]],
+		coins: 200,
+		badges: 8
+	},
+	"post-6": {
+		items: [["rare-candy", 2]],
+		gems: 5,
+		badges: 4
+	},
+	"lamp-end": {
+		items: [["rare-candy", 3]],
+		gems: 10,
+		badges: 8
+	},
+	"twins-6": { gems: 5 },
+	"isa-5": { gems: 5 },
+	"sable-5": { gems: 5 },
+	"dal-5": { gems: 5 },
+	"juno-5": { gems: 5 }
+};
+/** Take a scene into the story. Returns what it gives, or null when the row says nothing new. */
+function takeScene(s, id, said, day, badges) {
+	if (!ID.test(id) || id in s.done || !SAID.test(said ?? "")) return null;
+	s.done[id] = said ?? "";
+	s.on[id] = day;
+	const g = Object.hasOwn(GIFTS, id) ? GIFTS[id] : null;
+	return g && badges >= (g.badges ?? 0) ? g : {};
+}
+/** Who was stayed with in the storm: the first such row, if nothing had been set out on before it. After the first trip a starter is who it is. */
+function starterSaid(rows, known) {
+	let said = null, trip = "~";
+	for (const e of rows) {
+		if (e.type !== "item_use") continue;
+		const at = e.at ?? "";
+		if (e.payload?.what === "trip") {
+			if (at < trip) trip = at;
+		} else if (e.payload?.what === "starter" && known(e.payload.item) && (!said || at < said.at)) said = {
+			at,
+			who: String(e.payload.item)
+		};
+	}
+	return said && said.at < trip ? said.who : null;
+}
 //#endregion
 //#region src/game-core/v23.ts
 /** The good days among the seven that end with day index `i`. */
@@ -20580,6 +20671,7 @@ function foldGame(facts, opts = {}) {
 	let presets = [];
 	/** version 24: the room as it was last left */
 	let room = null;
+	const story = freshStory();
 	/** version 24: the search for a legend, and the places finished with */
 	const quests = noQuests();
 	const raid = {
@@ -21639,6 +21731,14 @@ function foldGame(facts, opts = {}) {
 				inv[f.item] -= f.need;
 				f.have = f.need;
 				favourDone(f, day);
+				return;
+			}
+			case "story": {
+				const g = v24On(day) ? takeScene(story, u.item, u.to, day, badgesNow()) : null;
+				if (!g) return;
+				for (const [x, n] of g.items ?? []) inv[x] = (inv[x] ?? 0) + n;
+				wallet.coins += g.coins ?? 0;
+				wallet.gems += g.gems ?? 0;
 				return;
 			}
 			case "room":
@@ -23719,6 +23819,7 @@ function foldGame(facts, opts = {}) {
 			...p,
 			uids: p.uids.filter((id) => uids.has(id))
 		})),
+		...Object.keys(story.done).length ? { story } : {},
 		...room ? { room: settleRoom(room, {
 			moments,
 			dex,
@@ -23931,6 +24032,10 @@ function unwrap(e) {
 }
 function playing(rows, today, look) {
 	const all = adventuresOf(rows, today), now = ownerOf(all, today), a = (look ? all.all.find((x) => x.id === look && x.spans[0].from <= today) : null) ?? now;
+	for (const x of all.all) if (x.starter) {
+		const who = starterSaid(rowsFor(rows, x.id), isStarter);
+		if (who) x.starter = who;
+	}
 	const mine = rowsFor(rows, a.id), resting = a.id !== now.id;
 	let last = today;
 	if (resting) {

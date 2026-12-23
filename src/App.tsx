@@ -32,7 +32,7 @@ import { ensureMonths, seedLegacyMonths, setSleepScores } from './lib/monthSnaps
 import { useCloudSync } from './lib/cloudSync'
 import type { TaskCtx } from './components/TaskRows'
 import { applyTasks, useTasks } from './lib/tasks'
-import { newTask, tasksToday } from './lib/taskList'
+import { newTask, planning, tasksToday } from './lib/taskList'
 import { TabBar, type Tab } from './components/TabBar'
 import { HabitsScreen, type HabitActions } from './screens/HabitsScreen'
 import { MonthView } from './components/MonthView'
@@ -449,6 +449,7 @@ export default function App() {
   const oneOffs = useTasks()
   const taskCtx: TaskCtx = {
     tasks: useMemo(() => tasksToday(oneOffs, ticks, today), [oneOffs, ticks, today]),
+    planning: useMemo(() => planning(oneOffs, today), [oneOffs, today]),
     onTick: (key, on) => setKeys(on ? [key] : [], on ? [] : [key]),
     onAdd: (text, how, day) => { const payload = newTask(crypto.randomUUID(), text, how); if (!payload) return; applyTasks([{ type: 'task', day, at: new Date().toISOString(), payload }]); cloud.emit('task', payload, day) },
     onRemove: (id) => { applyTasks([{ type: 'task_gone', day: today, at: new Date().toISOString(), payload: { id } }]); cloud.emit('task_gone', { id }, today) },

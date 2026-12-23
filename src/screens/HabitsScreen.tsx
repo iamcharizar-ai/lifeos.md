@@ -23,7 +23,7 @@ import { VitalTile } from '../components/VitalTile'
 import { WeighCard } from '../components/WeighCard'
 import type { Weigh } from '../lib/weighDay'
 import { NIGHT_FROM } from '../../bridge/night'
-import { NewTask, TaskRow, type TaskCtx } from '../components/TaskRows'
+import { NewTask, PlanningRow, TaskRow, type TaskCtx } from '../components/TaskRows'
 import { creatineOf, creatineWord, type Load } from '../lib/creatine'
 import { CreatineSheet } from '../components/BodySheets'
 import { DueRow, Row, RoutineSheet, todayLine, type RoutineCtx } from '../components/RoutineSheet'
@@ -709,10 +709,10 @@ export function HabitsScreen({
   // expired: made on the phone while this tab was asleep, or brought by a catch-up. Then `now` is still where it was
   // left (before the tick was made), the tick looks new for ever and the row stays green until a reload. So whenever
   // today's ticks change, bring the clock up to date first.
-  useEffect(() => setNow(Date.now()), [todayRaw])
+  useEffect(() => setNow(Date.now()), [todayRaw, taskCtx.planning.at])
   useEffect(() => {
     let soonest = Infinity
-    for (const at of Object.values(todayRaw ?? {})) {
+    for (const at of [...Object.values(todayRaw ?? {}), ...(taskCtx.planning.at ? [taskCtx.planning.at] : [])]) {
       const t = Date.parse(at) + DONE_HIDE_MS
       if (t > Date.now() && t < soonest) soonest = t
     }
@@ -723,7 +723,7 @@ export function HabitsScreen({
     return () => window.clearTimeout(id)
     // `now` re-arms the timer for the next tick in line once one has expired;
     // without it only the first tick ever disappeared.
-  }, [todayRaw, now, live, showAll])
+  }, [todayRaw, now, live, showAll, taskCtx.planning.at])
   // a tick older than DONE_HIDE_MS (or one with no usable time) is done and out of the way
   const isHidden = (id: string): boolean => {
     // a measured night is logged whatever its score: a low one is not ticked, but the row is still done. It stays in view while it has something to say about tonight
@@ -734,6 +734,8 @@ export function HabitsScreen({
     const t = Date.parse(at)
     return Number.isNaN(t) || now - t >= DONE_HIDE_MS
   }
+  // Planning is not ticked here: it is done when Claude has planned tomorrow with them, and then it goes the way of everything done
+  const planned = taskCtx.planning.at, planHidden = planned !== null && !(now - Date.parse(planned) < DONE_HIDE_MS)
   const shown = showAll ? live : live.filter((h) => !isHidden(h.id))
 
   // ── the plan: steps inside a habit, and what comes round today ──
@@ -744,12 +746,13 @@ export function HabitsScreen({
   const steps = useMemo(() => Object.fromEntries((plan ? live : []).flatMap((h) => { const s = stepsToday(h.id, plan!.routines[h.id]?.steps, plan!, ticks, today); return s.length ? [[h.id, s] as const] : [] })), [plan, live, ticks, today])
   const asks = useMemo(() => (plan ? questions(plan, ticks, today, (id) => live.find((h) => h.id === id)?.name) : []), [plan, live, ticks, today])
   const [editing, setEditing] = useState<{ id: string; item: boolean } | null>(null), [adding, setAdding] = useState(false), [writing, setWriting] = useState(false)
-  const doneHidden = [...live.map((h) => h.id), ...due.map((x) => x.key), ...taskCtx.tasks.map((t) => t.key)].filter(isHidden).length
+  const doneHidden = [...live.map((h) => h.id), ...due.map((x) => x.key), ...taskCtx.tasks.map((t) => t.key)].filter(isHidden).length + (planHidden ? 1 : 0)
   // what comes round stands at the end of its part of the day; the weigh-in is a morning thing
   const blockOf = (h: Habit): Block | undefined => plan?.routines[h.id]?.block, at = (b?: Block): number => (b ? BLOCKS.indexOf(b) : -1), parts = !arranging && live.some(blockOf)
   const extra: { block?: Block; key: string; node: React.ReactNode }[] = arranging ? [] : [
     ...(weigh ? [{ block: 'waking' as const, key: 'weigh', node: <WeighCard today={today} last={weigh.last} /> }] : []),
     ...due.filter((x) => x.key !== CARDIO_ITEM && (showAll || !isHidden(x.key))).map((x) => ({ block: x.block, key: x.key, node: <DueRow item={x} shown={stepsToday(x.id, x.steps, plan!, ticks, today)} ctx={routineCtx!} onEdit={() => setEditing({ id: x.id, item: true })} /> })),
+    ...(showAll || !planHidden ? [{ block: 'evening' as const, key: 'planning', node: <PlanningRow p={taskCtx.planning} /> }] : []),
     // one-offs stand at the top (so they are put in last): they are the only things on the list that are not here every day or by themselves
     ...taskCtx.tasks.filter((t) => showAll || !isHidden(t.key)).reverse().map((t) => ({ key: t.key, node: <TaskRow t={t} today={today} ctx={taskCtx} /> })),
   ]
@@ -761,6 +764,7 @@ export function HabitsScreen({
     // after the last row of its own part, or of the part before it; with no part, first
     let n = 0
     if (parts && x.block) entries.forEach((e, i) => { const b = 'habit' in e ? blockOf(e.habit) : e.block; if (b && at(b) <= at(x.block)) n = i + 1 })
+    if (!parts && x.key === 'planning') n = entries.length
     entries.splice(n, 0, x)
   }
   // cardio stands right under Gym, rest days too: it is the other half of training, and the way into its own side of Strong

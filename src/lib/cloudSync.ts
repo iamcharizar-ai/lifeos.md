@@ -76,6 +76,8 @@ export type EventType =
   // a one-off task, and one taken off the list (lib/tasks.ts)
   | 'task'
   | 'task_gone'
+  // Claude planned that day with them (server/mcp.ts): the only thing that ticks Planning
+  | 'planned'
 
 export interface LifeEvent {
   device: string
@@ -329,6 +331,7 @@ function applyEvent(ev: LifeEvent, s: CloudSetters): void {
       break
     case 'task':
     case 'task_gone':
+    case 'planned':
       applyTasks([ev])
       break
     case 'routines':
