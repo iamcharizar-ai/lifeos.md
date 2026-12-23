@@ -607,6 +607,9 @@ body {
 
 /* cardio: Second Wind's sky, with Strong's side of it a tap away */
 .wind-row { display: flex; align-items: center; width: 100%; min-width: 0; padding: 6px 8px 6px 14px; color: #0b2f5c; background: linear-gradient(100deg, #8fcbff, #dcf1ff); } .wind-row.is-rest { background: #eef7ff; } .wind-row.is-done { background: #a9ecd6; }
+/* Planning: a round seal, not a box to tick. Claude puts the mark in it */
+.routine-check.is-claude { cursor: default; } .routine-check.is-claude span { border-style: dashed; border-radius: 50%; background: transparent; } .is-done .routine-check.is-claude span { border-style: solid; }
+.plan-next { display: grid; gap: 8px; margin: 0 0 14px; padding: 0; list-style: none; } .plan-next li { padding: 9px 12px; background: #fff; border: 2px solid #111; border-radius: 9px; } .plan-next b { display: block; font-size: 16px; line-height: 1.3; } .plan-next small { display: block; margin-top: 2px; font-size: 14px; line-height: 1.35; color: #4b5563; }
 .wind-row .routine-open { color: inherit; text-decoration: none; } .wind-row b { font-size: 18px; font-style: italic; } .wind-row.is-done b { text-decoration: line-through; } .wind-more { min-width: 44px; min-height: 44px; font-weight: 700; }
 
 
