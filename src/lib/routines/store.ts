@@ -8,7 +8,7 @@ import { readPlan } from './check.ts'
 import { BLOCKS, type Block, type Plan } from './rules.ts'
 
 /** A habit of an offered plan. `is`: the id or any name it may have in the library already; `name`, `emoji` and `tier` are only written over it when given. */
-export interface OfferHabit { ref: string; is: string[]; name?: string; emoji?: string; tier?: Tier; domain?: Tag; block?: Block }
+export interface OfferHabit { ref: string; is: string[]; name?: string; emoji?: string; tier?: Tier; domain?: Tag; block?: Block; /** not before this day: it leaves the list until then */ from?: string }
 export interface Offer { title: string; habits: OfferHabit[]; shelve: string[]; plan: Plan }
 interface Kept { plan: Plan | null; at: string }
 
@@ -17,7 +17,7 @@ const texts = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is s
 export function readOffer(v: unknown): Offer | null {
   const o = v as Partial<Offer> | null, plan = readPlan(o?.plan)
   if (!o || !plan || !Array.isArray(o.habits)) return null
-  const habits = o.habits.flatMap((h): OfferHabit[] => (h && typeof h.ref === 'string' && h.ref ? [{ ref: h.ref, is: texts(h.is), ...(typeof h.name === 'string' && h.name ? { name: h.name.slice(0, 80) } : {}), ...(typeof h.emoji === 'string' && h.emoji ? { emoji: h.emoji.slice(0, 12) } : {}), ...((TIERS as readonly unknown[]).includes(h.tier) ? { tier: h.tier } : {}), ...(typeof h.domain === 'string' && isTag(h.domain) ? { domain: h.domain } : {}), ...((BLOCKS as readonly unknown[]).includes(h.block) ? { block: h.block } : {}) }] : []))
+  const habits = o.habits.flatMap((h): OfferHabit[] => (h && typeof h.ref === 'string' && h.ref ? [{ ref: h.ref, is: texts(h.is), ...(typeof h.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(h.from) ? { from: h.from } : {}), ...(typeof h.name === 'string' && h.name ? { name: h.name.slice(0, 80) } : {}), ...(typeof h.emoji === 'string' && h.emoji ? { emoji: h.emoji.slice(0, 12) } : {}), ...((TIERS as readonly unknown[]).includes(h.tier) ? { tier: h.tier } : {}), ...(typeof h.domain === 'string' && isTag(h.domain) ? { domain: h.domain } : {}), ...((BLOCKS as readonly unknown[]).includes(h.block) ? { block: h.block } : {}) }] : []))
   return habits.length ? { title: typeof o.title === 'string' && o.title ? o.title.slice(0, 80) : 'A new plan', habits, shelve: texts(o.shelve), plan } : null
 }
 
@@ -54,10 +54,12 @@ export function startOffer(offer: Offer, habits: readonly Habit[], reserved: rea
     // something only named for its place (a habit another app feeds) is not made up when it is not there
     if (!old && (!h.name || !h.tier)) continue
     const id = old?.id ?? habitIdFor(h.name!, [...habits.map((x) => x.id), ...reserved, ...taken])
-    if (!old) { news.added.push(h.name!); out.push({ id, name: h.name!, emoji: h.emoji ?? '⭐', tier: h.tier!, ...(h.domain ? { domain: h.domain } : {}), spans: [{ from: today, to: null }] }) }
+    if (!old) { news.added.push(h.name!); out.push({ id, name: h.name!, emoji: h.emoji ?? '⭐', tier: h.tier!, ...(h.domain ? { domain: h.domain } : {}), spans: [{ from: h.from && h.from > today ? h.from : today, to: null }] }) }
     else { if (h.name && h.name !== old.name) news.changed.push(`${old.name} → ${h.name}`); else if (!isLive(old)) news.added.push(old.name); out.push(activateOn({ ...old, ...patch }, today)) }
     taken.add(id); idOf.set(h.ref, id)
   }
+  // one that starts later is off the list from today and comes back by itself on its day; what was already done stays counted
+  for (const h of offer.habits) { const id = idOf.get(h.ref), i = out.findIndex((x) => x.id === id); if (h.from && h.from > today && i >= 0) out[i] = { ...out[i], spans: [...archiveOn(out[i], today).spans, { from: h.from, to: null }] } }
   const gone = new Set(offer.shelve.flatMap((n) => { const h = matchHabit(habits.filter((x) => isLive(x) && !taken.has(x.id)), [n]); return h ? [h.id] : [] }))
   const rest = habits.filter((h) => !taken.has(h.id)).map((h) => { if (!gone.has(h.id)) return h; news.shelved.push(h.name); return archiveOn(h, today) })
   const routines: Plan['routines'] = {}, marks: Plan['marks'] = {}

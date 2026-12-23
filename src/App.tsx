@@ -14,7 +14,7 @@ import {
   type MetricsMap,
   type WorkoutMap,
 } from './lib/ledger'
-import { domainOf, habitIdFor, isActiveOn, isLive, type Habit, type Tier } from './config/habits'
+import { domainOf, habitIdFor, isActiveOn, isLive, notYet, type Habit, type Tier } from './config/habits'
 import {
   commitConfig,
   configWithEdit,
@@ -78,7 +78,7 @@ export default function App() {
   // `habits` is the whole library, in one canonical order; the checklist is its
   // live slice and the shelf is the rest — same order, two sections.
   const habits = useHabits()
-  const live = useMemo(() => habits.filter(isLive), [habits])
+  const live = useMemo(() => habits.filter((h) => isLive(h) && !notYet(h, today)), [habits, today])
   const shelf = useMemo(() => habits.filter((h) => !isLive(h)), [habits])
 
   useEffect(() => saveTicks(ownTicks), [ownTicks])
