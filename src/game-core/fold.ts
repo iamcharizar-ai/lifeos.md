@@ -26,6 +26,7 @@ import { isLairTrip, keyForms, LAIR_LEAST, noQuests, PLACE_GEMS, placeDone, plac
 import { giantOf, isRaidTrip, raidFoe, raidPrize, readRaidNumber, weekOfRaid, type RaidState } from './raid.ts'
 import { BELL_HEARTS, COIN_MULT, EGG_XP, readPreset, type Preset } from './gear.ts'
 import { readRoom, settleRoom, type RoomRow } from './room.ts'
+import { freshStory, takeScene, type StoryState } from './story.ts'
 import { GYM_GAP, gymFoes, gymLevel, gymNumber, isGymTrip, leaderTeam, readGymNumber } from './gymfight.ts'
 import { emptyFacets, facetsFull, facetTakes, readFacet, type Facets, type Forging } from './facets.ts'
 import { STAR_ENDURE_MIN, STAR_FOCUS, STAR_FRIENDS, STAR_MAX, STAR_PICKUP, STAR_SHARE, nextStarAt, starOptions, starsFor, SIG_CAP, SIG_CHARM, SIG_FLOW, SIG_FORAGE, SIG_INSIGHT, SIG_POWER, TRAINER_LEVELS, didWork, dreamHearts, sigStrength, signatureOf, trainerLevel, PERKS_V21, hasPerkV21, type PerkV21 } from './bond.ts'
@@ -503,6 +504,8 @@ export interface Game {
   presets: Preset[]
   /** the journey: who you are and what stands in your room (room.ts); absent until something is chosen */
   room?: RoomRow
+  /** the scenes lived through (story.ts); absent until there is one */
+  story?: StoryState
   /** version 22: each pillar's track: pips toward its prize, whether a prize waits in Collect, tracks filled for life, and for the Gym the routines of Strong's split done so far */
   tracks: Record<MarkTag, { pips: number; of: number; ready: boolean; n: number; kit: string[] }>
   /** version 22: the Lab: everyone not in the party researches (strength), the rank, points toward the next, what today added, and what the next three ranks pay */
@@ -876,6 +879,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
   let presets: Preset[] = []
   /** version 24: the room as it was last left */
   let room: RoomRow | null = null
+  const story = freshStory()
   /** version 24: the search for a legend, and the places finished with */
   const quests = noQuests()
   const raid: RaidState = { week: 0, stars: 0, tries: 0, known: [] }
@@ -1526,6 +1530,14 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
         inv[f.item!] -= f.need
         f.have = f.need
         favourDone(f, day)
+        return
+      }
+      case 'story': {
+        // a scene lived through (story.ts): once, and what somebody gave you in it
+        const g = v24On(day) ? takeScene(story, u.item, u.to, day, badgesNow()) : null
+        if (!g) return
+        for (const [x, n] of g.items ?? []) inv[x] = (inv[x] ?? 0) + n
+        wallet.coins += g.coins ?? 0; wallet.gems += g.gems ?? 0
         return
       }
       case 'room': {
@@ -3006,6 +3018,7 @@ export function foldGame(facts: DayFacts[], opts: { instant?: boolean } = {}): G
     },
     megas: megasToday,
     presets: presets.map((p) => ({ ...p, uids: p.uids.filter((id) => uids.has(id)) })),
+    ...(Object.keys(story.done).length ? { story } : {}),
     ...(room ? { room: settleRoom(room, { moments, dex, notes, days, mons: [partner, ...queue, ...graduates], trips: { log: trips.log, quests, done: placesDone, towns } }, facts) } : {}),
     partyPower: powerV22(leaderNow?.type ?? ''),
     lab: { strength: labStrength(), members: labMembers().length, rank: research.rank, points: research.points, need: labCost(research.rank), today: research.today, next: [1, 2, 3].map((k) => labReward(research.rank + k).title) },

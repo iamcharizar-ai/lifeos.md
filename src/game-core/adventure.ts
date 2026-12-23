@@ -11,6 +11,7 @@ import { USE_EVENT } from './events.ts'
 import { BOSS_DAY_EVENT, CARD_EVENT } from './boss.ts'
 import { addDays } from './facts.ts'
 import { journeyFrom, opensOn, type JourneyRow } from './journey.ts'
+import { starterSaid } from './story.ts'
 
 export const FIRST = 'first'
 export const CHOOSE = 'adventure'
@@ -101,6 +102,8 @@ export function sealed<P extends Record<string, unknown>>(id: string, type: stri
 export interface Playing<T> { id: string; rows: T[]; journey: string | null; /** the last day of it there is: today, unless it rests */ today: string; resting: boolean; save?: { spans: Span[]; starter?: Starter }; all: Adventures }
 export function playing<T extends Row>(rows: readonly T[], today: string, look?: string | null): Playing<T> {
   const all = adventuresOf(rows, today), now = ownerOf(all, today), a = (look ? all.all.find((x) => x.id === look && x.spans[0].from <= today) : null) ?? now
+  // who was chosen in the adventure itself, in its first scene, before anywhere was gone (story.ts)
+  for (const x of all.all) if (x.starter) { const who = starterSaid(rowsFor(rows, x.id), isStarter); if (who) x.starter = who as Starter }
   const mine = rowsFor(rows, a.id), resting = a.id !== now.id
   let last = today
   if (resting) for (const s of a.spans) if (s.from <= today && s.to !== null) last = addDays(s.to, -1)
