@@ -22,6 +22,8 @@ import { parseSummary } from './workout'
 import { supabase } from './supabase'
 import { GYM_HABIT, applyArborEvents, markStrongLinked } from './arborLink'
 import { applyShedEvents } from './guitarLink'
+import { TRAINING_EVENTS } from '../arbor-core/flex.ts'
+import { SEASON_EVENTS } from '../woodshed-core/season.ts'
 import { applyGameEvents } from './gameLink'
 import { currentDay } from './day'
 import { inOrder } from '../game-core/order.ts'
@@ -57,9 +59,13 @@ export type EventType =
   | 'plan'
   | 'arbor_goals'
   | 'lesson'
+  // written by Arbor: a reading with a tape. By any of the training apps: its review date, and what it is judged by
+  | 'range'
+  | 'aim'
   // written by Woodshed / the Guitar block here; folded by lib/guitarLink
   | 'guitar'
   | 'guitar_plan'
+  | 'guitar_short'
   // written by Vitals (hand entry or the band sync): a day's body readings
   | 'vitals'
   // written by the Pokedex when an item is used from the Bag
@@ -137,9 +143,10 @@ async function fetchEvents(
 }
 
 /** Event types whose whole history is folded in one pass at boot (by the shared cores). */
-const FOLDED_IN_BULK = new Set<EventType>(['skill', 'plan', 'arbor_goals', 'lesson', 'guitar', 'guitar_plan'])
+const FOLDED_IN_BULK = new Set<EventType>(['skill', 'plan', 'arbor_goals', 'lesson', 'range', 'aim', 'guitar', 'guitar_plan', 'guitar_short'])
 /** What the Arbor fold reads. Strong's workouts are evidence there too, and are folded by their own case as well. */
-const ARBOR_TYPES = new Set<EventType>(['skill', 'plan', 'arbor_goals', 'lesson', 'workout', 'workout_delete'])
+const ARBOR_TYPES = new Set<EventType>(TRAINING_EVENTS)
+const SHED_TYPES = new Set<EventType>(SEASON_EVENTS)
 /** Event types applyEvent passes to the game link (gameLink.ts). */
 const GAME_TYPES = new Set<EventType>(['day_list', 'item_use', 'boss_card', 'boss_day', 'day_start', 'vitals', 'workout', 'workout_delete', 'cardio', 'cardio_delete'])
 
@@ -277,10 +284,16 @@ function applyEvent(ev: LifeEvent, s: CloudSetters): void {
     case 'plan':
     case 'arbor_goals':
     case 'lesson':
+    case 'range':
       applyArborEvents([ev])
+      break
+    case 'aim':
+      applyArborEvents([ev])
+      applyShedEvents([ev])
       break
     case 'guitar':
     case 'guitar_plan':
+    case 'guitar_short':
       applyShedEvents([ev])
       break
     case 'day_list':
@@ -534,7 +547,7 @@ export function useCloudSync(snapshot: CloudSnapshot, setters: CloudSetters): Cl
     /** Fold a whole history into local state (from the server, or from the copy kept on this device). */
     const foldAll = (data: LifeEvent[]) => {
       applyArborEvents(data.filter((e) => ARBOR_TYPES.has(e.type)))
-      applyShedEvents(data.filter((e) => e.type === 'guitar' || e.type === 'guitar_plan'))
+      applyShedEvents(data.filter((e) => SHED_TYPES.has(e.type)))
       const ordered = inOrder(data)
       // the game's rows in one batch: applyEvent hands them over one at a time, and each hand-over re-derives the
       // whole game and rewrites its copy. Taken once here, those later calls find nothing new and return at once.

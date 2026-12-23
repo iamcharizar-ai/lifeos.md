@@ -12,7 +12,8 @@
 import { useSyncExternalStore } from 'react'
 import { nextGymDay } from '../arbor-core/schedule.ts'
 import { planFor } from '../arbor-core/coach.ts'
-import { asArbor, emptyArbor, foldArbor, type ArborState, type LedgerEvent } from '../arbor-core/model.ts'
+import { asArbor, emptyArbor, type LedgerEvent } from '../arbor-core/model.ts'
+import { foldTraining, type Training } from '../arbor-core/flex.ts'
 import { SKILLS } from '../arbor-core/skills.ts'
 import { GUITAR_HABIT } from './guitarLink'
 import { isVitalHabit, vitalKindOf } from './vitalHabits'
@@ -48,7 +49,7 @@ export const ARBOR_URL = 'https://arbor-umber.vercel.app'
 const listeners = new Set<() => void>()
 const KEY = 'lifeos.arbor.v1'
 
-function load(): ArborState {
+function load(): Training {
   try {
     return asArbor(JSON.parse(localStorage.getItem(KEY) ?? 'null'))
   } catch {
@@ -56,15 +57,15 @@ function load(): ArborState {
   }
 }
 
-let state: ArborState = load()
+let state: Training = load()
 
-export const getArbor = (): ArborState => state
-export const useArbor = (): ArborState =>
+export const getArbor = (): Training => state
+export const useArbor = (): Training =>
   useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l) } }, getArbor)
 
 /** Fold ledger events (remote or our own) into Arbor state. Idempotent. */
 export function applyArborEvents(events: LedgerEvent[]): void {
-  const next = foldArbor(state, events)
+  const next = foldTraining(state, events)
   if (next === state) return
   state = next
   try {
@@ -76,4 +77,4 @@ export function applyArborEvents(events: LedgerEvent[]): void {
 }
 
 /** Today's skills: the plan a device already published, else the coach's pick right now. */
-export const planToday = (s: ArborState, day: string, workouts: Parameters<typeof nextGymDay>[0]) => planFor(SKILLS, s, day, nextGymDay(workouts, day))
+export const planToday = (s: Training, day: string, workouts: Parameters<typeof nextGymDay>[0]) => planFor(SKILLS, s, day, nextGymDay(workouts, day))

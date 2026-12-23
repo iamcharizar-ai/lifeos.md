@@ -16,11 +16,13 @@ import { strongMarks } from '../src/game-core/strong.ts'
 import { GAME_START, SLEEP_DONE, SLEEP_HABIT, V13_START } from '../src/game-core/rules.ts'
 import { DEFAULT_HABITS, isActiveOn, isLive, migrateHabit, type Habit } from '../src/config/habits.ts'
 import { LEGACY_MONTHS } from '../src/lib/legacyMonths.ts'
-import { RANK_NAME as ARBOR_RANKS, emptyArbor, foldArbor, rankOf as arborRank, valueOf, type LedgerEvent as ArborEvent } from '../src/arbor-core/model.ts'
+import { RANK_NAME as ARBOR_RANKS, emptyArbor, rankOf as arborRank, valueOf, type LedgerEvent as ArborEvent } from '../src/arbor-core/model.ts'
 import { SKILLS, SKILL_BY_ID } from '../src/arbor-core/skills.ts'
 import { planFor as arborPlan, targetFor } from '../src/arbor-core/coach.ts'
-import { RANK_NAME as SHED_RANKS, FEEL_NAME, emptyShed, foldShed, rankOf as shedRank, statsOf, type LedgerEvent as ShedEvent } from '../src/woodshed-core/model.ts'
-import { ITEMS, ITEM_BY_ID } from '../src/woodshed-core/course.ts'
+import { RANK_NAME as SHED_RANKS, FEEL_NAME, emptyShed, rankOf as shedRank, statsOf, type LedgerEvent as ShedEvent } from '../src/woodshed-core/model.ts'
+import { ITEMS } from '../src/woodshed-core/course.ts'
+import { SEASON_EVENTS, findItem, foldSeason, todayIs } from '../src/woodshed-core/season.ts'
+import { TRAINING_EVENTS, foldTraining } from '../src/arbor-core/flex.ts'
 import { planFor as shedPlan } from '../src/woodshed-core/coach.ts'
 
 /** One row of the ledger's `events` table. */
@@ -253,8 +255,8 @@ export function buildSnapshot(rows: Row[], opts: Options): Snapshot {
   const marks = strongMarks(done, play.journey)
 
   // the game, exactly as Life OS folds it
-  const arborState = foldArbor(emptyArbor(), settled(rows.filter((e) => ['skill', 'plan', 'arbor_goals', 'lesson', 'workout', 'workout_delete'].includes(e.type))) as unknown as ArborEvent[])
-  const shedState = foldShed(emptyShed(), settled(rows.filter((e) => e.type === 'guitar' || e.type === 'guitar_plan')) as unknown as ShedEvent[])
+  const arborState = foldTraining(emptyArbor(), settled(rows.filter((e) => (TRAINING_EVENTS as readonly string[]).includes(e.type))) as unknown as ArborEvent[])
+  const shedState = foldSeason(emptyShed(), settled(rows.filter((e) => (SEASON_EVENTS as readonly string[]).includes(e.type))) as unknown as ShedEvent[])
   const game = foldGame(buildFacts({ habits, ticks, arbor: arborState, shed: shedState, lists, care: careOf(sorted), body, uses: usesOf(done), boss: bossOf(done), marks, journey: play.journey, ...(play.save ? { save: play.save } : {}), today }))
   const gameDay = new Map(game.days.map((d) => [d.day, d]))
 
@@ -481,7 +483,7 @@ function bodyView(vitals: Record<string, Payload>, sorted: Row[], from: string, 
   return { nights, manual }
 }
 
-function arborView(state: ReturnType<typeof foldArbor>, today: string, from: string): ArborView {
+function arborView(state: ReturnType<typeof foldTraining>, today: string, from: string): ArborView {
   const { plan, frozen } = arborPlan(SKILLS, state, today)
   const ranks: Record<string, number> = {}
   for (const s of SKILLS) {
@@ -520,7 +522,7 @@ function arborView(state: ReturnType<typeof foldArbor>, today: string, from: str
   }
 }
 
-function shedView(state: ReturnType<typeof foldShed>, today: string, from: string): ShedView {
+function shedView(state: ReturnType<typeof foldSeason>, today: string, from: string): ShedView {
   const { plan, frozen } = shedPlan(ITEMS, state, today)
   const ranks: Record<string, number> = {}
   const learning: ShedView['learning'] = []
@@ -534,11 +536,11 @@ function shedView(state: ReturnType<typeof foldShed>, today: string, from: strin
   }
   const recent: ShedView['recent'] = []
   const byDay: Record<string, string[]> = {}
-  for (const [id, logs] of Object.entries(state.logs)) for (const [day, log] of Object.entries(logs)) if (day >= from && log.done) (byDay[day] ??= []).push(`${ITEM_BY_ID.get(id)?.name ?? id}${log.feel !== undefined ? ` (${FEEL_NAME[log.feel]}${log.bpm ? `, ${log.bpm} bpm` : ''})` : ''}`)
+  for (const [id, logs] of Object.entries(state.logs)) for (const [day, log] of Object.entries(logs)) if (day >= from && log.done) (byDay[day] ??= []).push(`${findItem(id)?.name ?? id}${log.feel !== undefined ? ` (${FEEL_NAME[log.feel]}${log.bpm ? `, ${log.bpm} bpm` : ''})` : ''}`)
   for (const day of Object.keys(byDay).sort()) recent.push({ day, items: byDay[day] })
   return {
-    today: plan.map((id) => {
-      const it = ITEM_BY_ID.get(id)
+    today: todayIs(state, plan, today).map((id) => {
+      const it = findItem(id)
       const log = state.logs[id]?.[today]
       return { item: it?.name ?? id, kind: it?.kind ?? '', done: Boolean(log?.done), ...(log?.feel !== undefined ? { feel: FEEL_NAME[log.feel] } : {}), ...(log?.bpm ? { bpm: log.bpm } : {}), ...(it?.target ? { target: it.target } : {}) }
     }),

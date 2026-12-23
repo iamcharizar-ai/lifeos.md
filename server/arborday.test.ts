@@ -26,3 +26,19 @@ test('what last got better is said, and coming back is said instead', () => {
   const s = fold(goals, ev('skill', '2026-12-10', { skillId: 'situp', value: 20, kind: 'cur' }), ev('skill', '2026-12-19', { skillId: 'situp', value: 26, kind: 'cur' })); assert.match(arborCard(s, { morning: [], gym: [] }, D).gain!, /Sit-Up: 26 reps, 3 days ago/)
   assert.match(arborCard(fold(goals, ev('skill', '2026-10-10', { skillId: 'situp', value: 20, kind: 'cur' })), { morning: [], gym: [] }, D).gain!, /73 days away/)
 })
+
+import { foldTraining } from '../src/arbor-core/flex.ts'
+import { guitarCard } from '../src/lib/guitarDay.ts'
+import { planFor as sessionFor } from '../src/woodshed-core/coach.ts'
+import { ITEMS } from '../src/woodshed-core/course.ts'
+import { emptyShed } from '../src/woodshed-core/model.ts'
+import { foldSeason, shortOf, todayIs } from '../src/woodshed-core/season.ts'
+test('a flexibility day is named for what it is, by the tape and not in steps, and one lesson of it is the day', () => {
+  const S = (...l: LedgerEvent[]) => foldTraining(emptyArbor(), l), g = ev('arbor_goals', '2026-12-01', { ids: '["lsit"]', flex: '["pancake"]', flexDays: 2, minutes: 20, place: 'home' }), pump = ev('workout', '2026-12-20', { type: 'Side Delts + Triceps', gear: '{"id":"w","exercises":[]}' }), cm = ev('range', '2026-12-10', { m: 'pancake-chest', side: '', cm: 31 })
+  const s = S(g, pump, cm), { plan } = planFor(SKILLS, s, D), c = arborCard(s, plan, D); assert.equal(c.title, 'Pancake and pike'); assert.match(c.line, /^Flexibility · \d+ min · Breastbone 31 cm/); assert.equal(c.steps, undefined); assert.equal(buildLesson(SKILLS, s, { day: D })!.track, 'flex')
+  const done = S(g, pump, cm, ev('lesson', D, { id: 'F', goal: 'pancake', focus: 'pancake', minutes: 14, skills: '["pancake"]' })); assert.equal(arborDone(done, plan, D), true); assert.match(arborCard(done, plan, D).line, /Measure again in/)
+})
+test('a short day of guitar is the day when its short list is played, and the whole session is when that was', () => {
+  const s0 = foldSeason(emptyShed(), []), { plan } = sessionFor(ITEMS, s0, D), first = plan.slice(0, 1), rows = [ev('guitar_plan', D, { items: JSON.stringify(plan) }), ev('guitar_short', D, { items: JSON.stringify(first) }, '10'), ev('guitar', D, { itemId: first[0], done: true, feel: 2 }, '11')]
+  const s = foldSeason(emptyShed(), rows), l = todayIs(s, plan, D), c = guitarCard(s, l, D); assert.deepEqual([c.done, c.of], [1, 1]); assert.equal(c.title, 'Session done'); assert.ok(shortOf(plan, s0).length >= 1); assert.equal(guitarCard(s, todayIs(foldSeason(emptyShed(), [rows[0], rows[2]]), plan, D), D).of, plan.length)
+})

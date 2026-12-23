@@ -65,7 +65,7 @@ const OVERLAP_MS = 6e4;
 /** Rows younger than this are served as they are: two pastes in a row do not read the ledger twice. */
 const FRESH_MS = 2e4;
 const PARALLEL = 6;
-let cache = null;
+let cache$1 = null;
 let inflight = null;
 async function page(query, offset, count = false) {
 	const res = await sb(`events?select=${COLS}&${query}&offset=${offset}&limit=${PAGE}`, count ? { headers: { Prefer: "count=exact" } } : {});
@@ -98,27 +98,27 @@ async function all(query) {
 }
 const newestConfigs = async () => (await page("type=eq.config&order=inserted_at.desc,id.desc", 0)).rows.slice(0, 3);
 async function load() {
-	if (!cache) {
+	if (!cache$1) {
 		const [rows, configs] = await Promise.all([all("type=neq.config&order=inserted_at.asc,id.asc"), newestConfigs()]);
-		cache = {
+		cache$1 = {
 			rows: new Map(rows.map((r) => [r.id ?? `${r.device}|${r.at}|${r.type}`, r])),
 			configs,
 			cursor: "",
 			at: Date.now()
 		};
 	} else {
-		const since = cache.cursor ? (/* @__PURE__ */ new Date(Date.parse(cache.cursor) - OVERLAP_MS)).toISOString() : "";
+		const since = cache$1.cursor ? (/* @__PURE__ */ new Date(Date.parse(cache$1.cursor) - OVERLAP_MS)).toISOString() : "";
 		const [fresh, configs] = await Promise.all([all(`type=neq.config${since ? `&inserted_at=gte.${encodeURIComponent(since)}` : ""}&order=inserted_at.asc,id.asc`), newestConfigs()]);
-		for (const r of fresh) cache.rows.set(r.id ?? `${r.device}|${r.at}|${r.type}`, r);
-		cache.configs = configs;
-		cache.at = Date.now();
+		for (const r of fresh) cache$1.rows.set(r.id ?? `${r.device}|${r.at}|${r.type}`, r);
+		cache$1.configs = configs;
+		cache$1.at = Date.now();
 	}
-	cache.cursor = [...cache.rows.values()].reduce((m, r) => (r.inserted_at ?? "") > m ? r.inserted_at : m, cache.cursor);
-	return [...cache.rows.values(), ...cache.configs];
+	cache$1.cursor = [...cache$1.rows.values()].reduce((m, r) => (r.inserted_at ?? "") > m ? r.inserted_at : m, cache$1.cursor);
+	return [...cache$1.rows.values(), ...cache$1.configs];
 }
 /** The ledger as rows: every event except old `config` copies, plus the newest few of those. */
 function ledgerRows() {
-	if (cache && Date.now() - cache.at < FRESH_MS) return Promise.resolve([...cache.rows.values(), ...cache.configs]);
+	if (cache$1 && Date.now() - cache$1.at < FRESH_MS) return Promise.resolve([...cache$1.rows.values(), ...cache$1.configs]);
 	inflight ??= load().finally(() => {
 		inflight = null;
 	});
@@ -354,7 +354,7 @@ const REVIEW_HABIT = "month-review";
 /** Multiplier from how many of the previous seven days counted. Never resets, only slides. */
 const momentumMult = (days) => days >= 7 ? 1.5 : days >= 5 ? 1.35 : days >= 3 ? 1.2 : 1;
 const xpForLevel = (level) => 6 * level * level;
-const levelOf = (xp) => Math.max(1, Math.floor(Math.sqrt(xp / 6) + 1e-9));
+const levelOf$1 = (xp) => Math.max(1, Math.floor(Math.sqrt(xp / 6) + 1e-9));
 /** Level at which a stage evolves, by how many stages its line has. null = it does not. */
 const evolveAt = (stages, stage) => stages >= 3 ? stage === 1 ? 16 : stage === 2 ? 36 : null : stages === 2 ? stage === 1 ? 25 : null : null;
 /** Level at which a partner is finished and moves into the Pokedex for good. */
@@ -19744,6 +19744,97 @@ function settleRoom(r, l, facts) {
 	}
 	return out;
 }
+const freshStory = () => ({
+	done: {},
+	on: {}
+});
+const ID$1 = /^[a-z][a-z0-9-]{1,39}$/, SAID = /^(?:\d(?:,\d){0,11})?$/;
+/** What a scene gives, once. Everything here is something the Mart or a trip gives too. */
+const GIFTS = {
+	"oak-start": { items: [["great-ball", 2]] },
+	"shop-signs": {
+		items: [["great-ball", 2]],
+		coins: 60
+	},
+	"after-brock": {
+		items: [["moon-stone", 1]],
+		coins: 100,
+		badges: 1
+	},
+	"after-misty": {
+		items: [["water-stone", 1]],
+		coins: 100,
+		badges: 2
+	},
+	"after-surge": {
+		items: [["thunderstone", 1]],
+		coins: 120,
+		badges: 3
+	},
+	"after-erika": {
+		items: [["leaf-stone", 1]],
+		coins: 120,
+		badges: 4
+	},
+	"after-koga": {
+		items: [["dusk-ball", 3]],
+		coins: 140,
+		badges: 5
+	},
+	"after-sabrina": {
+		items: [["rare-candy", 2]],
+		coins: 140,
+		badges: 6
+	},
+	"after-blaine": {
+		items: [["fire-stone", 1]],
+		coins: 160,
+		badges: 7
+	},
+	"after-giovanni": {
+		items: [["ultra-ball", 5]],
+		coins: 200,
+		badges: 8
+	},
+	"post-6": {
+		items: [["rare-candy", 2]],
+		gems: 5,
+		badges: 4
+	},
+	"lamp-end": {
+		items: [["rare-candy", 3]],
+		gems: 10,
+		badges: 8
+	},
+	"twins-6": { gems: 5 },
+	"isa-5": { gems: 5 },
+	"sable-5": { gems: 5 },
+	"dal-5": { gems: 5 },
+	"juno-5": { gems: 5 }
+};
+/** Take a scene into the story. Returns what it gives, or null when the row says nothing new. */
+function takeScene(s, id, said, day, badges) {
+	if (!ID$1.test(id) || id in s.done || !SAID.test(said ?? "")) return null;
+	s.done[id] = said ?? "";
+	s.on[id] = day;
+	const g = Object.hasOwn(GIFTS, id) ? GIFTS[id] : null;
+	return g && badges >= (g.badges ?? 0) ? g : {};
+}
+/** Who was stayed with in the storm: the first such row, if nothing had been set out on before it. After the first trip a starter is who it is. */
+function starterSaid(rows, known) {
+	let said = null, trip = "~";
+	for (const e of rows) {
+		if (e.type !== "item_use") continue;
+		const at = e.at ?? "";
+		if (e.payload?.what === "trip") {
+			if (at < trip) trip = at;
+		} else if (e.payload?.what === "starter" && known(e.payload.item) && (!said || at < said.at)) said = {
+			at,
+			who: String(e.payload.item)
+		};
+	}
+	return said && said.at < trip ? said.who : null;
+}
 //#endregion
 //#region src/game-core/v23.ts
 /** The good days among the seven that end with day index `i`. */
@@ -20132,15 +20223,15 @@ function canCandy(g, uid, day) {
 	const inBox = g.queue.find((m) => m.uid === uid), trained = g.graduates.find((m) => m.uid === uid);
 	if (v22On(day)) {
 		const m = g.partner.uid === uid ? g.partner : inBox;
-		return Boolean(m) && !m.graduated && levelOf(m.xp) < graduateAt(SPECIES[m.base]?.x ?? 1);
+		return Boolean(m) && !m.graduated && levelOf$1(m.xp) < graduateAt(SPECIES[m.base]?.x ?? 1);
 	}
 	if (day >= V21_FIX) {
 		const m = g.partner.uid === uid ? g.partner : inBox ?? trained;
 		if (!m) return false;
-		return levelOf(m.xp) < (m.graduated ? 100 : graduateAt(SPECIES[m.base]?.x ?? 1));
+		return levelOf$1(m.xp) < (m.graduated ? 100 : graduateAt(SPECIES[m.base]?.x ?? 1));
 	}
 	const m = (day >= V21_START ? void 0 : inBox) ?? (day >= "2026-10-19" ? trained : void 0);
-	return m !== void 0 && levelOf(m.xp) < 100;
+	return m !== void 0 && levelOf$1(m.xp) < 100;
 }
 function foldGame(facts, opts = {}) {
 	const journey = facts.find((f) => f.journey)?.day;
@@ -20505,7 +20596,7 @@ function foldGame(facts, opts = {}) {
 	const deskNow = () => {
 		const party = /* @__PURE__ */ new Set([partner.uid, ...teamNow().map((m) => m.uid)]);
 		const free = [...graduates, ...queue].filter((m) => !party.has(m.uid));
-		const worth = (m) => studyPoints(levelOf(m.xp), rec(m.form).r ?? "C", m.shiny);
+		const worth = (m) => studyPoints(levelOf$1(m.xp), rec(m.form).r ?? "C", m.shiny);
 		return (deskPick ? deskPick.flatMap((u) => free.filter((m) => m.uid === u)) : [...free].sort((a, b) => worth(b) - worth(a) || b.xp - a.xp)).slice(0, 3);
 	};
 	/** version 15: what the party adds to a day's study, at RESEARCH_PARTY of a desk place (nobody on the desk twice, never the partner) */
@@ -20517,7 +20608,7 @@ function foldGame(facts, opts = {}) {
 	/** version 21: what the desk adds to a day's research, by rarity (a shiny half again), and what a rank costs */
 	const deskBonus = () => deskNow().reduce((n, m) => n + DESK_BONUS[rec(m.form).r ?? "C"] * (m.shiny ? 1.5 : 1), 0);
 	const rankCost = (day) => v21On(day) ? RANK_V21 : researchCost(research.rank);
-	const studyOf = (desk) => desk.reduce((n, m) => n + studyPoints(levelOf(m.xp), rec(m.form).r ?? "C", m.shiny), 0);
+	const studyOf = (desk) => desk.reduce((n, m) => n + studyPoints(levelOf$1(m.xp), rec(m.form).r ?? "C", m.shiny), 0);
 	/** the stone each good day carries (by the day's index), the good days that reached the streak while no stone was free, and who is a Mega today */
 	const rowStone = /* @__PURE__ */ new Map();
 	const owedStone = /* @__PURE__ */ new Set();
@@ -20553,7 +20644,7 @@ function foldGame(facts, opts = {}) {
 		return [...queue, ...graduates].filter((m) => !party.has(m.uid));
 	};
 	/** version 22 (5.4): what each is worth to the Lab: its level, more in its last form, half as much again when shiny */
-	const labStrength = () => labMembers().reduce((n, m) => n + labWorth(levelOf(m.xp) - (m.joined ?? 1) + 1, (rec(m.form).e?.length ?? 0) === 0, m.shiny) * (v23On(teamDay) && megaNow.has(m.uid) ? 2 : 1), 0);
+	const labStrength = () => labMembers().reduce((n, m) => n + labWorth(levelOf$1(m.xp) - (m.joined ?? 1) + 1, (rec(m.form).e?.length ?? 0) === 0, m.shiny) * (v23On(teamDay) && megaNow.has(m.uid) ? 2 : 1), 0);
 	/** the Old Charm: always on before version 22, a held item from it (9.4) */
 	const oldCharm = (day) => v22On(day) ? partner.held === "old-charm" : Boolean(inv["old-charm"]);
 	/** Fully trained Pokemon, counting a partner that was fully trained and leads again (version 14) */
@@ -20587,6 +20678,7 @@ function foldGame(facts, opts = {}) {
 	let presets = [];
 	/** version 24: the room as it was last left */
 	let room = null;
+	const story = freshStory();
 	/** version 24: the search for a legend, and the places finished with */
 	const quests = noQuests();
 	const raid = {
@@ -20771,20 +20863,20 @@ function foldGame(facts, opts = {}) {
 	/** Version 15: every MILESTONE_EVERY levels, a choice of two rewards, for each such level `m` has reached past `from`. */
 	const levelGifts = (m, from, day) => {
 		if (!v15On(day)) return;
-		for (let lv = from + 1; lv <= levelOf(m.xp); lv++) {
+		for (let lv = from + 1; lv <= levelOf$1(m.xp); lv++) {
 			if (lv % 5 !== 0) continue;
 			const key = `level:${m.uid}:${lv}`;
 			holdChoice(key, day, `${nameOf(m.form)} reached Lv ${lv}`, v22On(day) ? milestoneOptionsV22(key, lv) : milestoneOptions(key, lv, inv));
 		}
 	};
 	const gain = (xp, day) => {
-		const before = levelOf(partner.xp);
+		const before = levelOf$1(partner.xp);
 		const who = partner.uid;
 		partner.xp += xp;
 		for (;;) {
 			const r = rec(partner.form);
 			const stages = stagesOf(partner);
-			const level = levelOf(partner.xp);
+			const level = levelOf$1(partner.xp);
 			const evo = evolveAt(stages, r.s);
 			const stone = partner.held === "everstone" && v13On(day);
 			if (evo !== null && level >= evo && r.e?.length && !stone) {
@@ -20852,13 +20944,13 @@ function foldGame(facts, opts = {}) {
 			}
 			break;
 		}
-		if (partner.uid === who && levelOf(partner.xp) > before) {
+		if (partner.uid === who && levelOf$1(partner.xp) > before) {
 			moments.push({
 				kind: "level",
 				day,
 				uid: partner.uid,
 				form: partner.form,
-				level: levelOf(partner.xp)
+				level: levelOf$1(partner.xp)
 			});
 			levelGifts(partner, before, day);
 		}
@@ -21648,6 +21740,14 @@ function foldGame(facts, opts = {}) {
 				favourDone(f, day);
 				return;
 			}
+			case "story": {
+				const g = v24On(day) ? takeScene(story, u.item, u.to, day, badgesNow()) : null;
+				if (!g) return;
+				for (const [x, n] of g.items ?? []) inv[x] = (inv[x] ?? 0) + n;
+				wallet.coins += g.coins ?? 0;
+				wallet.gems += g.gems ?? 0;
+				return;
+			}
 			case "room":
 				if (v24On(day)) room = readRoom(u.to) ?? room;
 				return;
@@ -21663,7 +21763,7 @@ function foldGame(facts, opts = {}) {
 				const m = [...queue, ...graduates].find((x) => x.uid === u.uid);
 				if (!v24On(day) || !m || !u.to) return;
 				const at = evolveAt(stagesOf(m), rec(m.form).s);
-				if (at === null || levelOf(m.xp) < at || !rec(m.form).e?.includes(u.to)) return;
+				if (at === null || levelOf$1(m.xp) < at || !rec(m.form).e?.includes(u.to)) return;
 				moments.push({
 					kind: "evolve",
 					day,
@@ -21687,7 +21787,7 @@ function foldGame(facts, opts = {}) {
 					...graduates
 				].find((x) => x.uid === u.uid);
 				if (!v24On(day) || !m) return;
-				const all = knows(m.form, levelOf(m.xp)), kit = [...new Set((u.to ?? "").split(","))].filter((id) => all.includes(id)).slice(0, 4);
+				const all = knows(m.form, levelOf$1(m.xp)), kit = [...new Set((u.to ?? "").split(","))].filter((id) => all.includes(id)).slice(0, 4);
 				if (kit.length) m.kit = kit;
 				return;
 			}
@@ -22089,7 +22189,7 @@ function foldGame(facts, opts = {}) {
 					graduates
 				}, m.uid, day)) return;
 				inv[item]--;
-				const to = xpForLevel(levelOf(m.xp) + 1);
+				const to = xpForLevel(levelOf$1(m.xp) + 1);
 				if (m.uid === partner.uid && day >= V21_FIX) gain(Math.max(0, to - partner.xp), day);
 				else m.xp = Math.max(m.xp, to);
 				return;
@@ -22132,7 +22232,7 @@ function foldGame(facts, opts = {}) {
 			}
 			case "lead": {
 				const i = queue.findIndex((x) => x.uid === u.uid);
-				const g = i < 0 && v14On(day) && !v22On(day) ? graduates.findIndex((x) => x.uid === u.uid && levelOf(x.xp) < 100) : -1;
+				const g = i < 0 && v14On(day) && !v22On(day) ? graduates.findIndex((x) => x.uid === u.uid && levelOf$1(x.xp) < 100) : -1;
 				if (i < 0 && g < 0) return;
 				const [next] = i >= 0 ? queue.splice(i, 1) : graduates.splice(g, 1);
 				if (partner.graduated) graduates.push(partner);
@@ -22196,17 +22296,17 @@ function foldGame(facts, opts = {}) {
 		if (v16) domain.fitness.sig = SIG_POWER * sigsNow().fitness;
 		const bond = bondLevel(heartsOf(partner));
 		return {
-			team: members.reduce((sum, m) => sum + TEAM_BONUS + (v16 ? 0 : BOND_PARTY * bondLevel(heartsOf(m))) + (v13 ? TEAM_LEVEL * levelOf(m.xp) : 0), 0),
+			team: members.reduce((sum, m) => sum + TEAM_BONUS + (v16 ? 0 : BOND_PARTY * bondLevel(heartsOf(m))) + (v13 ? TEAM_LEVEL * levelOf$1(m.xp) : 0), 0),
 			bond: BOND_STEP * bond,
 			mega: v21 ? megaPower() : partner.megas?.length ? MEGA_BONUS + (v13 ? MEGA_BOND * bond : 0) : 0,
 			item: heldCommon(partner.held),
-			level: v13 ? LEVEL_POWER * levelOf(partner.xp) : 0,
+			level: v13 ? LEVEL_POWER * levelOf$1(partner.xp) : 0,
 			domain
 		};
 	};
 	/** version 22: party power against a foe of this type (spec 5.3): the six, the Trainer's levels */
 	const powerV22 = (foeType) => partyPower([partner, ...teamNow().filter((m) => m.uid !== partner.uid)].map((m) => ({
-		level: Math.min(levelOf(m.xp), 50),
+		level: Math.min(levelOf$1(m.xp), 50),
 		hearts: heartsOf(m),
 		bond: bondLevel(heartsOf(m)),
 		beats: beats(typesOf(m), foeType),
@@ -22341,7 +22441,7 @@ function foldGame(facts, opts = {}) {
 				wildBack = Math.min(v22 ? 16 : SLIP.wild, w.max - w.hp);
 				w.hp += wildBack;
 			}
-			const floor = levelOf(partner.xp) <= 1 ? 0 : xpForLevel(levelOf(partner.xp));
+			const floor = levelOf$1(partner.xp) <= 1 ? 0 : xpForLevel(levelOf$1(partner.xp));
 			const xpLost = Math.floor((partner.xp - floor) * SLIP.xp);
 			partner.xp -= xpLost;
 			slipToday = {
@@ -22670,7 +22770,7 @@ function foldGame(facts, opts = {}) {
 		if (v13 && xp > 0) {
 			const v14d = v14On(f.day);
 			if (perkOn(f.day, "share")) {
-				for (const m of teamNow()) if ((v14d ? levelOf(m.xp) < 100 : !m.graduated) && m.uid !== partner.uid) m.xp = v14d ? Math.min(xpForLevel(100), m.xp + Math.round(xp * (SHARE_XP + STAR_SHARE * perkRank.share))) : m.xp + Math.round(xp * SHARE_XP);
+				for (const m of teamNow()) if ((v14d ? levelOf$1(m.xp) < 100 : !m.graduated) && m.uid !== partner.uid) m.xp = v14d ? Math.min(xpForLevel(100), m.xp + Math.round(xp * (SHARE_XP + STAR_SHARE * perkRank.share))) : m.xp + Math.round(xp * SHARE_XP);
 			}
 			if (partner.held === "exp-share" && !v21) {
 				const next = chosenNext && queue.find((m) => m.uid === chosenNext) || queue[0];
@@ -22901,7 +23001,7 @@ function foldGame(facts, opts = {}) {
 			const b = boss;
 			const members = [partner, ...teamNow()];
 			const party = members.map((m) => ({
-				level: levelOf(m.xp),
+				level: levelOf$1(m.xp),
 				rarity: rec(m.base).r ?? "C",
 				mega: isMega(m)
 			}));
@@ -23423,7 +23523,7 @@ function foldGame(facts, opts = {}) {
 			leavesIn: Math.max(0, WILD_STAY[sw.rarity] + (sw.repel ?? 0) - 1 - dayGap(sw.from, last.day))
 		};
 	}
-	const level = levelOf(partner.xp);
+	const level = levelOf$1(partner.xp);
 	const stages = stagesOf(partner);
 	const evo = evolveAt(stages, rec(partner.form).s);
 	const canEvolve = evo !== null && Boolean(rec(partner.form).e?.length);
@@ -23706,7 +23806,7 @@ function foldGame(facts, opts = {}) {
 				partner,
 				...queue,
 				...graduates
-			].map((m) => levelOf(m.xp))),
+			].map((m) => levelOf$1(m.xp))),
 			badges: badgesNow(),
 			edges: edgesOf(facts[facts.length - 1]),
 			log: trips.log,
@@ -23726,6 +23826,7 @@ function foldGame(facts, opts = {}) {
 			...p,
 			uids: p.uids.filter((id) => uids.has(id))
 		})),
+		...Object.keys(story.done).length ? { story } : {},
 		...room ? { room: settleRoom(room, {
 			moments,
 			dex,
@@ -23814,13 +23915,13 @@ const nameOf = (form) => {
 	const n = SPECIES[form]?.n ?? form, m = SPECIES[form] && /^(.+)-(Mega|Gmax|Alola|Galar|Hisui|Paldea)(?:-([XYZ]))?$/.exec(n);
 	return m ? `${m[2] === "Mega" ? "Mega" : m[2] === "Gmax" ? "Gigantamax" : HOME_OF[m[2]]} ${m[1]}${m[3] ? ` ${m[3]}` : ""}` : n;
 };
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const DAY$2 = /^\d{4}-\d{2}-\d{2}$/;
 const isOptIn = (e) => e.type === "item_use" && e.payload?.what === "journey";
 /** The morning a choice opens: the one after the server took it, read as the player's own date. For a row that has a stamp. */
 function opensOn(e) {
 	const tz = Number(e.payload?.tz), off = Number.isFinite(tz) ? Math.max(-840, Math.min(840, tz)) : 0;
 	const there = new Date(Date.parse(e.inserted_at) + off * 6e4).toISOString().slice(0, 10);
-	return addDays(DAY.test(e.day) && e.day > there && e.day <= addDays(there, 1) ? e.day : there, 1);
+	return addDays(DAY$2.test(e.day) && e.day > there && e.day <= addDays(there, 1) ? e.day : there, 1);
 }
 /** The first day of the journey, or null while there is none (not chosen, or not yet on the server). */
 function journeyFrom(events) {
@@ -23938,6 +24039,10 @@ function unwrap(e) {
 }
 function playing(rows, today, look) {
 	const all = adventuresOf(rows, today), now = ownerOf(all, today), a = (look ? all.all.find((x) => x.id === look && x.spans[0].from <= today) : null) ?? now;
+	for (const x of all.all) if (x.starter) {
+		const who = starterSaid(rowsFor(rows, x.id), isStarter);
+		if (who) x.starter = who;
+	}
 	const mine = rowsFor(rows, a.id), resting = a.id !== now.id;
 	let last = today;
 	if (resting) {
@@ -28552,7 +28657,7 @@ const SKILLS = [
 		"name": "Loaded Pike",
 		"branch": "Flexibility",
 		"family": "mob",
-		"req": ["plow-pose"],
+		"req": ["touching-toes"],
 		"tiers": {
 			"u": "Weighted pike stretch, light load",
 			"p": "Jefferson curls with control",
@@ -30574,13 +30679,13 @@ const GOAL_LIST = [
 	},
 	{
 		id: "pancake",
-		name: "Pancake",
-		why: "Chest to the floor between open legs. It opens the press to handstand.",
+		name: "Pancake and pike",
+		why: "Chest to the floor between open legs. It opens the L-sit and the press to handstand.",
 		stages: [
 			{
 				name: "Hamstring length",
 				aim: "Palms flat with straight knees",
-				steps: ["touching-toes", "plow-pose"]
+				steps: ["touching-toes"]
 			},
 			{
 				name: "Strong in the stretch",
@@ -30591,6 +30696,80 @@ const GOAL_LIST = [
 				name: "Pancake",
 				aim: "Flat back, chest down",
 				steps: ["pancake"]
+			}
+		]
+	},
+	{
+		id: "front-split",
+		name: "Front split",
+		why: "One leg in front, one behind, hips square. Long hip flexors and hamstrings.",
+		stages: [
+			{
+				name: "Hamstring length",
+				aim: "Palms flat with straight knees",
+				steps: [
+					"touching-toes",
+					"hamstring-loaded-pike",
+					"pike-compression-stretch"
+				]
+			},
+			{
+				name: "Hip flexors and control",
+				aim: "Slide in and out without falling into it",
+				steps: ["couch-stretch", "front-split-strength"]
+			},
+			{
+				name: "Front split",
+				aim: "Hips down and square, each side",
+				steps: ["front-split"]
+			}
+		]
+	},
+	{
+		id: "middle-split",
+		name: "Middle split",
+		why: "Both legs out to the side. Inner thighs that are long and strong.",
+		stages: [
+			{
+				name: "Hips that turn",
+				aim: "Room in the joint before length",
+				steps: ["active-flexibility-basics", "hip-rotation"]
+			},
+			{
+				name: "Strong and wide",
+				aim: "Hold yourself up in a wide stance",
+				steps: ["middle-split-strength"]
+			},
+			{
+				name: "Middle split",
+				aim: "Hips level with the feet",
+				steps: ["middle-split"]
+			}
+		]
+	},
+	{
+		id: "bridge-wheel",
+		name: "Overhead and bridge",
+		why: "Shoulders and an upper back that open. It straightens a handstand.",
+		stages: [
+			{
+				name: "Overhead",
+				aim: "Arms by the ears with the ribs down",
+				steps: ["active-flexibility-basics", "shoulder-flexion"]
+			},
+			{
+				name: "Ready to press",
+				aim: "Wrists, chest and hips, each by itself",
+				steps: [
+					"joint-prep-wrists",
+					"camel-pose",
+					"bridge-prep"
+				]
+			},
+			{
+				name: "Bridge",
+				aim: "Straight arms, chest over the hands",
+				steps: ["bridge-wheel"]
 			}
 		]
 	}
@@ -30622,7 +30801,6 @@ const HOME_KIT = /* @__PURE__ */ new Set([
 	"tucked-lsit",
 	"lsit",
 	"elbow-lever",
-	"hamstring-loaded-pike",
 	"chin-up",
 	"weighted-pullup",
 	"hanging-leg-raise"
@@ -30722,6 +30900,777 @@ function effective(skills, s, before) {
 	}
 	return out;
 }
+//#endregion
+//#region src/arbor-core/load.ts
+const gymAvoid = (name) => GYM_WEEK.find((g) => g.name === name)?.avoid ?? [];
+/** The session that comes next in the split, from the workouts Strong has logged. */
+const gymFor = (s, day) => {
+	const l = {};
+	for (const g of Object.values(s.gym ?? {})) if (!g.gone && g.day <= day) l[g.day] = { type: g.name };
+	return Object.keys(l).length ? nextGymDay(l, day) : gymDayFor(day);
+};
+/** `s` without today's own practice, `full` with everything: today's lesson does not change while it is being done, a workout in Strong today does change it. */
+function loadOn(by, s, full, day) {
+	const worked = /* @__PURE__ */ new Map(), strongToday = /* @__PURE__ */ new Set();
+	const note = (c, d, strong) => {
+		const w = worked.get(c);
+		if (!w || d > w.day) worked.set(c, {
+			day: d,
+			strong
+		});
+	};
+	for (const [d, l] of Object.entries(s.practice)) for (const [id, x] of Object.entries(l)) if (x.done && by.has(id)) note(categoryOf(by.get(id)), d, false);
+	for (const g of Object.values(full.gym ?? {})) {
+		if (g.gone || g.day > day) continue;
+		for (const id of Object.keys(g.skills)) {
+			if (by.has(id)) note(categoryOf(by.get(id)), g.day, true);
+			if (g.day === day) strongToday.add(id);
+		}
+		for (const c of gymAvoid(g.name)) note(c, g.day, true);
+	}
+	return {
+		worked,
+		strongToday,
+		trainedToday: Object.values(full.gym ?? {}).some((g) => !g.gone && g.day === day)
+	};
+}
+const REVIEW$1 = "2027-05-31";
+const BEGAN$1 = "2027-01-01";
+const DAY$1 = 864e5, isDay$1 = (x) => typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) && Number.isFinite(Date.parse(x + "T12:00:00Z"));
+const plusDays = (day, n) => new Date(Date.parse(day + "T12:00:00Z") + n * DAY$1).toISOString().slice(0, 10);
+const daysTo = (a, b) => Math.round((Date.parse(b + "T12:00:00Z") - Date.parse(a + "T12:00:00Z")) / DAY$1);
+const blank$1 = () => ({
+	from: BEGAN$1,
+	by: REVIEW$1,
+	pick: [],
+	at: ""
+});
+const aimOf$1 = (aims, app) => aims?.[app] ?? blank$1();
+/** Fold `aim` rows { app, from, by, pick: JSON string[] }: the latest for an app stands, in whatever order they come. Same object back when nothing changed. */
+function foldAims$1(aims, rows) {
+	let out = aims;
+	for (const r of rows) {
+		const p = r.payload ?? {}, app = p.app;
+		if (r.type !== "aim" || ![
+			"arbor",
+			"strong",
+			"wind",
+			"woodshed"
+		].includes(app) || !isDay$1(p.from) || !isDay$1(p.by) || out[app] && out[app].at >= r.at) continue;
+		let pick = [];
+		try {
+			const l = JSON.parse(String(p.pick ?? "[]"));
+			if (Array.isArray(l)) pick = l.filter((x) => typeof x === "string");
+		} catch {}
+		out = {
+			...out,
+			[app]: {
+				from: p.from,
+				by: p.by,
+				pick,
+				at: r.at
+			}
+		};
+	}
+	return out;
+}
+const monthName = (day) => (/* @__PURE__ */ new Date(day + "T12:00:00Z")).toLocaleDateString("en", {
+	month: "long",
+	timeZone: "UTC"
+});
+const monthEnd = (day) => {
+	const d = /* @__PURE__ */ new Date(day + "T12:00:00Z");
+	return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0, 12)).toISOString().slice(0, 10);
+};
+/** Two weeks is the least there is between two checks: closer than that, one of them says nothing. */
+const APART = 14;
+/** The baseline by the end of the first month, a check at the end of each one after it, and the retest on the day itself. */
+function checkpoints(a) {
+	const out = [];
+	for (let d = monthEnd(a.from); daysTo(d, a.by) >= APART; d = monthEnd(plusDays(d, 1))) if (daysTo(a.from, d) >= APART) out.push({
+		day: d,
+		kind: out.length ? "check" : "baseline",
+		name: monthName(d)
+	});
+	return [...out, {
+		day: a.by,
+		kind: "retest",
+		name: monthName(a.by)
+	}];
+}
+/** The one coming up, or null once the date has passed. */
+const nextCheck = (a, day) => checkpoints(a).find((c) => c.day >= day) ?? null;
+const MEASURE_BY_ID = new Map([
+	{
+		id: "pancake-chest",
+		name: "Pancake reach",
+		says: (n) => n <= 0 ? "Breastbone on the floor" : `Breastbone ${n} cm from the floor`,
+		better: "down",
+		goal: 0,
+		noise: 2,
+		max: 80,
+		rate: [.5, .85],
+		how: [
+			"Sit with your legs wide, knees and toes up.",
+			"Fold with a flat back until it is a clear, easy stretch. Breathe out and stay.",
+			"Measure straight up from the floor to your breastbone. Do not bounce for more."
+		],
+		same: "Seat height, and heel to heel distance"
+	},
+	{
+		id: "pike-reach",
+		name: "Standing reach",
+		says: (n) => n < 0 ? `Fingertips ${-n} cm below your soles` : n === 0 ? "Fingertips level with your soles" : `Fingertips ${n} cm short of your soles`,
+		better: "down",
+		goal: -12,
+		noise: 2,
+		max: 60,
+		rate: [.5, .8],
+		how: [
+			"Stand on a step that does not move, feet together, knees straight.",
+			"Fold slowly, breathe out, and let the arms hang.",
+			"Measure from your fingertips to the level of your soles. Below them is a minus number."
+		],
+		same: "Bare feet, knees straight"
+	},
+	{
+		id: "split-front",
+		name: "Front split height",
+		says: (n) => n <= 0 ? "Front thigh on the floor" : `${n} cm of books under the front thigh`,
+		better: "down",
+		goal: 0,
+		sides: true,
+		noise: 2,
+		max: 80,
+		rate: [.6, 1],
+		how: [
+			"Slide into a front split over a stack of books, hands on two chairs.",
+			"Lower until the books carry you just under the front thigh, hips square, breathing easily.",
+			"Measure the stack."
+		],
+		same: "Back knee down or up, and the same trousers and floor"
+	},
+	{
+		id: "split-wall",
+		name: "Wall straddle width",
+		says: (n) => `Heels ${n} cm apart`,
+		better: "up",
+		goal: null,
+		noise: 4,
+		max: 260,
+		rate: [1, 1.7],
+		how: [
+			"Lie on your back with your seat against a wall and your legs up it.",
+			"Let both legs fall open, knees straight, for one minute. Only gravity pulls.",
+			"Measure along the wall from heel to heel."
+		],
+		same: "Seat touching the wall, and a full minute"
+	},
+	{
+		id: "overhead-wrist",
+		name: "Overhead reach",
+		says: (n) => n <= 0 ? "Wrists on the floor overhead" : `Wrists ${n} cm off the floor overhead`,
+		better: "down",
+		goal: 0,
+		noise: 1,
+		max: 50,
+		rate: [.25, .4],
+		how: [
+			"Lie on your back, knees bent, lower back flat on the floor.",
+			"Straight arms beside your ears, palms up. Let them sink without the ribs lifting.",
+			"Measure from the floor to the higher wrist."
+		],
+		same: "Lower back stays flat"
+	}
+].map((m) => [m.id, m]));
+const LOADED = {
+	skill: "hamstring-loaded-pike",
+	role: "strong",
+	sets: 2,
+	reps: 6,
+	how: "Roll down for four counts, wait for two at the bottom, roll up for four. Up to five kilos.",
+	easier: "No weight, and only as low as your shins."
+};
+const COUCH = {
+	skill: "couch-stretch",
+	role: "open",
+	sets: 2,
+	sec: 45,
+	sides: true,
+	how: "Back shin up a wall or a sofa, front foot down. Squeeze the back glute before you lean anywhere.",
+	easier: "Back knee on a cushion, a hand’s length further from the wall."
+};
+const SLIDES = {
+	skill: "front-split-strength",
+	role: "strong",
+	sets: 2,
+	reps: 5,
+	sides: true,
+	how: "From a half kneel, slide the front heel out for four counts, then drag it back in using the leg, not the hands.",
+	easier: "Hands on two chairs, and half the distance."
+};
+const PATHS$1 = [
+	{
+		id: "pancake",
+		measures: ["pancake-chest", "pike-reach"],
+		load: "legs",
+		prep: "hips",
+		at: [20, 5],
+		levels: [
+			[
+				{
+					skill: "pancake",
+					role: "shape",
+					sets: 3,
+					sec: 45,
+					how: "Sit on something as high as a thick cushion. Hands on the floor in front, tip the hips, keep the back flat.",
+					easier: "Sit higher, and rest your forearms on a chair."
+				},
+				LOADED,
+				{
+					skill: "touching-toes",
+					role: "open",
+					sets: 2,
+					sec: 45,
+					how: "Hands on a chair or a step, knees straight, weight in the front of the feet.",
+					easier: "Bend one knee, then swap half way."
+				}
+			],
+			[
+				{
+					skill: "pancake",
+					role: "shape",
+					sets: 3,
+					sec: 60,
+					how: "Sit on a folded towel. Walk the hands out, pull yourself forward with the hips for five seconds, then ease a little further.",
+					easier: "Sit higher and stop at your forearms."
+				},
+				LOADED,
+				{
+					skill: "lsit-compression",
+					role: "strong",
+					sets: 3,
+					reps: 8,
+					how: "Sit tall, hands beside your knees. Lift both heels, one count up there, lower quietly.",
+					easier: "One leg at a time."
+				}
+			],
+			[
+				{
+					skill: "pancake",
+					role: "shape",
+					sets: 3,
+					sec: 60,
+					how: "Flat on the floor. Chest first, not the head. Last ten seconds: lift the chest a finger’s width and lower it again.",
+					easier: "A folded towel under you."
+				},
+				{
+					...LOADED,
+					sets: 3
+				},
+				{
+					skill: "pike-compression-stretch",
+					role: "open",
+					sets: 2,
+					sec: 45,
+					how: "Legs together. Belly to the thighs, then the chest. Knees stay straight.",
+					easier: "A strap round the feet."
+				}
+			]
+		]
+	},
+	{
+		id: "front-split",
+		measures: ["split-front"],
+		load: "legs",
+		prep: "hips",
+		at: [20, 5],
+		levels: [
+			[
+				COUCH,
+				SLIDES,
+				LOADED,
+				{
+					skill: "touching-toes",
+					role: "open",
+					sets: 2,
+					sec: 45,
+					how: "Hands on a chair or a step, knees straight, weight in the front of the feet.",
+					easier: "Bend one knee, then swap half way."
+				}
+			],
+			[
+				{
+					skill: "front-split",
+					role: "shape",
+					sets: 2,
+					sec: 45,
+					sides: true,
+					how: "Books under the front thigh carry you. Hips face forward, back leg long, hands on two chairs.",
+					easier: "One more book."
+				},
+				SLIDES,
+				COUCH
+			],
+			[
+				{
+					skill: "front-split",
+					role: "shape",
+					sets: 2,
+					sec: 60,
+					sides: true,
+					how: "As few books as let you breathe slowly. Last ten seconds: press both legs into the floor.",
+					easier: "One more book."
+				},
+				{
+					...SLIDES,
+					sets: 3
+				},
+				{
+					...COUCH,
+					sets: 1
+				}
+			]
+		]
+	},
+	{
+		id: "middle-split",
+		measures: ["split-wall"],
+		load: "legs",
+		prep: "hips",
+		at: null,
+		levels: [
+			[
+				{
+					skill: "middle-split",
+					role: "shape",
+					sets: 2,
+					sec: 60,
+					how: "On your back, seat against a wall, legs falling open. Only their weight pulls.",
+					easier: "A cushion under each knee, or your hands holding the thighs."
+				},
+				{
+					skill: "cossack-squat",
+					role: "strong",
+					sets: 2,
+					reps: 5,
+					sides: true,
+					how: "Slow, from side to side. Three counts down, one there, up.",
+					easier: "Hold a door frame and go half as deep."
+				},
+				{
+					skill: "hip-rotation",
+					role: "open",
+					sets: 2,
+					sec: 45,
+					sides: true,
+					how: "Sit with one leg folded in front and one to the side. Tall chest, lean over the front shin.",
+					easier: "Sit on a cushion."
+				}
+			],
+			[
+				{
+					skill: "middle-split",
+					role: "shape",
+					sets: 3,
+					sec: 60,
+					how: "On your forearms, knees wide on something soft, shins turned out. Rock back until it is a clear stretch.",
+					easier: "Back to the wall, on your back."
+				},
+				{
+					skill: "middle-split-strength",
+					role: "strong",
+					sets: 3,
+					sec: 30,
+					how: "Wide stance, toes a little out, sit until the thighs burn. Push the floor apart.",
+					easier: "A little higher, a hand on a chair."
+				},
+				{
+					skill: "cossack-squat",
+					role: "strong",
+					sets: 2,
+					reps: 6,
+					sides: true,
+					how: "Heel down, other leg straight, toes up.",
+					easier: "Hold a door frame."
+				}
+			],
+			[
+				{
+					skill: "middle-split",
+					role: "shape",
+					sets: 3,
+					sec: 60,
+					how: "Straight legs, forearms or hands on books taking what you need. Hips level with the feet.",
+					easier: "Knees bent, on something soft."
+				},
+				{
+					skill: "middle-split-strength",
+					role: "strong",
+					sets: 3,
+					sec: 40,
+					how: "Wide stance, thighs level with the floor if they get there.",
+					easier: "A little higher."
+				},
+				{
+					skill: "cossack-squat",
+					role: "strong",
+					sets: 3,
+					reps: 6,
+					sides: true,
+					how: "Heel down, other leg straight, toes up.",
+					easier: "Hold a door frame."
+				}
+			]
+		]
+	},
+	{
+		id: "bridge-wheel",
+		measures: ["overhead-wrist"],
+		load: "push",
+		prep: "shoulders",
+		at: [6, 2],
+		levels: [
+			[
+				{
+					skill: "shoulder-flexion",
+					role: "open",
+					sets: 3,
+					sec: 40,
+					how: "Kneel in front of a chair, elbows on the seat, hands together. Sink the chest, ribs pulled in.",
+					easier: "Stand and do it with your hands on a wall."
+				},
+				{
+					skill: "thoracic-extension",
+					role: "strong",
+					sets: 2,
+					reps: 8,
+					how: "Rolled towel across your upper back, hands behind your head. Lean back over it for three counts, come up for two.",
+					easier: "A thinner towel."
+				},
+				{
+					skill: "camel-pose",
+					role: "shape",
+					sets: 2,
+					sec: 20,
+					how: "Kneel tall, hands on your lower back. Lift the chest up and only then back.",
+					easier: "Hold the back of a chair in front of you."
+				}
+			],
+			[
+				{
+					skill: "shoulder-dislocates",
+					role: "strong",
+					sets: 2,
+					reps: 10,
+					how: "A band or a towel, hands wide. Over the head and behind you, arms straight, slowly.",
+					easier: "Hands wider."
+				},
+				{
+					skill: "bridge-prep",
+					role: "shape",
+					sets: 3,
+					sec: 20,
+					how: "Sit, hands behind you, lift the hips until you are a table. Push the chest up.",
+					easier: "Hold for ten, twice as often."
+				},
+				{
+					skill: "shoulder-flexion",
+					role: "open",
+					sets: 2,
+					sec: 45,
+					how: "Elbows on a chair, chest sinking, ribs in.",
+					easier: "Hands on a wall instead."
+				}
+			],
+			[
+				{
+					skill: "bridge-wheel",
+					role: "shape",
+					sets: 3,
+					sec: 15,
+					how: "Feet on a low step. Press up, straighten the arms, push the chest over the hands.",
+					easier: "Head stays on the floor and you only press."
+				},
+				{
+					skill: "bridge-prep",
+					role: "strong",
+					sets: 2,
+					sec: 30,
+					how: "Table, hips high, chest open.",
+					easier: "Bend the elbows a little."
+				},
+				{
+					skill: "shoulder-dislocates",
+					role: "open",
+					sets: 2,
+					reps: 10,
+					how: "Hands a little closer than last month.",
+					easier: "Hands wider."
+				}
+			]
+		]
+	}
+];
+const PATH_BY_ID = new Map(PATHS$1.map((p) => [p.id, p]));
+const isFlex = (goal) => PATH_BY_ID.has(goal);
+new Set(PATHS$1.flatMap((p) => p.levels.flatMap((l) => l.map((d) => d.skill))));
+const TRAINING_EVENTS = [
+	"skill",
+	"plan",
+	"arbor_goals",
+	"lesson",
+	"workout",
+	"workout_delete",
+	"range",
+	"aim"
+];
+const list = (x) => {
+	try {
+		const l = JSON.parse(String(x));
+		return Array.isArray(l) ? l.filter((v) => typeof v === "string").map(canonicalId) : null;
+	} catch {
+		return null;
+	}
+};
+/** Arbor's own fold, and what the flexibility track and the targets add to it. As order-proof and repeatable as that one. */
+function foldTraining(state, events) {
+	let next = foldArbor(state, events);
+	const set = (x) => {
+		next = {
+			...next,
+			...x
+		};
+	};
+	for (const ev of events) {
+		const p = ev.payload ?? {};
+		if (ev.type === "arbor_goals" && p.flex !== void 0 && (!next.flex || ev.at > next.flex.at)) {
+			const ids = list(p.flex), n = Number(p.flexDays);
+			if (ids) set({ flex: {
+				ids: [...new Set(ids)].filter(isFlex).slice(0, 2),
+				days: n >= 1 && n <= 4 ? Math.round(n) : 2,
+				at: ev.at
+			} });
+		} else if (ev.type === "range" && MEASURE_BY_ID.has(String(p.m))) {
+			const m = String(p.m), key = `${m}|${p.side === "L" || p.side === "R" ? p.side : ""}`;
+			if (typeof p.same === "string") {
+				const had = next.same?.[m];
+				if (!had || ev.at > had.at) set({ same: {
+					...next.same,
+					[m]: {
+						text: p.same.slice(0, 120),
+						at: ev.at
+					}
+				} });
+			}
+			const had = next.ranges?.[key]?.[ev.day], ok = typeof p.cm === "number" && Number.isFinite(p.cm) && Math.abs(p.cm) <= 300;
+			if ((ok || p.gone === true) && (!had || ev.at > had.at)) set({ ranges: {
+				...next.ranges,
+				[key]: {
+					...next.ranges?.[key],
+					[ev.day]: ok ? {
+						cm: Math.round(p.cm * 2) / 2,
+						at: ev.at
+					} : {
+						cm: 0,
+						at: ev.at,
+						gone: true
+					}
+				}
+			} });
+		}
+	}
+	const aims = foldAims$1(next.aims ?? {}, events);
+	if (aims !== (next.aims ?? aims)) set({ aims });
+	else if (!next.aims && Object.keys(aims).length) set({ aims });
+	return next;
+}
+/** The paths chosen. Somebody who picked Pancake before there were two tracks has picked it here. */
+const flexOf = (s) => s.flex ?? {
+	ids: (s.goals?.ids ?? []).filter(isFlex),
+	days: 2
+};
+const skillGoals = (s) => (s.goals?.ids ?? []).filter((id) => !isFlex(id) && GOAL_BY_ID.has(id));
+const hasGoals = (s) => skillGoals(s).length + flexOf(s).ids.length > 0;
+const sidesOf = (m) => m.sides ? ["L", "R"] : [""];
+const readings = (s, m, side = "", upTo) => Object.entries(s.ranges?.[`${m}|${side}`] ?? {}).filter(([d, r]) => !r.gone && (!upTo || d <= upTo)).map(([day, r]) => ({
+	day,
+	cm: r.cm
+})).sort((a, b) => a.day < b.day ? -1 : 1);
+const newest = (s, m, side = "", upTo) => readings(s, m, side, upTo).at(-1);
+/** Days a session of flexibility was finished. */
+const flexDays = (s, goal) => Object.entries(s.lessons ?? {}).filter(([, l]) => Object.values(l).some((x) => x.done && (goal ? x.goal === goal : isFlex(x.goal)))).map(([d]) => d).sort();
+/** How far along a path is: 1 a long way, 2 close, 3 nearly or quite there. Read off the tape measure, the worse side. */
+function levelOf(s, path, day) {
+	const m = MEASURE_BY_ID.get(path.measures[0]), all = sidesOf(m).map((x) => readings(s, m.id, x, day)).filter((l) => l.length);
+	if (!all.length) return 1;
+	if (path.at) {
+		const worst = Math.max(...all.map((l) => l.at(-1).cm));
+		return worst > path.at[0] ? 1 : worst > path.at[1] ? 2 : 3;
+	}
+	const gain = Math.min(...all.map((l) => l.at(-1).cm / l[0].cm));
+	return gain < 1.1 ? 1 : gain < 1.25 ? 2 : 3;
+}
+const LEVEL_NAME = [
+	"",
+	"Opening up",
+	"Getting close",
+	"Finishing"
+];
+const measureDue = (s, path, day) => path.measures.map((id) => MEASURE_BY_ID.get(id)).filter((m) => sidesOf(m).some((x) => {
+	const r = newest(s, m.id, x, day);
+	return !r || daysBetween$2(r.day, day) >= 26;
+}));
+/** Six weeks and three readings with nothing between them but the width of the tape. */
+function flat(s, path, day) {
+	const m = MEASURE_BY_ID.get(path.measures[0]);
+	return sidesOf(m).every((x) => {
+		const l = readings(s, m.id, x, day).slice(-3), a = l[0], b = l.at(-1);
+		return l.length === 3 && daysBetween$2(a.day, b.day) >= 42 && Math.abs(a.cm - b.cm) < m.noise;
+	});
+}
+/** Days between two sessions of it, for so many a week. */
+const gapFor = (days) => Math.max(1, Math.floor(7 / days));
+function flexDue(s, day) {
+	const last = flexDays(s).filter((d) => d < day).at(-1);
+	return flexOf(s).ids.length > 0 && (!last || daysBetween$2(last, day) >= gapFor(flexOf(s).days));
+}
+const secondsOf = (d, sets) => sets * ((d.sec ?? (d.reps ?? 0) * 8) * (d.sides ? 2 : 1) + 20);
+/** One session. `because`: why it is this and not a skill, when something chose it over one. */
+function buildFlex(skills, full, ask, gym, because, skipped = []) {
+	const { day } = ask, by = new Map(skills.map((k) => [k.id, k]));
+	const ids = ask.goal ? [ask.goal] : flexOf(full).ids, place = isPlace(ask.place) ? ask.place : full.goals?.place ?? "home", want = ask.minutes ?? full.goals?.minutes ?? 20;
+	const s = {
+		...full,
+		practice: Object.fromEntries(Object.entries(full.practice).filter(([d]) => d < day))
+	}, load = loadOn(by, s, full, day);
+	const not = new Set(ask.not ?? []);
+	/** Why a path should be easy today, or nothing. */
+	const tired = (p) => {
+		const w = load.worked.get(p.load), what = p.load === "legs" ? "legs" : "shoulders";
+		if (w?.strong && w.day === day) return `Strong worked your ${what} today`;
+		if (p.load === "legs" && w?.strong && daysBetween$2(w.day, day) === 1) return `Strong worked your ${what} yesterday`;
+		return !load.trainedToday && gym.avoid.includes(p.load) ? `${gym.name} is next in Strong` : "";
+	};
+	const open = ids.map((id) => PATH_BY_ID.get(id)).filter((p) => Boolean(p)).map((p, order) => ({
+		p,
+		order,
+		last: flexDays(full, p.id).filter((d) => d < day).at(-1) ?? "",
+		tired: tired(p)
+	})).filter((x) => !not.has(x.p.id)).sort((a, b) => Number(Boolean(a.tired)) - Number(Boolean(b.tired)) || (a.last < b.last ? -1 : a.last > b.last ? 1 : a.order - b.order)), main = open[0];
+	if (!main) return null;
+	const { p } = main, lv = levelOf(s, p, day), goal = by.get(p.id);
+	const hard = standing(goal, full, day).days.filter((d) => d.day < day && d.q).slice(-2), rough = hard.length === 2 && hard.every((d) => d.q === "miss");
+	const gentle = main.tired || (rough ? "The last two were hard going" : ""), still = !gentle && flat(s, p, day);
+	const parts = [], prep = want <= 10 ? 2 : 3;
+	parts.push({
+		kind: "prep",
+		prep: p.prep,
+		minutes: prep,
+		sets: 1,
+		target: null,
+		rest: 0,
+		why: "Warm first. Cold is when stretching goes wrong."
+	});
+	let left = want - prep;
+	const due = gentle ? [] : measureDue(s, p, day);
+	for (const m of due) if (left >= 6) {
+		parts.push({
+			kind: "measure",
+			measure: m.id,
+			minutes: 2,
+			sets: 1,
+			target: null,
+			rest: 0,
+			why: newest(s, m.id, sidesOf(m)[0], day) ? "A month since the last one." : "Where you start from."
+		});
+		left -= 2;
+	}
+	const add = (level, drills) => {
+		for (const d of drills.filter((x) => !gentle || x.role !== "strong").sort((a, b) => rank(a) - rank(b))) {
+			if (parts.some((x) => x.skill === d.skill)) continue;
+			const sec = d.sec && gentle ? Math.min(d.sec, 30) : d.sec;
+			let sets = Math.max(1, d.sets + (still ? d.role === "strong" ? 1 : d.role === "open" ? -1 : 0 : 0));
+			while (sets > 1 && secondsOf({
+				...d,
+				sec
+			}, sets) / 60 > left + .5) sets--;
+			const minutes = Math.max(1, Math.round(secondsOf({
+				...d,
+				sec
+			}, sets) / 60));
+			if (minutes > left) continue;
+			parts.push({
+				kind: "stretch",
+				skill: d.skill,
+				role: d.role,
+				level,
+				minutes,
+				sets,
+				target: d.reps ?? sec ?? null,
+				unit: d.reps ? "reps" : "sec",
+				...d.sides ? { sides: 2 } : {},
+				rest: 20,
+				why: ROLE_WHY[d.role],
+				how: d.how,
+				easier: d.easier
+			});
+			left -= minutes;
+		}
+	};
+	add(lv, [...p.levels[lv - 1]]);
+	const second = open[1];
+	if (second && !second.tired && left >= 8) {
+		const l2 = levelOf(s, second.p, day);
+		add(l2, second.p.levels[l2 - 1].filter((d) => d.role !== "open"));
+	}
+	if (!parts.some((x) => x.kind === "stretch")) return null;
+	const m0 = MEASURE_BY_ID.get(p.measures[0]);
+	if (m0.goal !== null && lv === 3 && sidesOf(m0).every((x) => {
+		const r = newest(s, m0.id, x, day);
+		return r && r.cm <= m0.goal + m0.noise;
+	}) && !gentle && left >= 2 && goal.unit && goal.t) {
+		const sec = standing(goal, s, day).next ?? goal.t[2];
+		parts.push({
+			kind: "check",
+			skill: goal.id,
+			minutes: 2,
+			sets: 1,
+			target: sec,
+			rest: 0,
+			why: `The tape says you are there. The next mark is ${sec} seconds.`
+		});
+	}
+	const lines = [because, gentle ? `${gentle}, so nothing heavy and shorter holds.` : still ? "No change in six weeks, so more strong work and less hanging about." : because ? "" : due.length ? "Measure first, then the work." : WHY[p.id]];
+	return {
+		track: "flex",
+		goal: p.id,
+		stage: LEVEL_NAME[lv],
+		focus: p.id,
+		why: lines.filter(Boolean).join(" "),
+		minutes: parts.reduce((n, x) => n + x.minutes, 0),
+		place,
+		parts,
+		skipped,
+		...gentle ? { light: true } : {}
+	};
+}
+const rank = (d) => ({
+	shape: 0,
+	strong: 1,
+	open: 2
+})[d.role];
+const ROLE_WHY = {
+	open: "Makes room.",
+	strong: "So the range is yours, not borrowed.",
+	shape: "The position itself, with as much help as it needs."
+};
+const WHY = {
+	pancake: "It opens the L-sit and the press to handstand.",
+	"front-split": "Long hip flexors and hamstrings, each side by itself.",
+	"middle-split": "Inner thighs that are long and strong.",
+	"bridge-wheel": "Open shoulders make a straight handstand."
+};
 const LONG_AWAY = 45;
 const STRENGTH$1 = [
 	"push",
@@ -30827,10 +31776,47 @@ const worthTesting = (skill, st, day) => {
 	if (!st.now) return st.days.length >= 2;
 	return st.next !== null && st.now >= st.next * .85 && (!tested || daysBetween$2(tested.day, day) >= 3) || !tested || daysBetween$2(tested.day, day) >= 14;
 };
+/** What to practise while a goal waits, on the floor and without tiring what the gym needs: the range and the joints that goal asks for. Never a random stretch. */
+const RELATED = {
+	handstand: [
+		["shoulder-flexion", "Open shoulders are what make the line straight."],
+		["joint-prep-wrists", "Wrists that can take your weight."],
+		["thoracic-extension", "An upper back that moves, so the lower one does not have to."]
+	],
+	lsit: [["hamstring-loaded-pike", "Longer hamstrings let the legs come up straight."], ["joint-prep-wrists", "Your hands carry all of you in this one."]],
+	"pistol-squat": [["ankle-dorsiflexion", "The heel stays down only as far as the ankle bends."], ["hip-rotation", "Room at the bottom."]],
+	"muscle-up": [["shoulder-flexion", "A long hang is where the pull starts."], ["thoracic-extension", "The chest has to come over the bar."]],
+	"full-fl": [["thoracic-extension", "It lets the shoulder blades sit back."], ["hamstring-loaded-pike", "Straight legs stay up more easily when they are long."]],
+	"full-planche": [["joint-prep-wrists", "The lean is on your wrists."], ["thoracic-extension", "Looser before it is asked to round."]],
+	"elbow-lever": [["joint-prep-wrists", "Your wrists hold the whole lever."]],
+	"full-bl": [["thoracic-extension", "Shoulders behind you need an upper back that moves."], ["shoulder-flexion", "Both ends of the shoulder, not one."]],
+	"one-arm-pushup": [["joint-prep-wrists", "One wrist, twice the load."], ["thoracic-extension", "So the shoulder blade can sit flat."]]
+};
+/**
+* Today's lesson. With both tracks chosen, flexibility has its own days in the week and keeps them; on the others it is the skills, and when those
+* are all resting the time goes to flexibility early instead of to something unrelated. It always says why.
+*/
 function buildLesson(skills, full, ask) {
+	const gym = ask.gym ?? gymFor(full, ask.day);
+	if (ask.goal) return isFlex(ask.goal) ? buildFlex(skills, full, ask, gym) : buildSkills(skills, full, ask);
+	const own = skillGoals(full).length > 0, flex = flexOf(full), both = own && flex.ids.length > 0;
+	if (ask.track === "flex" || !own) return flex.ids.length ? buildFlex(skills, full, ask, gym) : null;
+	if (ask.track === "skills" || !both) return buildSkills(skills, full, ask);
+	const skill = buildSkills(skills, full, ask);
+	if (flexDue(full, ask.day)) {
+		const f = buildFlex(skills, full, ask, gym, `One of your ${flex.days === 1 ? "weekly flexibility day" : `${flex.days} flexibility days a week`}.`.replace("One of your weekly", "Your weekly"), skill?.skipped);
+		if (f && !(f.light && skill && !skill.light && (!flexDays(full).length || !flexDue(full, dayBefore(ask.day))))) return f;
+	}
+	if (skill && !skill.light) return skill;
+	const first = skill?.skipped[0], f = buildFlex(skills, full, ask, gym, first ? `${SKILL_NAME(skills, first.skill)} waits: ${first.why.charAt(0).toLowerCase()}${first.why.slice(1)} So flexibility comes early.` : "Your skills are resting, so flexibility comes early.", skill?.skipped);
+	return f && !f.light ? f : skill ?? f;
+}
+const dayBefore = (day) => (/* @__PURE__ */ new Date(Date.parse(day + "T12:00:00Z") - 864e5)).toISOString().slice(0, 10);
+const SKILL_NAME = (skills, id) => index(skills).get(id)?.name ?? id;
+function buildSkills(skills, full, ask) {
 	const { day } = ask;
 	const place = ask.place ?? full.goals?.place ?? "home", want = ask.minutes ?? full.goals?.minutes ?? 20;
-	const ids = (ask.goal ? [ask.goal] : full.goals?.ids ?? []).filter((id) => GOAL_BY_ID.has(id));
+	const ids = (ask.goal ? [ask.goal] : skillGoals(full)).filter((id) => GOAL_BY_ID.has(id));
 	if (!ids.length) return null;
 	const s = {
 		...full,
@@ -30843,25 +31829,7 @@ function buildLesson(skills, full, ask) {
 	const away = lastAny ? daysBetween$2(lastAny, day) : 0, back = away >= 14;
 	const ease = away >= LONG_AWAY ? .5 : back ? .7 : 1;
 	const minutes = away >= LONG_AWAY && !ask.minutes ? Math.min(want, 20) : want;
-	const worked = /* @__PURE__ */ new Map();
-	const note = (c, d, strong) => {
-		const w = worked.get(c);
-		if (!w || d > w.day) worked.set(c, {
-			day: d,
-			strong
-		});
-	};
-	for (const [d, l] of Object.entries(s.practice)) for (const [id, x] of Object.entries(l)) if (x.done && by.has(id)) note(categoryOf(by.get(id)), d, false);
-	const strongToday = /* @__PURE__ */ new Set();
-	for (const g of Object.values(full.gym ?? {})) {
-		if (g.gone || g.day > day) continue;
-		for (const id of Object.keys(g.skills)) {
-			if (by.has(id)) note(categoryOf(by.get(id)), g.day, true);
-			if (g.day === day) strongToday.add(id);
-		}
-		for (const c of gymAvoid(g.name)) note(c, g.day, true);
-	}
-	const trainedToday = [...worked.values()].some((w) => w.strong && w.day === day);
+	const { worked, strongToday, trainedToday } = loadOn(by, s, full, day);
 	const skipped = [];
 	const open = [];
 	const seen = /* @__PURE__ */ new Set();
@@ -30918,21 +31886,33 @@ function buildLesson(skills, full, ask) {
 			review = true;
 		}
 	}
-	let light = false;
+	let light = false, aside = "";
 	if (!main && !ask.goal) {
-		const easy = GOAL_LIST.filter((g) => !ids.includes(g.id)).map((g) => courseOf(skills, s, g.id, day)).filter((x) => Boolean(x)).flatMap((course) => course.next.map((step) => ({
-			step,
-			course,
-			order: 0,
-			goalLast: ""
-		}))).filter((x) => [
-			"mobility",
-			"balance",
-			"core"
-		].includes(categoryOf(x.step.skill)) && fits(x.step.skill, place) && !not.has(x.step.skill.id) && !strongToday.has(x.step.skill.id) && !gym.avoid.includes(categoryOf(x.step.skill))).sort((x, y) => ((x.step.s.last ?? "") < (y.step.s.last ?? "") ? -1 : (x.step.s.last ?? "") > (y.step.s.last ?? "") ? 1 : 0) || (categoryOf(x.step.skill) === "mobility" ? 0 : 1) - (categoryOf(y.step.skill) === "mobility" ? 0 : 1));
-		if (easy[0]) {
-			main = easy[0];
+		const near = courses.flatMap((course, order) => (RELATED[course.goal.id] ?? []).flatMap(([id, why]) => {
+			const skill = by.get(id), c = skill && categoryOf(skill);
+			if (!skill || !c || !fits(skill, place) || not.has(id) || strongToday.has(id) || place !== "gym" && !trainedToday && gym.avoid.includes(c)) return [];
+			return [{
+				why,
+				c: {
+					step: {
+						skill,
+						stage: course.stage.name,
+						s: standing(skill, s, day),
+						cleared: false,
+						ready: true,
+						needs: []
+					},
+					course,
+					order,
+					goalLast: ""
+				}
+			}];
+		})).sort((x, y) => ((x.c.step.s.last ?? "") < (y.c.step.s.last ?? "") ? -1 : (x.c.step.s.last ?? "") > (y.c.step.s.last ?? "") ? 1 : 0) || x.c.order - y.c.order);
+		if (near[0]) {
+			main = near[0].c;
 			light = true;
+			const w = skipped[0];
+			aside = `${w ? `${SKILL_NAME(skills, w.skill)} waits. ${w.why} ` : ""}For your ${main.course.goal.name.toLowerCase()} meanwhile: ${near[0].why.charAt(0).toLowerCase()}${near[0].why.slice(1)}`;
 		}
 	}
 	if (!main) return null;
@@ -30950,7 +31930,8 @@ function buildLesson(skills, full, ask) {
 		why: "Get the joints ready."
 	});
 	left -= prep;
-	const testMin = (worthTesting(k, st, day) || review) && k.unit ? 2 : 0;
+	const check = nextCheck(aimOf$1(full.aims, "arbor"), day), tested = st.days.filter((d) => d.test).at(-1)?.day;
+	const testMin = (worthTesting(k, st, day) || review || Boolean(k.unit && st.days.length && !stuckOn(st) && check && daysBetween$2(day, check.day) <= 7 && (!tested || daysBetween$2(tested, day) >= 10))) && k.unit ? 2 : 0;
 	const others = light ? [] : open.filter((x) => x !== main && x.step.skill.id !== k.id && categoryOf(x.step.skill) !== c);
 	const keep = !review && !light ? stale.find((x) => x.step.skill.id !== k.id && categoryOf(x.step.skill) !== c) : void 0;
 	const focusMin = Math.min(minutes >= 45 ? 15 : minutes >= 30 ? 12 : minutes >= 20 ? 10 : left - testMin, left - testMin);
@@ -30989,6 +31970,7 @@ function buildLesson(skills, full, ask) {
 		if (more > 0) Object.assign(focusPart, partFor(focusPart.kind, k, st, focusPart.minutes + more, ease, focusPart.why));
 	}
 	return {
+		track: "skills",
 		goal: main.course.goal.id,
 		stage: main.step.stage,
 		focus: k.id,
@@ -31003,7 +31985,7 @@ function buildLesson(skills, full, ask) {
 	};
 	function whyThis(m, isReview, isBack, gone) {
 		const g = m.course.goal.name.toLowerCase();
-		if (light) return "Your goals are resting today. This keeps you moving.";
+		if (light) return aside;
 		if (m.easier) return `${by.get(m.easier).name} was too hard twice running. Do this once, then go back to it.`;
 		if (isBack && !isReview) return `${gone} days away, so today is lighter.`;
 		if (isReview) return isBack ? `${gone} days away. See what stayed before adding anything.` : "You had this. See where it stands now.";
@@ -31013,27 +31995,20 @@ function buildLesson(skills, full, ask) {
 		return `A step towards ${g}.`;
 	}
 }
-const gymAvoid = (name) => GYM_WEEK.find((g) => g.name === name)?.avoid ?? [];
-/** The session that comes next in the split, from the workouts Strong has logged. */
-const gymFor = (s, day) => {
-	const l = {};
-	for (const g of Object.values(s.gym ?? {})) if (!g.gone && g.day <= day) l[g.day] = { type: g.name };
-	return Object.keys(l).length ? nextGymDay(l, day) : gymDayFor(day);
-};
 /** The day's plan, for the apps that show a list: the lesson's skills, and one drill for the gym if a goal needs the gym. */
 function goalPlan(skills, s, day, gym) {
-	if (!s.goals?.ids.length) return null;
+	if (!hasGoals(s)) return null;
 	const l = buildLesson(skills, s, {
 		day,
 		...gym ? { gym } : {}
 	});
 	const morning = [...new Set((l?.parts ?? []).map((p) => p.skill).filter((x) => Boolean(x)))];
 	const by = index(skills), at = gym ?? gymFor(s, day);
-	const drill = (buildLesson(skills, s, {
+	const drill = ((skillGoals(s).length ? buildSkills(skills, s, {
 		day,
 		place: "gym",
 		gym: at
-	})?.parts ?? []).map((p) => p.skill).find((id) => id && !morning.includes(id) && placeOf(by.get(id)) === "gym" && at.addon.includes(categoryOf(by.get(id))));
+	}) : null)?.parts ?? []).map((p) => p.skill).find((id) => id && !morning.includes(id) && placeOf(by.get(id)) === "gym" && at.addon.includes(categoryOf(by.get(id))));
 	return {
 		morning,
 		gym: drill ? [drill] : []
@@ -40566,6 +41541,103 @@ const ITEMS = assembled.map((it) => {
 });
 const ITEM_BY_ID = new Map(ITEMS.map((it) => [it.id, it]));
 ITEMS.filter((it) => it.kind === "song");
+const REVIEW = "2027-05-31";
+const BEGAN = "2027-01-01", isDay = (x) => typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) && Number.isFinite(Date.parse(x + "T12:00:00Z"));
+const blank = () => ({
+	from: BEGAN,
+	by: REVIEW,
+	pick: [],
+	at: ""
+});
+const aimOf = (aims, app) => aims?.[app] ?? blank();
+/** Fold `aim` rows { app, from, by, pick: JSON string[] }: the latest for an app stands, in whatever order they come. Same object back when nothing changed. */
+function foldAims(aims, rows) {
+	let out = aims;
+	for (const r of rows) {
+		const p = r.payload ?? {}, app = p.app;
+		if (r.type !== "aim" || ![
+			"arbor",
+			"strong",
+			"wind",
+			"woodshed"
+		].includes(app) || !isDay(p.from) || !isDay(p.by) || out[app] && out[app].at >= r.at) continue;
+		let pick = [];
+		try {
+			const l = JSON.parse(String(p.pick ?? "[]"));
+			if (Array.isArray(l)) pick = l.filter((x) => typeof x === "string");
+		} catch {}
+		out = {
+			...out,
+			[app]: {
+				from: p.from,
+				by: p.by,
+				pick,
+				at: r.at
+			}
+		};
+	}
+	return out;
+}
+//#endregion
+//#region src/woodshed-core/joins.ts
+const JOIN = "join:";
+/** Clean days that make a join yours: it is short, and both sides are known already. */
+const OWN = 2;
+function join(a, b) {
+	const near = a.src && b.src && a.src.song === b.src.song && a.src.track === b.src.track && b.src.from === a.src.to + 1;
+	if (!near && !(a.tab?.length && b.tab?.length) && b.videoStart === void 0) return null;
+	const target = a.target && b.target ? Math.min(a.target, b.target) : void 0, short = (n) => n.split(" · ").at(-1);
+	return {
+		id: JOIN + b.id,
+		name: `Join: ${short(a.name)} into ${short(b.name)}`,
+		lane: "songs",
+		fret: b.fret,
+		kind: "phrase",
+		part: b.part,
+		collection: b.collection,
+		req: [a.id, b.id],
+		mins: 3,
+		own: OWN,
+		...target ? {
+			start: Math.round(target * .7),
+			target
+		} : {},
+		why: "You have both sides. The gap between them is where a piece stops.",
+		how: [
+			"Play only the end of the first and the start of the second, round and round.",
+			"Look at where the hand has to be next before the last note is over.",
+			target ? "Keep the click going through the join. Slower is fine, stopping is not." : "Do not stop between the two. Slower is fine."
+		],
+		...near ? { src: {
+			...b.src,
+			from: a.src.to,
+			to: b.src.from
+		} } : a.tab && b.tab ? { tab: [a.tab.at(-1), b.tab[0]] } : {
+			videoStart: Math.max(0, b.videoStart - 6),
+			videoEnd: b.videoStart + 8
+		},
+		tuning: b.tuning,
+		practiceTuning: b.practiceTuning,
+		gear: b.gear,
+		amp: b.amp,
+		time: b.time,
+		inferred: b.inferred
+	};
+}
+const cache = /* @__PURE__ */ new WeakMap();
+/** The joins of each song part, by the part's id. */
+function joinsOf(items) {
+	let m = cache.get(items);
+	if (m) return m;
+	m = /* @__PURE__ */ new Map();
+	for (const song of items) if (song.kind === "song") {
+		const l = items.filter((x) => x.part === song.id), j = l.slice(1).flatMap((b, i) => join(l[i], b) ?? []);
+		if (j.length) m.set(song.id, j);
+	}
+	cache.set(items, m);
+	return m;
+}
+const rankIn = (it, s) => rankOf(it, statsOf(it, s));
 //#endregion
 //#region src/woodshed-core/coach.ts
 /** technique drills in rotation at once */
@@ -40595,9 +41667,15 @@ const isSong = (it) => it.lane === "songs";
 const partOf = (it) => it.part ?? it.id;
 /** Parked directly, or a phrase of a parked part. */
 const benched = (it, s) => isParked(s, it.id) || Boolean(it.part && isParked(s, it.part));
-/** The song parts being learned right now: the first few in course order that are not owned yet. */
+/** The part picked for the season, while there is something left in it to learn. */
+const picked = (items, s, v) => {
+	const id = aimOf(s.aims, "woodshed").pick[0];
+	return items.find((it) => it.id === id && it.kind === "song" && (v.rank.get(it.id) ?? 0) < 3 && !isParked(s, it.id));
+};
+/** The song parts being learned right now: the one picked for the season, then the first few in course order that are not owned yet. */
 function partsInPlay(items, s, v = analyse(items, s)) {
-	return items.filter((it) => it.kind === "song" && (v.rank.get(it.id) ?? 0) < 3 && !isParked(s, it.id)).slice(0, PARTS_IN_PLAY).map((it) => it.id);
+	const own = picked(items, s, v);
+	return [...own ? [own] : [], ...items.filter((it) => it !== own)].filter((it) => it.kind === "song" && (v.rank.get(it.id) ?? 0) < 3 && !isParked(s, it.id)).slice(0, PARTS_IN_PLAY).map((it) => it.id);
 }
 /**
 * What is in rotation: the first few open, un-owned items in course order
@@ -40607,13 +41685,26 @@ function partsInPlay(items, s, v = analyse(items, s)) {
 */
 function rotation(items, s) {
 	const v = analyse(items, s);
-	const playing = new Set(partsInPlay(items, s, v));
+	const parts = partsInPlay(items, s, v), playing = new Set(parts), own = picked(items, s, v);
 	const open = items.filter((it) => (v.rank.get(it.id) ?? 0) < 3 && !benched(it, s) && unlocked(it, v));
-	const drills = open.filter((it) => !isSong(it));
-	const phrases = open.filter((it) => isSong(it) && playing.has(partOf(it)));
+	const needs = own ? needed(items, own.id) : /* @__PURE__ */ new Set(), first = (it) => needs.has(it.id) && (v.rank.get(it.id) ?? 0) < 2 ? 0 : 1;
+	const drills = open.filter((it) => !isSong(it)).sort((a, b) => first(a) - first(b));
+	const at = (it) => own && partOf(it) === own.id ? 0 : 1;
+	const phrases = [...parts.flatMap((id) => (v.rank.get(id) ?? 0) >= 1 ? [] : (joinsOf(items).get(id) ?? []).filter((j) => j.req.every((q) => (v.rank.get(q) ?? 0) >= 2) && rankIn(j, s) < 3)), ...open.filter((it) => isSong(it) && playing.has(partOf(it)))].sort((a, b) => at(a) - at(b));
 	const nPhrases = Math.min(phrases.length, PHRASE_SLOTS + Math.max(0, DRILL_SLOTS - drills.length));
 	const nDrills = Math.min(drills.length, 5 - nPhrases);
 	return [...drills.slice(0, nDrills), ...phrases.slice(0, nPhrases)];
+}
+/** Everything an item builds on, all the way down. */
+function needed(items, id) {
+	const by = new Map(items.map((it) => [it.id, it])), out = /* @__PURE__ */ new Set(), walk = (x) => {
+		for (const r of by.get(x)?.req ?? []) if (!out.has(r)) {
+			out.add(r);
+			walk(r);
+		}
+	};
+	walk(id);
+	return out;
 }
 /** Days to wait before an owned item comes back: 2, 4, 8, 16, then monthly. */
 const reviewGap = (st) => Math.min(REVIEW_MAX_DAYS, 2 * 2 ** st.reviews);
@@ -40652,6 +41743,50 @@ function planFor(items, s, day) {
 		frozen: false
 	};
 }
+const ALL_JOINS = [...joinsOf(ITEMS).values()].flat();
+const JOIN_BY_ID = new Map(ALL_JOINS.map((j) => [j.id, j]));
+/** An item of the course, or a join between two of them. */
+const findItem = (id) => ITEM_BY_ID.get(id) ?? JOIN_BY_ID.get(id);
+const SEASON_EVENTS = [
+	"guitar",
+	"guitar_plan",
+	"guitar_short",
+	"aim"
+];
+function foldSeason(state, events) {
+	let next = foldShed(state, events);
+	if (next !== state) next = {
+		...next,
+		...state.aims ? { aims: state.aims } : {},
+		...state.short ? { short: state.short } : {}
+	};
+	for (const ev of events) {
+		if (ev.type !== "guitar_short" || next.short?.[ev.day] && next.short[ev.day].at >= ev.at) continue;
+		try {
+			const l = JSON.parse(String(ev.payload?.items ?? ""));
+			if (Array.isArray(l)) next = {
+				...next,
+				short: {
+					...next.short,
+					[ev.day]: {
+						items: l.filter((x) => typeof x === "string"),
+						at: ev.at
+					}
+				}
+			};
+		} catch {}
+	}
+	const had = next.aims ?? {}, aims = foldAims(had, events);
+	return aims === had ? next : {
+		...next,
+		aims
+	};
+}
+/** What today is: the short list when that was chosen, else the whole session. */
+const todayIs = (s, plan, day) => {
+	const l = s.short?.[day]?.items.filter((id) => plan.includes(id)) ?? [];
+	return l.length ? l : [...plan];
+};
 //#endregion
 //#region server/ai-snapshot.ts
 const SECTIONS = [
@@ -40791,15 +41926,8 @@ function buildSnapshot(rows, opts) {
 		payload: r.payload ?? {}
 	})), today), done = inOrder(play.rows);
 	const marks = strongMarks(done, play.journey);
-	const arborState = foldArbor(emptyArbor(), settled(rows.filter((e) => [
-		"skill",
-		"plan",
-		"arbor_goals",
-		"lesson",
-		"workout",
-		"workout_delete"
-	].includes(e.type))));
-	const shedState = foldShed(emptyShed(), settled(rows.filter((e) => e.type === "guitar" || e.type === "guitar_plan")));
+	const arborState = foldTraining(emptyArbor(), settled(rows.filter((e) => TRAINING_EVENTS.includes(e.type))));
+	const shedState = foldSeason(emptyShed(), settled(rows.filter((e) => SEASON_EVENTS.includes(e.type))));
 	const game = foldGame(buildFacts({
 		habits,
 		ticks,
@@ -41227,14 +42355,14 @@ function shedView(state, today, from) {
 	}
 	const recent = [];
 	const byDay = {};
-	for (const [id, logs] of Object.entries(state.logs)) for (const [day, log] of Object.entries(logs)) if (day >= from && log.done) (byDay[day] ??= []).push(`${ITEM_BY_ID.get(id)?.name ?? id}${log.feel !== void 0 ? ` (${FEEL_NAME[log.feel]}${log.bpm ? `, ${log.bpm} bpm` : ""})` : ""}`);
+	for (const [id, logs] of Object.entries(state.logs)) for (const [day, log] of Object.entries(logs)) if (day >= from && log.done) (byDay[day] ??= []).push(`${findItem(id)?.name ?? id}${log.feel !== void 0 ? ` (${FEEL_NAME[log.feel]}${log.bpm ? `, ${log.bpm} bpm` : ""})` : ""}`);
 	for (const day of Object.keys(byDay).sort()) recent.push({
 		day,
 		items: byDay[day]
 	});
 	return {
-		today: plan.map((id) => {
-			const it = ITEM_BY_ID.get(id);
+		today: todayIs(state, plan, today).map((id) => {
+			const it = findItem(id);
 			const log = state.logs[id]?.[today];
 			return {
 				item: it?.name ?? id,

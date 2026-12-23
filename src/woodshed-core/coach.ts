@@ -12,6 +12,8 @@
 //    intervals that double each time (2, 4, 8, 16, 30 days).
 //  • Tempo moves by how it felt: clean goes up a notch, getting-there stays,
 //    rough comes down.
+import { aimOf, type Aims } from './horizon.ts'
+import { joinsOf, rankIn } from './joins.ts'
 import { OWN_DAYS, daysBetween, isParked, rankOf, statsOf, type Item, type Rank, type ShedState, type Stats } from './model.ts'
 
 /** technique drills in rotation at once */
@@ -48,9 +50,15 @@ const partOf = (it: Item) => it.part ?? it.id
 /** Parked directly, or a phrase of a parked part. */
 export const benched = (it: Item, s: ShedState): boolean => isParked(s, it.id) || Boolean(it.part && isParked(s, it.part))
 
-/** The song parts being learned right now: the first few in course order that are not owned yet. */
-export function partsInPlay(items: Item[], s: ShedState, v: View = analyse(items, s)): string[] {
-  return items
+/** What a season adds to the logs: the piece picked for it, and the days that were cut short (core/season.ts folds them). */
+export interface Season extends ShedState { aims?: Aims; short?: Record<string, { items: string[]; at: string }> }
+/** The part picked for the season, while there is something left in it to learn. */
+export const picked = (items: readonly Item[], s: Season, v: View): Item | undefined => { const id = aimOf(s.aims, 'woodshed').pick[0]; return items.find((it) => it.id === id && it.kind === 'song' && (v.rank.get(it.id) ?? 0) < 3 && !isParked(s, it.id)) }
+
+/** The song parts being learned right now: the one picked for the season, then the first few in course order that are not owned yet. */
+export function partsInPlay(items: Item[], s: Season, v: View = analyse(items, s)): string[] {
+  const own = picked(items, s, v)
+  return [...(own ? [own] : []), ...items.filter((it) => it !== own)]
     .filter((it) => it.kind === 'song' && (v.rank.get(it.id) ?? 0) < 3 && !isParked(s, it.id))
     .slice(0, PARTS_IN_PLAY)
     .map((it) => it.id)
@@ -62,15 +70,26 @@ export function partsInPlay(items: Item[], s: ShedState, v: View = analyse(items
  * coach never wanders off to a later song because one of its bars happens to
  * be open. Slots a lane cannot fill go to the other lane.
  */
-export function rotation(items: Item[], s: ShedState): Item[] {
+export function rotation(items: Item[], s: Season): Item[] {
   const v = analyse(items, s)
-  const playing = new Set(partsInPlay(items, s, v))
+  const parts = partsInPlay(items, s, v), playing = new Set(parts), own = picked(items, s, v)
   const open = items.filter((it) => (v.rank.get(it.id) ?? 0) < 3 && !benched(it, s) && unlocked(it, v))
-  const drills = open.filter((it) => !isSong(it))
-  const phrases = open.filter((it) => isSong(it) && playing.has(partOf(it)))
+  // a piece picked for the season brings the drills it needs to the front; nothing else about their order changes
+  const needs = own ? needed(items, own.id) : new Set<string>(), first = (it: Item) => (needs.has(it.id) && (v.rank.get(it.id) ?? 0) < 2 ? 0 : 1)
+  const drills = open.filter((it) => !isSong(it)).sort((a, b) => first(a) - first(b))
+  const at = (it: Item) => (own && partOf(it) === own.id ? 0 : 1)
+  // two phrases that are both solid are joined before a third is begun; once the whole part is being played, that is the join
+  const joins = parts.flatMap((id) => ((v.rank.get(id) ?? 0) >= 1 ? [] : (joinsOf(items).get(id) ?? []).filter((j) => j.req.every((q) => (v.rank.get(q) ?? 0) >= 2) && rankIn(j, s) < 3)))
+  const phrases = [...joins, ...open.filter((it) => isSong(it) && playing.has(partOf(it)))].sort((a, b) => at(a) - at(b))
   const nPhrases = Math.min(phrases.length, PHRASE_SLOTS + Math.max(0, DRILL_SLOTS - drills.length))
   const nDrills = Math.min(drills.length, DRILL_SLOTS + PHRASE_SLOTS - nPhrases)
   return [...drills.slice(0, nDrills), ...phrases.slice(0, nPhrases)]
+}
+
+/** Everything an item builds on, all the way down. */
+export function needed(items: readonly Item[], id: string): Set<string> {
+  const by = new Map(items.map((it) => [it.id, it])), out = new Set<string>(), walk = (x: string) => { for (const r of by.get(x)?.req ?? []) if (!out.has(r)) { out.add(r); walk(r) } }
+  walk(id); return out
 }
 
 /** Days to wait before an owned item comes back: 2, 4, 8, 16, then monthly. */
@@ -93,7 +112,7 @@ export function reviewDue(items: Item[], s: ShedState, day: string): Item | unde
 }
 
 /** Compute the session for `day` from scratch. Deterministic for a given state. */
-export function planDay(items: Item[], s: ShedState, day: string): string[] {
+export function planDay(items: Item[], s: Season, day: string): string[] {
   const plan = rotation(items, s).map((it) => it.id)
   const review = reviewDue(items, s, day)
   if (review) plan.push(review.id)
@@ -101,7 +120,7 @@ export function planDay(items: Item[], s: ShedState, day: string): string[] {
 }
 
 /** Today's session: the frozen one if a device already published it, else freshly computed. */
-export function planFor(items: Item[], s: ShedState, day: string): { plan: string[]; frozen: boolean } {
+export function planFor(items: Item[], s: Season, day: string): { plan: string[]; frozen: boolean } {
   const saved = s.plans[day]
   return saved ? { plan: saved.items, frozen: true } : { plan: planDay(items, s, day), frozen: false }
 }

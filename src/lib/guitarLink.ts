@@ -8,8 +8,9 @@
 // cached locally so the block works offline.
 import { useSyncExternalStore } from 'react'
 import { planFor } from '../woodshed-core/coach.ts'
+import { foldSeason, todayIs, type Season } from '../woodshed-core/season.ts'
 import { ITEMS } from '../woodshed-core/course.ts'
-import { emptyShed, foldShed, type LedgerEvent, type ShedState } from '../woodshed-core/model.ts'
+import { emptyShed, type LedgerEvent } from '../woodshed-core/model.ts'
 
 // A habit of its own, not the old 'guitar' id (which is on the deleted list).
 export const GUITAR_HABIT = 'woodshed-guitar'
@@ -19,24 +20,24 @@ export const WOODSHED_URL: string = import.meta.env.VITE_WOODSHED_URL || (import
 const listeners = new Set<() => void>()
 const KEY = 'lifeos.woodshed.v1'
 
-function load(): ShedState {
+function load(): Season {
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null') as ShedState | null
+    const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Season | null
     return raw && raw.logs && raw.parked && raw.plans ? raw : emptyShed()
   } catch {
     return emptyShed()
   }
 }
 
-let state: ShedState = load()
+let state: Season = load()
 
-export const getShed = (): ShedState => state
-export const useShed = (): ShedState =>
+export const getShed = (): Season => state
+export const useShed = (): Season =>
   useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l) } }, getShed)
 
 /** Fold ledger events (remote or our own) into Woodshed state. Idempotent. */
 export function applyShedEvents(events: LedgerEvent[]): void {
-  const next = foldShed(state, events)
+  const next = foldSeason(state, events)
   if (next === state) return
   state = next
   try {
@@ -48,4 +49,6 @@ export function applyShedEvents(events: LedgerEvent[]): void {
 }
 
 /** Today's session: the plan a device already published, else the coach's pick right now. */
-export const sessionToday = (s: ShedState, day: string) => planFor(ITEMS, s, day)
+export const sessionToday = (s: Season, day: string) => planFor(ITEMS, s, day)
+/** What of it today is: a short day in Woodshed is finished when the short list is. */
+export const sessionLeft = todayIs

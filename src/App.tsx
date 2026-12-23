@@ -46,7 +46,7 @@ import { allDeeds, gainsOf } from './lib/gains'
 import { AIM_KEY, WEEK_REVIEW_ID, aimNow, aimText, readAim, reviewWeek, weekOf } from './lib/weekReview'
 import { mondayOf } from './game-core/facts.ts'
 import type { WeekCtx } from './components/WeekReview'
-import { GUITAR_HABIT, applyShedEvents, sessionToday, useShed } from './lib/guitarLink'
+import { GUITAR_HABIT, applyShedEvents, sessionLeft, sessionToday, useShed } from './lib/guitarLink'
 import { useFacts } from './lib/facts'
 import { applyGameEvents, sleepMeasured, sleepState, useGameLink, withCardio } from './lib/gameLink'
 import { CARDIO_ITEM } from './game-core/cardio.ts'
@@ -250,7 +250,8 @@ export default function App() {
 
   // ── Guitar: today's Woodshed session ──
   const shed = useShed()
-  const { plan: session, frozen: sessionFrozen } = useMemo(() => sessionToday(shed, today), [shed, today])
+  const { plan: wholeSession, frozen: sessionFrozen } = useMemo(() => sessionToday(shed, today), [shed, today])
+  const session = useMemo(() => sessionLeft(shed, wholeSession, today), [shed, wholeSession, today])
 
   /** Apply one of our own Woodshed events locally, then send it to the ledger. */
   const emitGuitar = useCallback(
@@ -264,9 +265,9 @@ export default function App() {
   // Freeze today's session once we know no other device already did, so it is
   // the same list here and in Woodshed all day.
   useEffect(() => {
-    if (!settled || sessionFrozen || session.length === 0) return
-    emitGuitar('guitar_plan', { items: JSON.stringify(session) })
-  }, [settled, sessionFrozen, session, emitGuitar])
+    if (!settled || sessionFrozen || wholeSession.length === 0) return
+    emitGuitar('guitar_plan', { items: JSON.stringify(wholeSession) })
+  }, [settled, sessionFrozen, wholeSession, emitGuitar])
 
   // The Guitar habit ticks itself when the whole session is logged. It only
   // un-ticks when a log was taken back, so a tick made by hand before the
