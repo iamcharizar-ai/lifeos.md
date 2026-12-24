@@ -22,7 +22,6 @@ import { ArborTile, CardioRow, GuitarTile, PillarTile, SleepTile, StrongTile, ty
 import { VitalTile } from '../components/VitalTile'
 import { WeighCard } from '../components/WeighCard'
 import type { Weigh } from '../lib/weighDay'
-import { NIGHT_FROM } from '../../bridge/night'
 import { NewTask, PlanningRow, TaskRow, type TaskCtx } from '../components/TaskRows'
 import { creatineOf, creatineWord, type Load } from '../lib/creatine'
 import { CreatineSheet } from '../components/BodySheets'
@@ -729,8 +728,7 @@ export function HabitsScreen({
   }, [todayRaw, now, live, showAll, taskCtx.planning.at])
   // a tick older than DONE_HIDE_MS (or one with no usable time) is done and out of the way
   const isHidden = (id: string): boolean => {
-    // a measured night is logged whatever its score: a low one is not ticked, but the row is still done. It stays in view while it has something to say about tonight
-    if (id === SLEEP_HABIT && isDone(id) && today >= NIGHT_FROM && (linked.sleep.night?.score ?? 100) < 80) return false
+    // a measured night is done whatever its score, so it leaves like anything done; a low one is never ticked. "show" brings it back, with its reasons
     if (id === SLEEP_HABIT && !todayTicks[id] && isDone(id)) return true
     const at = todayTicks[id]
     if (!at) return false
