@@ -1,5 +1,7 @@
 # LifeOS - a personal dashboard for daily life
 
+To move something to another part of the day (Waking, Morning, Day, Gym, Evening): tap its ⋯ and pick the part, or press Arrange and drag it past a row that is in that part.
+
 
 **Live**: https://redesign-life-os-ui.vercel.app · React + Supabase (TypeScript) · installable as a PWA
 

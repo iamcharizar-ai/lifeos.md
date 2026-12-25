@@ -30678,6 +30678,37 @@ const GOAL_LIST = [
 		]
 	},
 	{
+		id: "ab-rollout",
+		name: "Ab wheel rollout",
+		why: "Roll all the way out without the back sagging. A strong middle holds every other skill.",
+		stages: [
+			{
+				name: "A still middle",
+				aim: "Ribs down, lower back quiet",
+				steps: [
+					"situp",
+					"plank",
+					"hollow-body"
+				]
+			},
+			{
+				name: "From the knees",
+				aim: "Out as far as the back stays flat, and back",
+				steps: ["kneeling-ab-rollout"]
+			},
+			{
+				name: "Standing, lowering",
+				aim: "Own the way down before the way back",
+				steps: ["ab-rollout-negative"]
+			},
+			{
+				name: "Standing",
+				aim: "Out and back from the feet",
+				steps: ["ab-rollout"]
+			}
+		]
+	},
+	{
 		id: "pancake",
 		name: "Pancake and pike",
 		why: "Chest to the floor between open legs. It opens the L-sit and the press to handstand.",
@@ -31812,6 +31843,7 @@ const RELATED = {
 	"full-planche": [["joint-prep-wrists", "The lean is on your wrists."], ["thoracic-extension", "Looser before it is asked to round."]],
 	"elbow-lever": [["joint-prep-wrists", "Your wrists hold the whole lever."]],
 	"full-bl": [["thoracic-extension", "Shoulders behind you need an upper back that moves."], ["shoulder-flexion", "Both ends of the shoulder, not one."]],
+	"ab-rollout": [["shoulder-flexion", "Arms overhead with the ribs down is what a long rollout asks."], ["joint-prep-wrists", "Your wrists hold the handles."]],
 	"one-arm-pushup": [["joint-prep-wrists", "One wrist, twice the load."], ["thoracic-extension", "So the shoulder blade can sit flat."]]
 };
 /**

@@ -26,7 +26,7 @@ import { NewTask, PlanningRow, TaskRow, type TaskCtx } from '../components/TaskR
 import { creatineOf, creatineWord, type Load } from '../lib/creatine'
 import { CreatineSheet } from '../components/BodySheets'
 import { DueRow, Row, RoutineSheet, todayLine, type RoutineCtx } from '../components/RoutineSheet'
-import { LoadPlan, NewItem, StepsEditor } from '../components/PlanEditor'
+import { LoadPlan, NewItem, StepsEditor, emptyPlan } from '../components/PlanEditor'
 import { AskCard, Counts } from '../components/PlanCards'
 import { BLOCKS, BLOCK_NAME, awaySaid, itemKey, itemsToday, nextDue, questions, ruleSaid, stepsToday, type Block, type DueItem, type Item, type Plan, type Question, type Shown } from '../lib/routines/rules'
 import type { Started } from '../lib/routines/store'
@@ -153,7 +153,12 @@ function RowEditor({
   onDelete,
   onClose,
   onSteps,
+  block,
+  onBlock,
 }: {
+  /** the part of the day it stands in, and putting it in another */
+  block?: Block
+  onBlock?: (b: Block | undefined) => void
   habit: Habit
   live: boolean
   ticked: number
@@ -199,6 +204,7 @@ function RowEditor({
             className="min-w-[140px] flex-1 border-2 border-black bg-neo-bg px-2 py-1.5 text-sm font-bold"
           />
         </div>
+        {onBlock && <div className="ed-tabs is-blocks" role="group" aria-label="Part of the day">{BLOCKS.map((b) => <button key={b} type="button" aria-pressed={b === block} onClick={() => onBlock(b === block ? undefined : b)}>{BLOCK_NAME[b]}</button>)}</div>}
         <TierPicker value={habit.tier} onChange={(tier) => onEdit(habit.id, { tier })} />
         <DomainPicker value={domainOf(habit)} onChange={(domain) => onEdit(habit.id, { domain })} />
         <p className="text-[11px] font-medium opacity-60">
@@ -272,6 +278,9 @@ function ChecklistRow({
   routine,
   onSteps,
   head,
+  block,
+  onBlock,
+  onGrab,
 }: {
   habit: Habit
   /** the part of the day it opens */
@@ -290,6 +299,9 @@ function ChecklistRow({
   /** the steps inside it today, when it has any */
   routine?: { shown: Shown[]; ctx: RoutineCtx }
   onSteps: () => void
+  block?: Block
+  onBlock: (b: Block | undefined) => void
+  onGrab: () => void
 }) {
   const controls = useDragControls()
   const ticked = Boolean(ticks[today]?.[habit.id])
@@ -346,6 +358,7 @@ function ChecklistRow({
             onNudge={onNudge}
             onPointerDown={(e) => {
               onOpen(null) // never drag a row with its editor panel hanging off it
+              onGrab()
               controls.start(e)
             }}
           />
@@ -435,6 +448,8 @@ function ChecklistRow({
           habit={habit}
           live
           onSteps={link ? undefined : () => { onOpen(null); onSteps() }}
+          block={block}
+          onBlock={onBlock}
           ticked={tickCount}
           onEdit={actions.onEdit}
           onToggleLive={actions.onToggleLive}
@@ -749,7 +764,7 @@ export function HabitsScreen({
   const [editing, setEditing] = useState<{ id: string; item: boolean } | null>(null), [adding, setAdding] = useState(false), [writing, setWriting] = useState(false)
   const doneHidden = [...live.map((h) => h.id), ...due.map((x) => x.key), ...taskCtx.tasks.map((t) => t.key)].filter(isHidden).length + (planHidden ? 1 : 0)
   // what comes round stands at the end of its part of the day; the weigh-in is a morning thing
-  const blockOf = (h: Habit): Block | undefined => plan?.routines[h.id]?.block, at = (b?: Block): number => (b ? BLOCKS.indexOf(b) : -1), parts = !arranging && live.some(blockOf)
+  const blockOf = (h: Habit): Block | undefined => plan?.routines[h.id]?.block, at = (b?: Block): number => (b ? BLOCKS.indexOf(b) : -1), parts = live.some(blockOf)
   const extra: { block?: Block; key: string; node: React.ReactNode }[] = arranging ? [] : [
     ...(weigh ? [{ block: 'waking' as const, key: 'weigh', node: <WeighCard today={today} last={weigh.last} /> }] : []),
     ...due.filter((x) => x.key !== CARDIO_ITEM && (showAll || !isHidden(x.key))).map((x) => ({ block: x.block, key: x.key, node: <DueRow item={x} shown={stepsToday(x.id, x.steps, plan!, ticks, today)} ctx={routineCtx!} onEdit={() => setEditing({ id: x.id, item: true })} /> })),
@@ -791,13 +806,26 @@ export function HabitsScreen({
   // while arranging, a tap on a row does nothing (no stray ticks)
   const idle: HabitActions = { ...actions, onToggle: () => {} }
   const commit = (next: Habit[]) => actions.onReorder(next.map((h) => h.id))
+  const setBlock = (id: string, b: Block | undefined) => {
+    const base = plan ?? emptyPlan(today), { block: _, ...rest } = base.routines[id] ?? {}, r = { ...rest, ...(b ? { block: b } : {}) }, routines = { ...base.routines }
+    if (Object.keys(r).length) routines[id] = r; else delete routines[id]
+    planCtx.onPlan({ ...base, routines }, true)
+  }
+  // while arranging, a row dragged past one that stands in another part of the day goes into that part
+  const grabbed = useRef<string | null>(null)
+  const move = (next: Habit[], id: string) => {
+    const was = rows.findIndex((h) => h.id === id), is = next.findIndex((h) => h.id === id)
+    const passed = was === is ? undefined : next[is > was ? is - 1 : is + 1]
+    if (passed && parts && blockOf(passed) !== plan?.routines[id]?.block) setBlock(id, blockOf(passed))
+    commit(next)
+  }
   /** Keyboard equivalent of a drag: swap one row with its neighbour. */
   const nudge = (list: Habit[], index: number, dir: -1 | 1) => {
     const to = index + dir
     if (to < 0 || to >= list.length) return
     const next = [...list]
     ;[next[index], next[to]] = [next[to], next[index]]
-    commit(next)
+    if (list === rows) move(next, list[index].id); else commit(next)
   }
 
   return (
@@ -849,7 +877,7 @@ export function HabitsScreen({
 
       {arranging && (
         <p className="text-[11px] font-bold leading-relaxed text-neo-gray-dark">
-          Arranging: drag the ⠿ handle, or focus it and press ↑ ↓. Ticking is paused until you are done.
+          Arranging: drag the ⠿ handle, or focus it and press ↑ ↓. Drag past a row in another part of the day to move it there, or pick the part under ⋯. Ticking is paused until you are done.
         </p>
       )}
 
@@ -865,16 +893,21 @@ export function HabitsScreen({
           <div className="mt-1 text-sm font-bold opacity-75">Everything on today&apos;s list is ticked. Tap “show” below to look back over it.</div>
         </div>
       ) : (
-        <Reorder.Group axis="y" values={rows} onReorder={commit} className="space-y-2">
+        <Reorder.Group axis="y" values={rows} onReorder={(next) => (grabbed.current ? move(next, grabbed.current) : commit(next))} className="space-y-2">
           <AnimatePresence initial={false}>
-          {entries.map((e, n) => {
+          {entries.flatMap((e, n) => {
             const head = parts && partName(e) !== partName(entries[n - 1]) ? <h3 className="part-head">{partName(e)}</h3> : null
             if (!('habit' in e)) return <motion.li key={e.key} layout="position" data-habit-row={e.key} className="list-none" exit={{ opacity: 0, scale: 0.9, height: 0, marginTop: 0, transition: { duration: 0.28 } }}>{head}{e.node}</motion.li>
             const { habit: h, i } = e
-            return (
+            // while arranging the heading stands apart, or it would be dragged along with the first row under it
+            const apart = arranging && head ? [<li key={`head:${partName(e)}`} className="list-none">{head}</li>] : []
+            return [...apart,
             <ChecklistRow
               key={h.id}
-              head={head}
+              head={arranging ? null : head}
+              block={blockOf(h)}
+              onBlock={(b) => setBlock(h.id, b)}
+              onGrab={() => { grabbed.current = h.id }}
               load={plan?.routines[h.id]?.load}
               routine={routineCtx && steps[h.id] ? { shown: steps[h.id], ctx: routineCtx } : undefined}
               onSteps={() => setEditing({ id: h.id, item: false })}
@@ -888,8 +921,8 @@ export function HabitsScreen({
               tickCount={tickCounts[h.id] ?? 0}
               actions={arranging ? idle : actions}
               linked={linked}
-            />
-            )
+            />,
+            ]
           })}
           </AnimatePresence>
         </Reorder.Group>
