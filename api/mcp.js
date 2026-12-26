@@ -31760,13 +31760,20 @@ function courseOf(skills, s, goalId, day) {
 	const stageBy = new Map(goal.stages.flatMap((g) => g.steps.map((id) => [id, g.name])));
 	const order = stepsOf(goal), line = route(skills, goalId).sort((x, y) => order.indexOf(x.id) - order.indexOf(y.id));
 	const past = /* @__PURE__ */ new Set();
-	const mark = (id) => {
-		for (const r of by.get(id)?.req ?? []) if (!past.has(r)) {
-			past.add(r);
-			mark(r);
+	const mark = (id, only) => {
+		for (const r of by.get(id)?.req ?? []) {
+			const k = by.get(r);
+			if (k && !past.has(r) && (!only || categoryOf(k) === only)) {
+				past.add(r);
+				mark(r, only);
+			}
 		}
 	};
 	for (const k of line) if ((a.rank.get(k.id) ?? 0) >= 1) mark(k.id);
+	for (const [id, rank] of a.rank) {
+		const k = by.get(id);
+		if (k && rank >= 1) mark(id, categoryOf(k));
+	}
 	const clear = (id) => (a.rank.get(id) ?? 0) >= 2 || past.has(id);
 	const steps = line.map((skill) => {
 		const needs = skill.req.filter((r) => !clear(r)).map((r) => by.get(r)).filter(Boolean);
@@ -31777,7 +31784,8 @@ function courseOf(skills, s, goalId, day) {
 			s: standing(skill, s, day, ready),
 			cleared: skill.id === goalId ? (a.rank.get(skill.id) ?? 0) >= 3 : clear(skill.id),
 			ready,
-			needs
+			needs,
+			behind: past.has(skill.id)
 		};
 	});
 	const next = steps.filter((x) => !x.cleared && x.ready);
@@ -31800,16 +31808,21 @@ function stuckOn(st) {
 }
 const prepFor = (c) => c === "balance" || c === "push" ? "wrists" : c === "pull" || c === "bar" ? "shoulders" : c === "legs" || c === "mobility" ? "hips" : "trunk";
 const restFor = (s) => categoryOf(s) === "mobility" ? 30 : categoryOf(s) === "balance" ? 60 : s.unit === "reps" && (s.t?.[2] ?? 0) >= 20 ? 60 : 90;
-/** What to aim for in each set: inside today's ability, so the sets look like the skill. */
-function targetSet(skill, st, ease = 1) {
+/**
+* What to aim for in each set: one step past your best as it stands, so doing what is shown moves you on. The same again after a day you only just
+* got there, a step less after one that did not come. After a break (`ease`), or on an easy day (`push` off), it sits well inside what you can do.
+*/
+function targetSet(skill, st, ease = 1, push = true) {
 	if (!skill.unit || !skill.t) return null;
-	if (!st.now && !st.best) return Math.max(1, Math.round(skill.t[0] * .5));
-	const lastQ = [...st.days].reverse().find((d) => d.q)?.q;
-	const share = (lastQ === "clean" ? .8 : lastQ === "miss" ? .55 : .7) * ease;
-	return Math.max(1, Math.round((st.now || st.best) * share));
+	const base = st.now || st.best;
+	if (!base) return Math.max(1, Math.round(skill.t[0] * .5));
+	const q = st.days.at(-1)?.q;
+	if (ease < 1 || !push) return Math.max(1, Math.round(base * (q === "clean" ? .8 : q === "miss" ? .55 : .7) * ease));
+	const step = skill.unit === "sec" ? Math.max(1, Math.round(base * .1)) : 1;
+	return Math.max(1, base + (q === "miss" ? -step : q === "shaky" ? 0 : step));
 }
-function partFor(kind, skill, st, minutes, ease, why) {
-	const target = targetSet(skill, st, ease), rest = restFor(skill);
+function partFor(kind, skill, st, minutes, ease, why, push = true) {
+	const target = targetSet(skill, st, ease, push), rest = restFor(skill);
 	const work = target === null ? 40 : skill.unit === "sec" ? target + 5 : Math.min(60, target * 3 + 5);
 	const sets = Math.max(kind === "keep" ? 1 : 2, Math.min(kind === "practice" ? 6 : 4, Math.floor((minutes * 60 + rest) / (work + rest))));
 	return {
@@ -31923,7 +31936,7 @@ function buildSkills(skills, full, ask) {
 		}
 	});
 	open.sort((x, y) => (x.goalLast < y.goalLast ? -1 : x.goalLast > y.goalLast ? 1 : 0) || x.order - y.order || ((x.step.s.last ?? "") < (y.step.s.last ?? "") ? -1 : (x.step.s.last ?? "") > (y.step.s.last ?? "") ? 1 : 0));
-	const stale = courses.flatMap((course, order) => course.steps.filter((x) => x.s.bestRank >= 2 && (x.s.state === "retesting" || x.s.last && daysBetween$2(x.s.last, day) >= 30) && fits(x.skill, place) && !not.has(x.skill.id) && !strongToday.has(x.skill.id) && !(STRENGTH$1.includes(categoryOf(x.skill)) && worked.has(categoryOf(x.skill)) && daysBetween$2(worked.get(categoryOf(x.skill)).day, day) < 2) && (place === "gym" || trainedToday || !gym.avoid.includes(categoryOf(x.skill)))).map((step) => ({
+	const stale = courses.flatMap((course, order) => course.steps.filter((x) => !x.behind && x.s.bestRank >= 2 && (x.s.state === "retesting" || x.s.last && daysBetween$2(x.s.last, day) >= 30) && fits(x.skill, place) && !not.has(x.skill.id) && !strongToday.has(x.skill.id) && !(STRENGTH$1.includes(categoryOf(x.skill)) && worked.has(categoryOf(x.skill)) && daysBetween$2(worked.get(categoryOf(x.skill)).day, day) < 2) && (place === "gym" || trainedToday || !gym.avoid.includes(categoryOf(x.skill)))).map((step) => ({
 		step,
 		course,
 		order,
@@ -31954,7 +31967,8 @@ function buildSkills(skills, full, ask) {
 						s: standing(skill, s, day),
 						cleared: false,
 						ready: true,
-						needs: []
+						needs: [],
+						behind: false
 					},
 					course,
 					order,
@@ -31989,7 +32003,7 @@ function buildSkills(skills, full, ask) {
 	const others = light ? [] : open.filter((x) => x !== main && x.step.skill.id !== k.id && categoryOf(x.step.skill) !== c);
 	const keep = !review && !light ? stale.find((x) => x.step.skill.id !== k.id && categoryOf(x.step.skill) !== c) : void 0;
 	const focusMin = Math.min(minutes >= 45 ? 15 : minutes >= 30 ? 12 : minutes >= 20 ? 10 : left - testMin, left - testMin);
-	parts.push(partFor(st.days.length || st.now ? "practice" : "learn", k, st, focusMin, ease, whyThis(main, review, back, away)));
+	parts.push(partFor(st.days.length || st.now ? "practice" : "learn", k, st, focusMin, ease, whyThis(main, review, back, away), !light));
 	left -= focusMin;
 	if (testMin) {
 		parts.push({
@@ -32021,7 +32035,7 @@ function buildSkills(skills, full, ask) {
 	const focusPart = parts.find((p) => p.skill === k.id && p.kind !== "check");
 	if (left > 0) {
 		const more = Math.min(left, (light ? 10 : 14) - focusPart.minutes);
-		if (more > 0) Object.assign(focusPart, partFor(focusPart.kind, k, st, focusPart.minutes + more, ease, focusPart.why));
+		if (more > 0) Object.assign(focusPart, partFor(focusPart.kind, k, st, focusPart.minutes + more, ease, focusPart.why, !light));
 	}
 	return {
 		track: "skills",
