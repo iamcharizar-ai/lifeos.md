@@ -1,5 +1,7 @@
 # LifeOS - a personal dashboard for daily life
 
+Above the day, a card speaks to you: it pushes while the gym, Arbor and cardio are undone, turns harsh when they are being let slide, and warms once they are done (`src/lib/nudge.ts`). Lines of your own come from a file, `{ "push": [], "harsh": [], "good": [], "done": [] }`, opened at the bottom of Daily. They stay on that device: the ledger can be read by whoever holds the app's key, so nothing personal goes into it from there.
+
 To move something to another part of the day (Waking, Morning, Day, Gym, Evening): tap its ⋯ and pick the part, or press Arrange and drag it past a row that is in that part.
 
 

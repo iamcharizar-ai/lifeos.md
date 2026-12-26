@@ -16,7 +16,8 @@ import type { ExerciseDay } from '../game-core/events.ts'
 import { SLEEP_HABIT, TAGS, tierXp, type Tag } from '../game-core/rules.ts'
 import { WeekReview, type WeekCtx } from '../components/WeekReview'
 import { AREA_NAME, type Aim } from '../lib/weekReview'
-import { GYM_HABIT } from '../lib/arborLink'
+import { ARBOR_HABIT, GYM_HABIT } from '../lib/arborLink'
+import { LoadReminders, NudgeCard } from '../components/NudgeCard'
 import { CARDIO_ITEM } from '../game-core/cardio.ts'
 import { ArborTile, CardioRow, GuitarTile, PillarTile, SleepTile, StrongTile, type LinkedCtx } from '../components/LinkedTiles'
 import { VitalTile } from '../components/VitalTile'
@@ -806,6 +807,14 @@ export function HabitsScreen({
   // while arranging, a tap on a row does nothing (no stray ticks)
   const idle: HabitActions = { ...actions, onToggle: () => {} }
   const commit = (next: Habit[]) => actions.onReorder(next.map((h) => h.id))
+  // the three that change the body, as far as they are on the list, and how long it has been since the gym
+  const big = [
+    ...live.filter((h) => h.id === GYM_HABIT).map(() => ({ name: 'Gym', done: isDone(GYM_HABIT) })),
+    ...live.filter((h) => h.id === ARBOR_HABIT).map(() => ({ name: 'Arbor', done: isDone(ARBOR_HABIT) })),
+    ...(plan?.items.some((x) => itemKey(x.id) === CARDIO_ITEM) ? [{ name: 'Cardio', done: Boolean(linked.cardio) || isDone(CARDIO_ITEM) }] : []),
+  ]
+  const lastGym = Object.keys(ticks).filter((d) => d < today && ticks[d]?.[GYM_HABIT]).sort().at(-1)
+  const gymAway = isDone(GYM_HABIT) || !lastGym ? null : Math.round((Date.parse(`${today}T12:00:00Z`) - Date.parse(`${lastGym}T12:00:00Z`)) / 864e5)
   const setBlock = (id: string, b: Block | undefined) => {
     const base = plan ?? emptyPlan(today), { block: _, ...rest } = base.routines[id] ?? {}, r = { ...rest, ...(b ? { block: b } : {}) }, routines = { ...base.routines }
     if (Object.keys(r).length) routines[id] = r; else delete routines[id]
@@ -830,6 +839,7 @@ export function HabitsScreen({
 
   return (
     <div className="space-y-4">
+      {!arranging && big.length > 0 && <NudgeCard big={big} away={gymAway} day={today} />}
       <div className="today-head">
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-baseline gap-2">
@@ -1042,6 +1052,7 @@ export function HabitsScreen({
         {habits.length} habits in the library
       </div>
       <div className="text-center"><LoadPlan habits={habits} reserved={planCtx.reserved} today={today} onStart={planCtx.onStart} /></div>
+      <div className="text-center flex flex-wrap justify-center gap-3"><LoadReminders /></div>
       {plan && <Counts plan={plan} ticks={ticks} today={today} onTick={planCtx.onTick} />}
     </div>
   )
