@@ -622,9 +622,16 @@ body {
 .night-bar.is-load { display: block; height: 16px; background: #d9e4fb; } .night-bar.is-load i { background: #2563eb; }
 .task-add { width: 100%; min-height: 52px; font-weight: 700; } .task-form { display: grid; gap: 14px; } .task-form label { display: grid; gap: 5px; font-weight: 700; }
 
-/* what Life OS says above the day */
-.nudge { display: flex; flex-direction: column; gap: 4px; width: 100%; text-align: left; padding: 12px 14px; border: 3px solid #111; border-radius: 14px; box-shadow: 4px 4px 0 #111; }
-.nudge b { font-size: 18px; line-height: 1.2; } .nudge span { font-size: 14.5px; font-weight: 600; line-height: 1.4; }
-.nudge em { align-self: flex-start; margin-top: 4px; padding: 3px 9px; border-radius: 999px; background: #111; color: #fff; font-size: 12px; font-weight: 700; font-style: normal; text-transform: uppercase; }
-.nudge.is-push { background: #ff5a4f; color: #111; } .nudge.is-good { background: #ffd400; color: #111; } .nudge.is-harsh { background: #17090c; color: #ffe9e9; box-shadow: 4px 4px 0 #c81e3a; } .nudge.is-harsh b { color: #ff4d61; } .nudge.is-harsh em { background: #ff4d61; color: #17090c; } .nudge.is-done { background: #34d399; color: #111; }
-.nudge-said { font-size: 12px; font-weight: 600; margin-top: 4px; }
+/* what Life OS says above the day, and where a row was just ticked */
+.voice { display: block; width: 100%; text-align: left; border: 3px solid #111; border-radius: 14px; box-shadow: 4px 4px 0 #111; background: #fff; color: #111; transition: background-color .25s; }
+.voice b { display: block; font-size: 17px; line-height: 1.2; overflow-wrap: anywhere; } .voice span { display: block; margin-top: 2px; font-size: 14px; font-weight: 600; line-height: 1.35; }
+.voice-say { display: block; width: 100%; min-height: 44px; padding: 9px 13px; text-align: left; }
+.voice-go { display: block; max-width: calc(100% - 28px); position: relative; min-height: 26px; margin: -3px 13px 9px; padding: 3px 11px; border-radius: 999px; background: #111; color: #fff; font-size: 12px; font-weight: 700; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.voice.is-morning { background: #ffb86b; } .voice.is-push { background: #ff5a4f; } .voice.is-good { background: #ffd400; } .voice.is-done { background: #34d399; }
+.voice.is-harsh { background: #17090c; color: #ffe9e9; box-shadow: 4px 4px 0 #c81e3a; } .voice.is-harsh b { color: #ff4d61; } .voice.is-harsh .voice-go { background: #ff4d61; color: #17090c; }
+.voice.is-night { background: #1d1b4b; color: #e8e6ff; box-shadow: 4px 4px 0 #6d63d8; }
+.voice-pop-at { position: fixed; z-index: 60; left: 0; right: 0; bottom: calc(100px + env(safe-area-inset-bottom)); display: flex; justify-content: center; padding: 0 16px; pointer-events: none; margin: 0 !important; }
+.voice-pop { max-width: 420px; padding: 12px 14px; pointer-events: auto; animation: voice-in .22s ease-out; } @keyframes voice-in { from { opacity: 0; transform: translateY(14px); } }
+.is-pointed { outline: 3px solid #ff5a4f; outline-offset: 3px; border-radius: 14px; }
+@media (prefers-reduced-motion: reduce) { .voice-pop { animation: none; } .voice { transition: none; } }
+.voice-said { font-size: 12px; font-weight: 600; margin-top: 4px; }

@@ -16,8 +16,12 @@ import type { ExerciseDay } from '../game-core/events.ts'
 import { SLEEP_HABIT, TAGS, tierXp, type Tag } from '../game-core/rules.ts'
 import { WeekReview, type WeekCtx } from '../components/WeekReview'
 import { AREA_NAME, type Aim } from '../lib/weekReview'
-import { ARBOR_HABIT, GYM_HABIT } from '../lib/arborLink'
-import { LoadReminders, NudgeCard } from '../components/NudgeCard'
+import { GYM_HABIT } from '../lib/arborLink'
+import { LoadReminders, VoiceCard } from '../components/VoiceCard'
+import type { One, World } from '../lib/voice/mind'
+import { STEPS_GOAL, STEPS_HABIT, WATER_GOAL_ML, WATER_HABIT, isVitalHabit } from '../lib/vitalHabits'
+import { NIGHT_FROM, nightOf } from '../../bridge/night'
+import { calendarDay } from '../lib/day'
 import { CARDIO_ITEM } from '../game-core/cardio.ts'
 import { ArborTile, CardioRow, GuitarTile, PillarTile, SleepTile, StrongTile, type LinkedCtx } from '../components/LinkedTiles'
 import { VitalTile } from '../components/VitalTile'
@@ -807,14 +811,23 @@ export function HabitsScreen({
   // while arranging, a tap on a row does nothing (no stray ticks)
   const idle: HabitActions = { ...actions, onToggle: () => {} }
   const commit = (next: Habit[]) => actions.onReorder(next.map((h) => h.id))
-  // the three that change the body, as far as they are on the list, and how long it has been since the gym
-  const big = [
-    ...live.filter((h) => h.id === GYM_HABIT).map(() => ({ name: 'Gym', done: isDone(GYM_HABIT) })),
-    ...live.filter((h) => h.id === ARBOR_HABIT).map(() => ({ name: 'Arbor', done: isDone(ARBOR_HABIT) })),
-    ...(plan?.items.some((x) => itemKey(x.id) === CARDIO_ITEM) ? [{ name: 'Cardio', done: Boolean(linked.cardio) || isDone(CARDIO_ITEM) }] : []),
+  // the day as the voice above it sees it (lib/voice/mind.ts). Cardio is on its list only when it comes round, or was done anyway
+  const hand = (id: string): boolean => !isVitalHabit(id) && !(id === SLEEP_HABIT && linked.sleep.state !== 'off'), stamp = new Date(), monday = (new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7
+  const cardioItem = plan?.items.find((x) => itemKey(x.id) === CARDIO_ITEM), cardioDone = Boolean(linked.cardio) || isDone(CARDIO_ITEM)
+  const things: One[] = [
+    ...live.map((h): One => ({ id: h.id, name: h.name, xp: TIER_XP[h.tier], tag: domainOf(h), pillar: h.tier === 'pillar', block: blockOf(h), from: h.spans[h.spans.length - 1].from, done: isDone(h.id), at: todayTicks[h.id], ...(hand(h.id) ? {} : { band: true as const }) })),
+    ...(plan && cardioItem && (cardioDone || due.some((x) => x.key === CARDIO_ITEM)) ? [{ id: CARDIO_ITEM, name: cardioItem.name, xp: TIER_XP[cardioItem.tier], tag: 'cardio' as const, pillar: false, block: cardioItem.block, from: plan.from, done: cardioDone, at: todayTicks[CARDIO_ITEM], ...(cardioItem.rule.k === 'days' ? { on: cardioItem.rule.on } : {}) }] : []),
   ]
-  const lastGym = Object.keys(ticks).filter((d) => d < today && ticks[d]?.[GYM_HABIT]).sort().at(-1)
-  const gymAway = isDone(GYM_HABIT) || !lastGym ? null : Math.round((Date.parse(`${today}T12:00:00Z`) - Date.parse(`${lastGym}T12:00:00Z`)) / 864e5)
+  const lastNight = linked.sleep.nights[today], aimed = aim && things.find((o) => o.tag === aim.area)
+  const world: World = {
+    today, late: calendarDay() !== today, clock: `${String(stamp.getHours()).padStart(2, '0')}:${String(stamp.getMinutes()).padStart(2, '0')}`, list: things, ticks,
+    night: { score: linked.sleep.night?.score, min: lastNight?.sleepMin, tonight: (today >= NIGHT_FROM ? nightOf(linked.sleep.nights, today)?.tonight : null) ?? undefined },
+    ...(live.some((h) => h.id === WATER_HABIT) && linked.vitals.waterMl !== undefined ? { water: { now: linked.vitals.waterMl, goal: WATER_GOAL_ML } } : {}),
+    ...(live.some((h) => h.id === STEPS_HABIT) && linked.vitals.steps !== undefined ? { steps: { now: linked.vitals.steps, goal: STEPS_GOAL } } : {}),
+    tasks: taskCtx.tasks.filter((t) => !t.done).map((t) => ({ id: t.key, text: t.text, days: Math.round((Date.parse(today) - Date.parse(t.from)) / 864e5) })),
+    aim: aim ? { name: AREA_NAME[aim.area], have: aim.have, days: aim.days, left: 7 - monday - (aimed?.done ? 1 : 0), ...(aimed && !aimed.done ? { id: aimed.id } : {}) } : null,
+    planned: planned !== null,
+  }
   const setBlock = (id: string, b: Block | undefined) => {
     const base = plan ?? emptyPlan(today), { block: _, ...rest } = base.routines[id] ?? {}, r = { ...rest, ...(b ? { block: b } : {}) }, routines = { ...base.routines }
     if (Object.keys(r).length) routines[id] = r; else delete routines[id]
@@ -839,7 +852,7 @@ export function HabitsScreen({
 
   return (
     <div className="space-y-4">
-      {!arranging && big.length > 0 && <NudgeCard big={big} away={gymAway} day={today} />}
+      {!arranging && things.length > 0 && <VoiceCard world={world} />}
       <div className="today-head">
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-baseline gap-2">
