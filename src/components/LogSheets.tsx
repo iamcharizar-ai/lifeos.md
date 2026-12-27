@@ -1,4 +1,5 @@
-// Water and weight, typed in here and saved to Google Health first (/api/water, /api/weigh). Only when Google has it does anything here say so.
+// Water and weight, typed in here and saved to Google Health (/api/water, /api/weigh). A drink counts at once and is saved behind that (lib/drinks.ts); a
+// weight says so only when Google has it.
 import { useRef, useState } from 'react'
 import { CATCH_UP_EVENT } from '../lib/cloudSync'
 import { BOTTLE_ML, DRINK_MAX, DRINK_MIN, WATER_GOAL_ML } from '../lib/vitalHabits'
@@ -21,27 +22,23 @@ type State = 'idle' | 'busy' | 'done'
 const DONE_MS = 900
 const litres = (ml: number): string => `${+(ml / 1000).toFixed(2)} L`
 
-export function WaterSheet({ drunk, note, onClose }: { drunk: number; /** how the day's drinking stands */ note?: string; onClose: () => void }) {
-  const [ml, setMl] = useState(BOTTLE_ML), [state, setState] = useState<State>('idle'), [why, setWhy] = useState(''), busy = useRef(false)
+export function WaterSheet({ drunk, note, lost, onLog, onClose }: { drunk: number; /** how the day's drinking stands */ note?: string; /** one that was not saved */ lost?: { ml: number; why: string }; onLog: (ml: number) => void; onClose: () => void }) {
+  const [ml, setMl] = useState(lost?.ml ?? BOTTLE_ML), once = useRef(false)
   const step = (d: number) => setMl((v) => Math.min(DRINK_MAX, Math.max(DRINK_MIN, v + d)))
-  const log = async () => {
-    // a ref, not the state: two taps can land before the screen is drawn again
-    if (busy.current) return
-    busy.current = true; setState('busy'); setWhy('')
-    const bad = await save('/api/water', { ml })
-    if (bad) { busy.current = false; setWhy(bad); setState('idle'); return }
-    setState('done'); window.setTimeout(onClose, DONE_MS)
+  const log = () => {
+    // a ref: two taps can land before the window is gone
+    if (once.current) return
+    once.current = true; onLog(ml); onClose()
   }
   const share = (n: number) => `${Math.min(100, (n / WATER_GOAL_ML) * 100)}%`
   return (
     <Sheet title="Water" sub={`${litres(drunk)} of ${litres(WATER_GOAL_ML)} today`} onClose={onClose} foot={
-      <button type="button" className="sheet-go" disabled={state !== 'idle'} onClick={() => void log()}>{state === 'busy' ? 'Saving…' : state === 'done' ? '✓ Logged' : `Log ${ml} ml`}</button>
+      <button type="button" className="sheet-go" onClick={log}>{`Log ${ml} ml`}</button>
     }>
       <div className="log-level" aria-hidden><i style={{ width: share(drunk) }} /><u style={{ left: share(drunk), width: `calc(${share(drunk + ml)} - ${share(drunk)})` }} /></div>
       <div className="log-num"><button type="button" onClick={() => step(-50)} aria-label="50 ml less">−</button><output aria-live="polite"><b>{ml}</b> ml</output><button type="button" onClick={() => step(50)} aria-label="50 ml more">+</button></div>
       <div className="log-picks" role="group" aria-label="Amount">{[250, 500, 750, 1000].map((n) => <button key={n} type="button" aria-pressed={n === ml} onClick={() => setMl(n)}>{n === 1000 ? '1 L' : `${n} ml`}</button>)}</div>
-      {note && <p className="log-note">{note}</p>}
-      {why && <p role="alert" className="log-bad">{why}</p>}
+      {lost ? <p role="alert" className="log-bad">{lost.ml} ml: {lost.why}</p> : note && <p className="log-note">{note}</p>}
     </Sheet>
   )
 }

@@ -392,7 +392,7 @@ function ChecklistRow({
         ) : link === 'vitals' ? (
           <SleepTile name={habit.name} state={linked.sleep.state} night={linked.sleep.night} nights={linked.sleep.nights} today={today} ticked={ticked} selfXp={TIER_XP.core} onToggle={() => actions.onToggle(habit.id)} check={linked.sleep.check} />
         ) : link === 'steps' || link === 'water' ? (
-          <VitalTile kind={link} name={habit.name} emoji={habit.emoji} reading={link === 'steps' ? linked.vitals.steps : linked.vitals.waterMl} ticked={ticked} xp={xp} pace={link === 'water' ? waterPace(linked, today) : undefined} />
+          <VitalTile kind={link} name={habit.name} emoji={habit.emoji} reading={link === 'steps' ? linked.vitals.steps : linked.vitals.waterMl} ticked={ticked} xp={xp} {...(link === 'water' ? { pace: waterPace(linked, today), drinks: linked.vitals.drinks } : {})} />
         ) : link === 'woodshed' ? (
           <GuitarTile xp={xp} ticked={ticked} card={linked.guitar} />
         ) : creatine ? (

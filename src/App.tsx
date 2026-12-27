@@ -29,7 +29,7 @@ import {
   type HabitConfig,
 } from './lib/habitConfig'
 import { ensureMonths, seedLegacyMonths, setSleepScores } from './lib/monthSnapshot'
-import { useCloudSync } from './lib/cloudSync'
+import { CATCH_UP_EVENT, useCloudSync } from './lib/cloudSync'
 import type { TaskCtx } from './components/TaskRows'
 import { applyTasks, useTasks } from './lib/tasks'
 import { newTask, planning, tasksToday } from './lib/taskList'
@@ -58,6 +58,7 @@ import { listAdds } from './game-core/events.ts'
 import { SLEEP_DONE, SLEEP_HABIT, V13_START } from './game-core/rules.ts'
 import { DAY_START_EVENT, clockOf } from './game-core/day.ts'
 import { backfillStamp, canEditDay, cellEditable } from './lib/backfill'
+import { drink, forgive, shown, useDrinks } from './lib/drinks'
 import { STEPS_HABIT, WATER_HABIT, isVitalHabit, tickFixes } from './lib/vitalHabits'
 import { addDays } from './game-core/facts.ts'
 
@@ -306,6 +307,10 @@ export default function App() {
   const link = useGameLink()
   // the weekly weigh-in: the newer of the ledger's weight and one just saved here
   const savedWeigh = useSavedWeigh()
+  // a drink counts from the tap; the ledger's row follows (lib/drinks.ts)
+  const drinks = useDrinks(link.water, () => window.dispatchEvent(new Event(CATCH_UP_EVENT))), water = shown(link.water[today], link.waterAt[today], drinks, today), lost = drinks.findLast((d) => d.state === 'failed')
+  const drinkCtx = { onLog: (ml: number) => drink(ml, link.water), onSeen: forgive, waiting: !navigator.onLine && drinks.some((d) => d.state === 'waiting'), ...(lost ? { lost: { ml: lost.ml, why: lost.why ?? 'Not saved.' } } : {}),
+    ...(calendar !== today ? { note: 'It is past midnight, so this counts for the new day’s water.' } : {}) }
   const weighed = savedWeigh && (!link.weigh || savedWeigh.day >= link.weigh.day) ? savedWeigh : link.weigh
   // while Sleep waits for today's reading, ask whether Google has the night (and fetch it if it does)
   const sleepCheck = useHealthCheck(sleepState(link, today) === 'waiting')
@@ -600,7 +605,7 @@ export default function App() {
             facts={facts}
             exercise={link.exercise}
             actions={actions}
-            linked={{ workout: workouts[today], gymNext: nextGymDay(workouts, today).name, arbor: arborToday, guitar: guitarToday, cardio: link.cardio[today], sleep: { state: sleepState(link, today), night: link.nights[today], nights: link.nights, check: sleepCheck }, vitals: { steps: link.body[today]?.steps, waterMl: link.water[today], waterAt: link.waterAt[today] } }}
+            linked={{ workout: workouts[today], gymNext: nextGymDay(workouts, today).name, arbor: arborToday, guitar: guitarToday, cardio: link.cardio[today], sleep: { state: sleepState(link, today), night: link.nights[today], nights: link.nights, check: sleepCheck }, vitals: { steps: link.body[today]?.steps, waterMl: water.ml, waterAt: water.at, drinks: drinkCtx } }}
             weekly={weekly}
             week={week}
             weigh={settled && weighDue(today, weighed) ? { last: weighed } : null}

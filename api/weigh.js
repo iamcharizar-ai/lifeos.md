@@ -161,8 +161,7 @@ async function create(type, point, scope) {
 	}
 }
 /** Give the ledger the number too, so the apps see it at once. If this fails, the next health sync brings it over anyway. */
-async function note(payload, now) {
-	const day = today();
+async function note(payload, now, day = today()) {
 	const row = {
 		id: rowId(day, payload, now.toISOString()),
 		device: DEVICE,

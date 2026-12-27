@@ -427,13 +427,13 @@ function requestFor(kind, from, to, pageToken, base = HEALTH_BASE) {
 const obj = (v) => v && typeof v === "object" ? v : {};
 const p2 = (n) => String(Number(n) || 0).padStart(2, "0");
 /** `{ year, month, day }` → "YYYY-MM-DD" */
-const dateOf = (d) => {
+const dateOf$1 = (d) => {
 	const o = obj(d);
 	return o.year ? `${o.year}-${p2(o.month)}-${p2(o.day)}` : void 0;
 };
 /** `{ date, time }` → "YYYY-MM-DDTHH:MM": the wall clock where it was measured */
 const civilOf = (c) => {
-	const o = obj(c), day = dateOf(o.date), t = obj(o.time);
+	const o = obj(c), day = dateOf$1(o.date), t = obj(o.time);
 	return day ? `${day}T${p2(t.hours)}:${p2(t.minutes)}` : void 0;
 };
 /**
@@ -466,7 +466,7 @@ function waterOf(row) {
 function simplify(kind, raw) {
 	const r = obj(raw);
 	if (SOURCES[kind].how === "rollup") return { dataPoints: (Array.isArray(r.rollupDataPoints) ? r.rollupDataPoints : []).map((row) => {
-		const o = obj(row), date = dateOf(obj(o.civilStartTime).date);
+		const o = obj(row), date = dateOf$1(obj(o.civilStartTime).date);
 		if (kind === "steps") return {
 			date,
 			countSum: obj(o.steps).countSum
@@ -538,7 +538,7 @@ function simplify(kind, raw) {
 		const inner = obj(Object.values(o).find((v) => v && typeof v === "object" && "date" in v));
 		return {
 			...inner,
-			date: dateOf(inner.date)
+			date: dateOf$1(inner.date)
 		};
 	}) };
 }
@@ -1347,8 +1347,7 @@ async function create(type, point, scope) {
 	}
 }
 /** Give the ledger the number too, so the apps see it at once. If this fails, the next health sync brings it over anyway. */
-async function note(payload, now) {
-	const day = today();
+async function note(payload, now, day = today()) {
 	const row = {
 		id: rowId(day, payload, now.toISOString()),
 		device: DEVICE,
@@ -1367,6 +1366,14 @@ async function note(payload, now) {
 }
 //#endregion
 //#region server/water.ts
+/** How late a drink may come in. */
+const OLDEST = 2 * 864e5;
+const dateOf = (at) => new Intl.DateTimeFormat("en-CA", {
+	timeZone: cfg.tz,
+	year: "numeric",
+	month: "2-digit",
+	day: "2-digit"
+}).format(at).slice(0, 10);
 /** Today's total as Google has it now, by way of the ledger; a failed read falls back to what the ledger already held. */
 async function drunk(day) {
 	await sync({
@@ -1388,19 +1395,25 @@ async function POST(req) {
 		ok: false,
 		message: `A drink is 50 to ${DRINK_MAX} ml.`
 	});
-	const before = await drunk(today());
-	const now = /* @__PURE__ */ new Date(), start = /* @__PURE__ */ new Date(now.getTime() - 6e4);
+	const now = /* @__PURE__ */ new Date(), said = body?.at === void 0 ? now.getTime() : typeof body.at === "string" ? Date.parse(body.at) : NaN;
+	if (!(said > now.getTime() - OLDEST && said < now.getTime() + 3e5)) return answer(400, {
+		ok: false,
+		message: "Not saved: that time is not right."
+	});
+	const at = new Date(Math.min(said, now.getTime())), day = dateOf(at);
+	const before = await drunk(day);
+	const start = /* @__PURE__ */ new Date(at.getTime() - 6e4);
 	const refused = await create("hydration-log", { hydrationLog: {
 		interval: {
 			startTime: start.toISOString(),
 			startUtcOffset: utcOffset(start),
-			endTime: now.toISOString(),
-			endUtcOffset: utcOffset(now)
+			endTime: at.toISOString(),
+			endUtcOffset: utcOffset(at)
 		},
 		amountConsumed: { milliliters: ml }
 	} }, "water");
 	if (refused) return refused;
-	await note({ waterMl: before + ml }, now);
+	await note({ waterMl: before + ml }, /* @__PURE__ */ new Date(), day);
 	return answer(200, {
 		ok: true,
 		waterMl: before + ml

@@ -25,6 +25,7 @@ import { SleepSheet } from './BodySheets'
 import type { SleepNight } from '../game-core/events.ts'
 import type { SleepState } from '../lib/gameLink'
 import type { CheckAnswer } from '../lib/healthCheck'
+import type { DrinkCtx } from './VitalTile'
 
 export interface LinkedCtx {
   workout: DayWorkout | undefined
@@ -37,7 +38,7 @@ export interface LinkedCtx {
   /** last night: measured by the band, waiting for its reading, or no band in use */
   sleep: { state: SleepState; night: SleepNight | undefined; nights: Record<string, SleepNight>; check?: CheckAnswer | null }
   /** today's readings from Google Health, for the Steps and Water tiles (absent = nothing reported yet) */
-  vitals: { steps: number | undefined; waterMl: number | undefined; /** the last drink */ waterAt: string | undefined }
+  vitals: { steps: number | undefined; waterMl: number | undefined; /** the last drink */ waterAt: string | undefined; drinks: DrinkCtx }
 }
 
 // ── pixel pictograms (same engine Arbor draws its tree with) ────────────────

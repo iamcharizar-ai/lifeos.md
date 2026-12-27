@@ -41,8 +41,7 @@ export async function create(type: string, point: object, scope: string): Promis
 }
 
 /** Give the ledger the number too, so the apps see it at once. If this fails, the next health sync brings it over anyway. */
-export async function note(payload: object, now: Date): Promise<void> {
-  const day = today()
+export async function note(payload: object, now: Date, day = today()): Promise<void> {
   const row = { id: rowId(day, payload, now.toISOString()), device: DEVICE, at: now.toISOString(), day, type: 'vitals', payload }
   await sb(WRITE_PATH, { method: 'POST', headers: { Prefer: WRITE_PREFER }, body: JSON.stringify(row) })
     .then((r) => { if (!r.ok) console.log(`log: ledger write ${r.status}`) })
