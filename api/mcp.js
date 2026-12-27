@@ -30807,7 +30807,13 @@ const GOAL_LIST = [
 ];
 const GOAL_BY_ID = new Map(GOAL_LIST.map((g) => [g.id, g]));
 const stepsOf = (g) => g.stages.flatMap((s) => s.steps);
-new Set(GOAL_LIST.flatMap(stepsOf));
+const LEAD_IN = { pullup: {
+	skill: "chin-up",
+	reps: 5,
+	enough: 3,
+	why: "Palms facing you is the easier way round. Five clean ones, then you turn your hands and it is pull-ups."
+} };
+[...GOAL_LIST.flatMap(stepsOf), ...Object.values(LEAD_IN).map((l) => l.skill)];
 const RANK = {
 	floor: 0,
 	home: 1,
@@ -31788,7 +31794,21 @@ function courseOf(skills, s, goalId, day) {
 			behind: past.has(skill.id)
 		};
 	});
-	const next = steps.filter((x) => !x.cleared && x.ready);
+	const next = steps.filter((x) => !x.cleared && x.ready).map((x) => {
+		const l = LEAD_IN[x.skill.id], easy = l && by.get(l.skill);
+		if (!l || !easy || x.s.best >= l.enough) return x;
+		const st = standing(easy, s, day);
+		return st.best >= l.reps ? x : {
+			skill: easy,
+			stage: x.stage,
+			s: st,
+			cleared: false,
+			ready: true,
+			needs: [],
+			behind: false,
+			lead: l.why
+		};
+	});
 	const stageNo = Math.max(0, goal.stages.findIndex((g) => g.steps.some((id) => !steps.find((x) => x.skill.id === id)?.cleared)));
 	const done = steps.every((x) => x.cleared);
 	return {
@@ -32058,6 +32078,7 @@ function buildSkills(skills, full, ask) {
 		if (isBack && !isReview) return `${gone} days away, so today is lighter.`;
 		if (isReview) return isBack ? `${gone} days away. See what stayed before adding anything.` : "You had this. See where it stands now.";
 		const up = m.course.steps.filter((x) => !x.cleared && x.skill.req.includes(m.step.skill.id))[0];
+		if (m.step.lead) return m.step.lead;
 		if (m.step.skill.id === m.course.goal.id) return `This is the ${g} itself.`;
 		if (up) return `${up.skill.name} opens after this.`;
 		return `A step towards ${g}.`;
