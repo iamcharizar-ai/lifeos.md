@@ -57,5 +57,7 @@ export function readPlan(v: unknown): Plan | null {
   }
   for (const x of Array.isArray(p.counts) ? p.counts : []) { const c = obj(x), id = str(c?.id, 61), name = str(c?.name, 60), steps = (Array.isArray(c?.steps) ? c.steps : []).filter((n): n is number => int(n, 0, 99) !== undefined); if (id && ID.test(id) && name && steps.length) counts.push({ id, name, steps }) }
   for (const [k, x] of Object.entries(obj(p.marks) ?? {})) { const m = obj(x); if (m) { const got = some({ stage: int(m.stage, 0, 20), since: isDay(m.since) ? m.since : undefined, quiet: isDay(m.quiet) ? m.quiet : undefined, askAt: isDay(m.askAt) ? m.askAt : undefined }); if (Object.keys(got).length) marks[k] = got } }
-  return { v: 1, from: p.from, routines, items, ...(counts.length ? { counts } : {}), marks }
+  const o = obj(p.rows), order = [...new Set((Array.isArray(o?.order) ? o.order : []).flatMap((k) => str(k, 160) ?? []))].slice(0, 1000)
+  const inside = Object.fromEntries(Object.entries(obj(o?.in) ?? {}).flatMap(([k, b]) => (b === '' || block(b) ? [[k, b as Block | '']] : [])))
+  return { v: 1, from: p.from, routines, items, ...(counts.length ? { counts } : {}), marks, ...(order.length ? { rows: { order, in: inside } } : {}) }
 }

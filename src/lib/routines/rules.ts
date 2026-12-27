@@ -61,7 +61,7 @@ export interface Item { id: string; name: string; emoji: string; block?: Block; 
 export interface Count { id: string; name: string; steps: number[] }
 /** Where a rule stands: its stage and since when, and until when it was told to keep quiet. */
 export interface Mark { stage?: number; since?: string; quiet?: string; askAt?: string }
-export interface Plan { v: 1; /** the first day it held */ from: string; routines: Record<string, Routine>; items: Item[]; counts?: Count[]; marks: Record<string, Mark> }
+export interface Plan { v: 1; /** the first day it held */ from: string; routines: Record<string, Routine>; items: Item[]; counts?: Count[]; marks: Record<string, Mark>; /** the list as it was last arranged (order.ts): every row's key, and the part of the day of those that are neither a habit nor an item ('' = any time) */ rows?: { order: string[]; in: Record<string, Block | ''> } }
 
 export const stepKey = (habitId: string, stepId: string): string => `s:${habitId}:${stepId}`
 export const itemKey = (id: string): string => `r:${id}`

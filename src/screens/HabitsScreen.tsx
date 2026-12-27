@@ -35,6 +35,7 @@ import { DueRow, Row, RoutineSheet, todayLine, type RoutineCtx } from '../compon
 import { LoadPlan, NewItem, StepsEditor, emptyPlan } from '../components/PlanEditor'
 import { AskCard, Counts } from '../components/PlanCards'
 import { BLOCKS, BLOCK_NAME, awaySaid, itemKey, itemsToday, nextDue, questions, ruleSaid, stepsToday, type Block, type DueItem, type Item, type Plan, type Question, type Shown } from '../lib/routines/rules'
+import { PLANNING, inOrder, moved, partOf, type Row as Placed } from '../lib/routines/order'
 import type { Started } from '../lib/routines/store'
 import { MonthReviews, SundayPanel, type WeeklyCtx } from '../components/WeeklyPanels'
 import { linkOf, useStrongLinked } from '../lib/arborLink'
@@ -342,7 +343,7 @@ function ChecklistRow({
 
   return (
     <Reorder.Item
-      value={habit}
+      value={habit.id}
       dragListener={false}
       dragControls={controls}
       // position-only: the default also animates size, which scale-squashes the
@@ -469,6 +470,19 @@ function ChecklistRow({
           onClose={() => onOpen(null)}
         />
       )}
+    </Reorder.Item>
+  )
+}
+
+/** Something that is on today's list and not every day, while the list is arranged: only its name and the handle. It keeps its place for the next time it comes round. */
+function PlacedRow({ id, emoji, name, sub, onNudge, onGrab }: { id: string; emoji: string; name: string; sub: string; onNudge: (dir: -1 | 1) => void; onGrab: () => void }) {
+  const controls = useDragControls()
+  return (
+    <Reorder.Item value={id} dragListener={false} dragControls={controls} layout="position" data-habit-row={id} className="list-none" transition={{ type: 'spring', stiffness: 600, damping: 42 }} whileDrag={{ scale: 1.03, zIndex: 30 }}>
+      <div className="neo-button placed-row">
+        <Grip label={name} onNudge={onNudge} onPointerDown={(e) => { onGrab(); controls.start(e) }} />
+        <span aria-hidden className="due-icon">{emoji}</span><span className="min-w-0 flex-1"><b>{name}</b><small>{sub}</small></span>
+      </div>
     </Reorder.Item>
   )
 }
@@ -776,36 +790,28 @@ export function HabitsScreen({
   const [editing, setEditing] = useState<{ id: string; item: boolean } | null>(null), [adding, setAdding] = useState(false), [writing, setWriting] = useState(false)
   const doneHidden = [...live.map((h) => h.id), ...due.map((x) => x.key), ...taskCtx.tasks.map((t) => t.key)].filter(isHidden).length + (planHidden ? 1 : 0)
   // what comes round stands at the end of its part of the day; the weigh-in is a morning thing
-  const blockOf = (h: Habit): Block | undefined => plan?.routines[h.id]?.block, at = (b?: Block): number => (b ? BLOCKS.indexOf(b) : -1), parts = live.some(blockOf)
-  const extra: { block?: Block; key: string; node: React.ReactNode }[] = arranging ? [] : [
-    ...(weigh ? [{ block: 'waking' as const, key: 'weigh', node: <WeighCard today={today} last={weigh.last} /> }] : []),
-    ...due.filter((x) => x.key !== CARDIO_ITEM && (showAll || !isHidden(x.key))).map((x) => ({ block: x.block, key: x.key, node: <DueRow item={x} shown={stepsToday(x.id, x.steps, plan!, ticks, today)} ctx={routineCtx!} onEdit={() => setEditing({ id: x.id, item: true })} /> })),
-    ...(showAll || !planHidden ? [{ block: 'evening' as const, key: 'planning', node: <PlanningRow p={taskCtx.planning} /> }] : []),
+  const blockOf = (h: Habit): Block | undefined => plan?.routines[h.id]?.block, parts = live.some(blockOf)
+  type Extra = { block?: Block; key: string; until?: Placed['until']; emoji: string; name: string; sub: string; node: React.ReactNode }
+  const place = (key: string, own?: Block) => { const b = partOf(plan, key, own); return { key, ...(b ? { block: b } : {}) } }
+  const cardio = plan?.items.find((x) => itemKey(x.id) === CARDIO_ITEM), gym = shown.find((h) => h.id === GYM_HABIT), order = plan?.rows?.order ?? []
+  // cardio stands right under Gym until it is moved, rest days too: it is the other half of training, and the way into its own side of Strong
+  const cardioBlock = gym && !order.includes(CARDIO_ITEM) ? blockOf(gym) : cardio?.block
+  const extra: Extra[] = [
+    // the weigh-in is a morning thing
+    ...(weigh ? [{ ...place('weigh', 'waking'), emoji: '⚖️', name: 'Weigh-in', sub: 'Once a week', node: <WeighCard today={today} last={weigh.last} /> }] : []),
+    ...due.filter((x) => x.key !== CARDIO_ITEM && (showAll || !isHidden(x.key))).map((x) => ({ block: x.block, key: x.key, emoji: x.emoji, name: x.name, sub: ruleSaid(x.rule, plan!.marks[x.key]), node: <DueRow item={x} shown={stepsToday(x.id, x.steps, plan!, ticks, today)} ctx={routineCtx!} onEdit={() => setEditing({ id: x.id, item: true })} /> })),
+    ...(showAll || !planHidden ? [{ ...place(PLANNING, 'evening'), emoji: '🗓️', name: 'Planning', sub: 'Plan tomorrow with Claude', node: <PlanningRow p={taskCtx.planning} /> }] : []),
     // one-offs stand at the top (so they are put in last): they are the only things on the list that are not here every day or by themselves
-    ...taskCtx.tasks.filter((t) => showAll || !isHidden(t.key)).reverse().map((t) => ({ key: t.key, node: <TaskRow t={t} today={today} ctx={taskCtx} /> })),
+    ...taskCtx.tasks.filter((t) => showAll || !isHidden(t.key)).reverse().map((t) => ({ ...place(t.key), key: t.key, until: 'top' as const, emoji: '📌', name: t.text, sub: 'Task', node: <TaskRow t={t} today={today} ctx={taskCtx} /> })),
+    ...(cardio && (showAll || !isHidden(CARDIO_ITEM)) ? [{ block: cardioBlock, key: CARDIO_ITEM, until: { under: GYM_HABIT }, emoji: cardio.emoji, name: cardio.name, sub: ruleSaid(cardio.rule, plan!.marks[CARDIO_ITEM]), node: <CardioRow today={today} name={cardio.name} xp={TIER_XP[cardio.tier]} due={due.some((x) => x.key === CARDIO_ITEM)} done={linked.cardio} onEdit={() => setEditing({ id: cardio.id, item: true })} /> }] : []),
   ]
-  type Entry = { habit: Habit; i: number } | (typeof extra)[number]
-  // each part of the day stands once, in the day's order; inside it the rows keep the order they were given (and Arrange shows that order plainly)
-  const rows = parts ? [...shown].sort((a, b) => at(blockOf(a)) - at(blockOf(b))) : shown
-  const entries: Entry[] = rows.map((habit, i) => ({ habit, i }))
-  for (const x of extra) {
-    // after the last row of its own part, or of the part before it; with no part, first
-    let n = 0
-    if (parts && x.block) entries.forEach((e, i) => { const b = 'habit' in e ? blockOf(e.habit) : e.block; if (b && at(b) <= at(x.block)) n = i + 1 })
-    if (!parts && x.key === 'planning') n = entries.length
-    entries.splice(n, 0, x)
-  }
-  // cardio stands right under Gym, rest days too: it is the other half of training, and the way into its own side of Strong
-  const cardio = arranging ? undefined : plan?.items.find((x) => itemKey(x.id) === CARDIO_ITEM)
-  if (cardio && (showAll || !isHidden(CARDIO_ITEM))) {
-    const gym = entries.findIndex((e) => 'habit' in e && e.habit.id === GYM_HABIT), node = <CardioRow today={today} name={cardio.name} xp={TIER_XP[cardio.tier]} due={due.some((x) => x.key === CARDIO_ITEM)} done={linked.cardio} onEdit={() => setEditing({ id: cardio.id, item: true })} />
-    let n = gym + 1
-    if (gym < 0 && parts && cardio.block) entries.forEach((e, i) => { const b = 'habit' in e ? blockOf(e.habit) : e.block; if (b && at(b) <= at(cardio.block)) n = i + 1 })
-    entries.splice(n, 0, { block: gym >= 0 ? blockOf((entries[gym] as { habit: Habit }).habit) : cardio.block, key: CARDIO_ITEM, node })
-  }
-  // the card that ends the day is the very last row, under Planning too: it is what they see lying down
-  const bed = entries.findIndex((e) => !('habit' in e) && e.key === BEDTIME_ITEM)
-  if (bed >= 0) entries.push(...entries.splice(bed, 1))
+  // the card that ends the day is the very last row, under Planning too, and is not moved: it is what they see lying down
+  const last = extra.find((x) => x.key === BEDTIME_ITEM)
+  type Entry = { habit: Habit } | Extra
+  // each part of the day stands once, in the day's order; inside it the rows keep the order they were given (lib/routines/order.ts), and Arrange shows that order plainly
+  const byKey = new Map<string, Entry>([...shown.map((habit) => [habit.id, { habit }] as const), ...extra.map((x) => [x.key, x] as const)])
+  const rows: Placed[] = inOrder([...shown.map((h) => ({ key: h.id, habit: true as const, ...(blockOf(h) ? { block: blockOf(h) } : {}) })), ...extra.filter((x) => x !== last).map(({ key, block, until }) => ({ key, ...(block ? { block } : {}), ...(until ? { until } : {}) }))], order, parts)
+  const entries: Entry[] = [...rows.map((x) => byKey.get(x.key)!), ...(last ? [last] : [])]
   const partName = (e: Entry | undefined): string => { if (!e) return ''; const b = 'habit' in e ? blockOf(e.habit) : e.block; return b ? BLOCK_NAME[b] : 'Any time' }
 
   const tickCounts = useMemo(() => {
@@ -843,20 +849,19 @@ export function HabitsScreen({
   }
   // while arranging, a row dragged past one that stands in another part of the day goes into that part
   const grabbed = useRef<string | null>(null)
-  const move = (next: Habit[], id: string) => {
-    const was = rows.findIndex((h) => h.id === id), is = next.findIndex((h) => h.id === id)
-    const passed = was === is ? undefined : next[is > was ? is - 1 : is + 1]
-    if (passed && parts && blockOf(passed) !== plan?.routines[id]?.block) setBlock(id, blockOf(passed))
-    commit(next)
+  const move = (next: string[], id: string) => {
+    planCtx.onPlan(moved(plan ?? emptyPlan(today), rows, next, id, parts, habits.map((h) => h.id)), true)
+    if (live.some((h) => h.id === id)) actions.onReorder(next.filter((k) => live.some((h) => h.id === k)))
   }
   /** Keyboard equivalent of a drag: swap one row with its neighbour. */
-  const nudge = (list: Habit[], index: number, dir: -1 | 1) => {
+  const swap = <T,>(list: readonly T[], index: number, dir: -1 | 1): T[] | null => {
     const to = index + dir
-    if (to < 0 || to >= list.length) return
+    if (to < 0 || to >= list.length) return null
     const next = [...list]
     ;[next[index], next[to]] = [next[to], next[index]]
-    if (list === rows) move(next, list[index].id); else commit(next)
+    return next
   }
+  const nudge = (key: string, dir: -1 | 1) => { const l = rows.map((x) => x.key), next = swap(l, l.indexOf(key), dir); if (next) move(next, key) }
 
   return (
     <div className="space-y-4">
@@ -908,7 +913,7 @@ export function HabitsScreen({
 
       {arranging && (
         <p className="text-[11px] font-bold leading-relaxed text-neo-gray-dark">
-          Arranging: drag the ⠿ handle, or focus it and press ↑ ↓. Drag past a row in another part of the day to move it there, or pick the part under ⋯. Ticking is paused until you are done.
+          Arranging: drag the ⠿ handle, or focus it and press ↑ ↓. Drag past a row in another part of the day to move it there. What is not here every day is on the list today, and keeps its place for the next time. Ticking is paused until you are done.
         </p>
       )}
 
@@ -924,14 +929,17 @@ export function HabitsScreen({
           <div className="mt-1 text-sm font-bold opacity-75">Everything on today&apos;s list is ticked. Tap “show” below to look back over it.</div>
         </div>
       ) : (
-        <Reorder.Group axis="y" values={rows} onReorder={(next) => (grabbed.current ? move(next, grabbed.current) : commit(next))} className="space-y-2">
+        <Reorder.Group axis="y" values={rows.map((x) => x.key)} onReorder={(next) => { if (grabbed.current) move(next, grabbed.current) }} className="space-y-2">
           <AnimatePresence initial={false}>
           {entries.flatMap((e, n) => {
             const head = parts && partName(e) !== partName(entries[n - 1]) ? <h3 className="part-head">{partName(e)}</h3> : null
-            if (!('habit' in e)) return <motion.li key={e.key} layout="position" data-habit-row={e.key} className="list-none" exit={{ opacity: 0, scale: 0.9, height: 0, marginTop: 0, transition: { duration: 0.28 } }}>{head}{e.node}</motion.li>
-            const { habit: h, i } = e
             // while arranging the heading stands apart, or it would be dragged along with the first row under it
             const apart = arranging && head ? [<li key={`head:${partName(e)}`} className="list-none">{head}</li>] : []
+            if (!('habit' in e) && arranging) return [...apart, e === last
+              ? <li key={e.key} data-habit-row={e.key} className="list-none"><div className="neo-button placed-row is-fixed"><span aria-hidden className="due-icon">{e.emoji}</span><span className="min-w-0 flex-1"><b>{e.name}</b><small>Always last</small></span></div></li>
+              : <PlacedRow key={e.key} id={e.key} emoji={e.emoji} name={e.name} sub={e.sub} onNudge={(dir) => nudge(e.key, dir)} onGrab={() => { grabbed.current = e.key }} />]
+            if (!('habit' in e)) return <motion.li key={e.key} layout="position" data-habit-row={e.key} className="list-none" exit={{ opacity: 0, scale: 0.9, height: 0, marginTop: 0, transition: { duration: 0.28 } }}>{head}{e.node}</motion.li>
+            const { habit: h } = e
             return [...apart,
             <ChecklistRow
               key={h.id}
@@ -943,7 +951,7 @@ export function HabitsScreen({
               routine={routineCtx && steps[h.id] ? { shown: steps[h.id], ctx: routineCtx } : undefined}
               onSteps={() => setEditing({ id: h.id, item: false })}
               habit={h}
-              onNudge={(dir) => nudge(rows, i, dir)}
+              onNudge={(dir) => nudge(h.id, dir)}
               arranging={arranging}
               ticks={ticks}
               today={today}
@@ -1052,7 +1060,7 @@ export function HabitsScreen({
                   <ShelfRow
                     key={h.id}
                     habit={h}
-                    onNudge={(dir) => nudge(shelf, i, dir)}
+                    onNudge={(dir) => { const next = swap(shelf, i, dir); if (next) commit(next) }}
                     arranging={arranging}
                     open={openId === h.id}
                     onOpen={setOpenId}
