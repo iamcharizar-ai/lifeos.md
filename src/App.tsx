@@ -600,7 +600,7 @@ export default function App() {
             facts={facts}
             exercise={link.exercise}
             actions={actions}
-            linked={{ workout: workouts[today], gymNext: nextGymDay(workouts, today).name, arbor: arborToday, guitar: guitarToday, cardio: link.cardio[today], sleep: { state: sleepState(link, today), night: link.nights[today], nights: link.nights, check: sleepCheck }, vitals: { steps: link.body[today]?.steps, waterMl: link.water[today] } }}
+            linked={{ workout: workouts[today], gymNext: nextGymDay(workouts, today).name, arbor: arborToday, guitar: guitarToday, cardio: link.cardio[today], sleep: { state: sleepState(link, today), night: link.nights[today], nights: link.nights, check: sleepCheck }, vitals: { steps: link.body[today]?.steps, waterMl: link.water[today], waterAt: link.waterAt[today] } }}
             weekly={weekly}
             week={week}
             weigh={settled && weighDue(today, weighed) ? { last: weighed } : null}

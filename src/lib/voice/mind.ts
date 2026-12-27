@@ -7,6 +7,7 @@
 //   what it is for  every push names one thing to do next. After midnight there is one thing left to say, and that is bed. A short night takes the edge off.
 import type { Tag } from '../../game-core/rules.ts'
 import { BLOCK_NAME, type Block } from '../routines/rules.ts'
+import { amount, gap, hhmm, nextWord, standing, type Pace } from '../waterPace.ts'
 import { hash, poolOf, fill, say, type Kind, type Lines } from './lines.ts'
 
 export type Mood = 'morning' | 'push' | 'harsh' | 'good' | 'done' | 'night'
@@ -22,7 +23,7 @@ export interface World {
   list: One[]
   ticks: TicksIn
   night?: { score?: number; min?: number; /** in bed by, tonight */ tonight?: string } | null
-  water?: { now: number; goal: number }
+  water?: Pace & { /** its row */ id: string }
   steps?: { now: number; goal: number }
   tasks?: { text: string; days: number; id: string }[]
   aim?: { name: string; have: number; days: number; left: number; id?: string } | null
@@ -34,6 +35,8 @@ export interface Speech { mood: Mood; head: string; line: string; target?: strin
 const DAY = 86_400_000, noon = (d: string): number => Date.parse(`${d}T12:00:00Z`)
 export const dayBack = (d: string, n: number): string => new Date(noon(d) - n * DAY).toISOString().slice(0, 10)
 const between = (a: string, b: string): number => Math.round((noon(b) - noon(a)) / DAY)
+/** how long a bottle that came due goes before everything else, minutes */
+const DUE_FOR = 45
 const LOOK = 120, BREAK = 5, AWAY = 3
 const WEEKDAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const weekday = (d: string): string => WEEKDAY[new Date(noon(d)).getUTCDay()]
@@ -153,7 +156,13 @@ export function thoughtsOf(w: World, name?: string): Thought[] {
   if (w.aim && w.aim.have < w.aim.days) { const need = w.aim.days - w.aim.have; if (need <= w.aim.left) add('aim', need === w.aim.left ? 230 : 70, `${w.aim.name}: ${w.aim.have} of ${w.aim.days} this week.`, ['aim'], {}, w.aim.id) }
 
   // ── the small things that have a time ──
-  if (w.water && h >= 13 && w.water.now < w.water.goal * Math.min(1, (h - 7) / 14) * 0.6) add('water', 65, `${(w.water.now / 1000).toFixed(1)} of ${w.water.goal / 1000} litres so far.`, ['water'])
+  // water has a clock of its own. A bottle that has just come due goes first for a while, once: a pillar can wait half an hour, and this is one minute's work
+  const wet = w.water
+  if (wet?.state === 'over') add('water', 100, `Water: ${amount(wet.left)} left, ${wet.finish > nowMin ? `${gap(wet.finish - nowMin)} to go` : 'and the day is over'}.`, ['waterOver'])
+  else if (wet && wet.state !== 'done') {
+    const late = wet.late > 0, behind = wet.state === 'behind', w8 = late && wet.late <= DUE_FOR ? 400 : behind ? 200 + Math.min(100, wet.by / 10) : late ? 120 : 40
+    add(w8 === 400 ? 'water:now' : 'water', w8, `Water: ${standing(wet)}. ${nextWord(wet).replace(/^./, (c) => c.toUpperCase())}.`, [late || behind ? 'water' : wet.state === 'ahead' ? 'waterAhead' : 'waterOn'], {}, late ? wet.id : undefined)
+  }
   if (w.steps && h >= 16 && w.steps.now < w.steps.goal * 0.4) add('steps', 60, `${w.steps.now.toLocaleString('en-IN')} steps today.`, ['steps'])
   const old = [...(w.tasks ?? [])].filter((t) => t.days >= 2).sort((a, b) => b.days - a.days)[0]
   if (old) add('task', 50 + 6 * Math.min(old.days, 12), `“${old.text}”: ${old.days} days waiting.`, ['task'], {}, old.id)
@@ -174,7 +183,7 @@ export function speak(w: World, own: Lines | null, tap: number): Speech {
   const mood = moodOf(w), all = thoughtsOf(w, own?.name), turn = mood === 'done' && all[0]?.key !== 'just' ? tap + 1 : tap, slot = Math.floor(hourOf(w) / 3), seed = `${w.today}|${slot}`
   if (mood === 'night') { const t = all[0], l = poolOf(own, ...t.kinds).map((x) => fill(x, { name: own?.name })).filter((x): x is string => x !== null); return { mood, key: t.key, head: t.head, line: l[(hash(seed) + turn) % l.length] } }
   // the few that matter most take turns at going first; greeting, coming back and what was just done always do
-  const lead = all.length ? all.filter((t) => t.weight >= all[0].weight * 0.75).slice(0, 3) : [], first = ['morning', 'back', 'just', 'tired'].includes(all[0]?.key) ? 0 : lead.length ? slot % lead.length : 0
+  const lead = all.length ? all.filter((t) => t.weight >= all[0].weight * 0.75).slice(0, 3) : [], first = ['morning', 'back', 'just', 'tired', 'water:now'].includes(all[0]?.key) ? 0 : lead.length ? slot % lead.length : 0
   const order = lead.length ? [all[first], ...all.filter((_, i) => i !== first)] : []
   if (order.length && turn % 2 === 0) {
     const n = turn / 2, t = order[n % order.length]
@@ -205,5 +214,13 @@ export function react(w: World, own: Lines | null, id: string): Reaction | null 
   if (MILES.has(n) && (big || (o.xp >= 3 ? n >= 5 : n >= 7))) return said(['didStreak'], `${o.name}: ${n} days in a row.`, big || n >= 21, { n })
   if (part.length >= 3 && part.every((x) => x.done)) return said(['didPart'], `${BLOCK_NAME[o.block!]}: all done.`, true)
   return big ? said([o.pillar ? 'didPillar' : 'didCore'], `${o.name}. Done.`, o.pillar) : said(['didSmall'], o.name, false)
+}
+/** An answer to a drink just logged, here or in Google Health: where that leaves the day, and when the next one is due. */
+export function reactWater(w: World, own: Lines | null): Reaction | null {
+  const p = w.water; if (!p) return null
+  const seed = `${w.today}|water|${p.now}`
+  if (p.state === 'done') return { mood: 'done', head: `${amount(p.goal)}. All of it.`, line: say(own, ['didWaterAll'], {}, seed), big: true }
+  if (p.state === 'over') return { mood: 'good', head: `${amount(p.now)} of ${amount(p.goal)}.`, line: 'That will do for today. Do not chase the rest.', big: false }
+  return { mood: 'good', head: `${amount(p.now)}: ${standing(p)}.`, line: `Next by ${hhmm(p.next)}. ${say(own, ['didWater'], {}, seed)}`, big: false }
 }
 export const undone = (w: World, own: Lines | null, id: string): Reaction | null => { const o = w.list.find((x) => x.id === id); return o ? { mood: 'push', head: o.name, line: say(own, ['undo'], { habit: o.name }, `${w.today}|${id}|${w.clock}`), big: false } : null }

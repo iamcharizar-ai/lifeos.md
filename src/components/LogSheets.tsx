@@ -21,7 +21,7 @@ type State = 'idle' | 'busy' | 'done'
 const DONE_MS = 900
 const litres = (ml: number): string => `${+(ml / 1000).toFixed(2)} L`
 
-export function WaterSheet({ drunk, onClose }: { drunk: number; onClose: () => void }) {
+export function WaterSheet({ drunk, note, onClose }: { drunk: number; /** how the day's drinking stands */ note?: string; onClose: () => void }) {
   const [ml, setMl] = useState(BOTTLE_ML), [state, setState] = useState<State>('idle'), [why, setWhy] = useState(''), busy = useRef(false)
   const step = (d: number) => setMl((v) => Math.min(DRINK_MAX, Math.max(DRINK_MIN, v + d)))
   const log = async () => {
@@ -40,6 +40,7 @@ export function WaterSheet({ drunk, onClose }: { drunk: number; onClose: () => v
       <div className="log-level" aria-hidden><i style={{ width: share(drunk) }} /><u style={{ left: share(drunk), width: `calc(${share(drunk + ml)} - ${share(drunk)})` }} /></div>
       <div className="log-num"><button type="button" onClick={() => step(-50)} aria-label="50 ml less">−</button><output aria-live="polite"><b>{ml}</b> ml</output><button type="button" onClick={() => step(50)} aria-label="50 ml more">+</button></div>
       <div className="log-picks" role="group" aria-label="Amount">{[250, 500, 750, 1000].map((n) => <button key={n} type="button" aria-pressed={n === ml} onClick={() => setMl(n)}>{n === 1000 ? '1 L' : `${n} ml`}</button>)}</div>
+      {note && <p className="log-note">{note}</p>}
       {why && <p role="alert" className="log-bad">{why}</p>}
     </Sheet>
   )

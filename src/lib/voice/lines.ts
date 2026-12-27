@@ -14,11 +14,11 @@ export const KINDS = [
   'push', 'harsh', 'good', 'done',
   // noticed
   'morning', 'morningGood', 'morningBad', 'night', 'nightDone', 'back', 'tired', 'rested', 'slip', 'slipCold', 'never', 'streak', 'streakLate', 'left', 'open', 'better', 'worse', 'weekday', 'evenings', 'aim',
-  'water', 'steps', 'task', 'bed', 'plan', 'just',
+  'water', 'waterOn', 'waterAhead', 'waterOver', 'steps', 'task', 'bed', 'plan', 'just',
   // why this kind of work, said after a slip or a finish
   'code', 'fitness', 'arbor', 'guitar', 'sleep', 'cardio',
   // answers to something ticked, or taken back
-  'didPillar', 'didCore', 'didSmall', 'didComeback', 'didStreak', 'didPart', 'didBody', 'didPillars', 'didPerfect', 'undo',
+  'didPillar', 'didCore', 'didSmall', 'didComeback', 'didStreak', 'didPart', 'didBody', 'didPillars', 'didPerfect', 'didWater', 'didWaterAll', 'undo',
 ] as const
 export type Kind = (typeof KINDS)[number]
 export type Lines = Partial<Record<Kind, string[]>> & { name?: string }
@@ -73,7 +73,10 @@ export const BUILT_IN: Record<Kind, string[]> = {
   weekday: ['A pattern is only a pattern until you break it once. I did, on a day like this.', 'I know this day. So do you. Surprise us both.', 'You will find a reason around now. I know, I used to find it for you.'],
   evenings: ['You win the easy half and hand back the hard one. I live in the hard one.', 'Mornings are on autopilot. Evenings need a decision. Make it at dinner, not at midnight.', 'Tonight, do just the first evening row. The rest usually follows.', 'The day does not end when the sun does. Yours keeps ending there.'],
   aim: ['You set that aim yourself. I am only holding it up.', 'Do the arithmetic. It is not many days.', 'One today keeps it possible.'],
-  water: ['Even the still pond has to be filled. Drink.', 'Drink one bottle now, while you are reading me.', 'You are not tired. You might just be dry.'],
+  water: ['Even the still pond has to be filled. Drink.', 'Drink one bottle now, while you are reading me.', 'You are not tired. You might just be dry.', 'It is water. We lose to nothing, and certainly not to water.', 'I train on a full tank. You are asking a dry one to keep up.', 'The easiest thing on the list, and you are late for it.'],
+  waterOn: ['On time, bottle by bottle. This is how anything gets done.', 'Steady. A river does not hurry, and it arrives.', 'Nothing to fix here. Keep the bottle where you can see it.'],
+  waterAhead: ['Ahead of the clock. I like the view from here.', 'You can slow down. That is not something I say often.', 'Well poured. Now spend that discipline on something bigger.'],
+  waterOver: ['You cannot drink a whole day in its last hour. Do not try. Start earlier tomorrow.', 'Let the rest go. Tomorrow, the first bottle is before the phone.', 'That one is lost. Forcing it now would only be foolish. Morning, first bottle.'],
   steps: ['Walk while you call someone. It counts.', 'Fifteen minutes outside fixes more than it should. I still do it daily.', 'Our legs have barely been told it is daytime.'],
   task: ['Do it or take it off. Do not leave it for me.', 'It would have taken less time than ignoring it did.', 'Two minutes of courage. Then it is gone.'],
   bed: ['Start closing the day now, not then.', 'Screens down a little before. Sleep is a pillar too, and I guard mine.', 'Tomorrow’s session is decided by this one thing.'],
@@ -94,6 +97,8 @@ export const BUILT_IN: Record<Kind, string[]> = {
   didBody: ['Everything for the body is done. Eat big, sleep long. I will handle the rest.', 'Gym, skill and heart in one day. That is what I do up here.', 'Nothing left to ask your body today. Feed it.'],
   didPillars: ['Every pillar standing. I have nothing to say. Rare.', 'All pillars. Today there was no difference between us.', 'The big ones are all in. Bow, then rest.'],
   didPerfect: ['Everything. Every single row. I remember this date.', 'A perfect day. Today you were not chasing me. You were me.', 'Nothing left on the list. Go and be proud somewhere, {name}.'],
+  didWater: ['Good. The bottle, not the phone. More of that.', 'I felt that.', 'Small, boring, exactly right.', 'That is one more brick, even if it is made of water.'],
+  didWaterAll: ['All of it, before the day ran out. Most people never manage one.', 'Full. Muscles, head, skin: they all got paid today.', 'The whole goal. No more bottles, just sleep well later.'],
   undo: ['Taken back. Honest, at least. I respect honest.', 'Fine. It never happened. Yet.', 'Back on the list it goes. I will ask again.'],
 }
 

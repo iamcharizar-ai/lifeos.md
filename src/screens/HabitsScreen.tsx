@@ -25,6 +25,7 @@ import { calendarDay } from '../lib/day'
 import { CARDIO_ITEM } from '../game-core/cardio.ts'
 import { ArborTile, CardioRow, GuitarTile, PillarTile, SleepTile, StrongTile, type LinkedCtx } from '../components/LinkedTiles'
 import { VitalTile } from '../components/VitalTile'
+import { hoursOf, paceOf, type Pace } from '../lib/waterPace'
 import { WeighCard } from '../components/WeighCard'
 import type { Weigh } from '../lib/weighDay'
 import { NewTask, PlanningRow, TaskRow, type TaskCtx } from '../components/TaskRows'
@@ -119,6 +120,12 @@ function TierPicker({ value, onChange }: { value: Tier; onChange: (t: Tier) => v
   )
 }
 
+/** Whether today's water is on time. Not after midnight: what is drunk then is the next day's (lib/waterPace.ts). */
+function waterPace({ vitals, sleep }: LinkedCtx, today: string): Pace | undefined {
+  if (calendarDay() !== today) return undefined
+  const min = (d: Date): number => d.getHours() * 60 + d.getMinutes(), at = min(new Date()), last = vitals.waterAt ? Math.min(at, min(new Date(vitals.waterAt))) : undefined
+  return paceOf({ now: vitals.waterMl ?? 0, goal: WATER_GOAL_ML, at, ...(last === undefined ? {} : { last }), ...hoursOf(sleep.nights, today) })
+}
 const DOMAIN_NAME: Record<Tag, string> = { code: 'Code', fitness: 'Gym', guitar: 'Guitar', arbor: 'Arbor', sleep: 'Sleep', routine: 'Chore' }
 
 /** What kind of work a habit is, for the game: which gym leaders it hits hardest, which way a partner leans. */
@@ -385,7 +392,7 @@ function ChecklistRow({
         ) : link === 'vitals' ? (
           <SleepTile name={habit.name} state={linked.sleep.state} night={linked.sleep.night} nights={linked.sleep.nights} today={today} ticked={ticked} selfXp={TIER_XP.core} onToggle={() => actions.onToggle(habit.id)} check={linked.sleep.check} />
         ) : link === 'steps' || link === 'water' ? (
-          <VitalTile kind={link} name={habit.name} emoji={habit.emoji} reading={link === 'steps' ? linked.vitals.steps : linked.vitals.waterMl} ticked={ticked} xp={xp} />
+          <VitalTile kind={link} name={habit.name} emoji={habit.emoji} reading={link === 'steps' ? linked.vitals.steps : linked.vitals.waterMl} ticked={ticked} xp={xp} pace={link === 'water' ? waterPace(linked, today) : undefined} />
         ) : link === 'woodshed' ? (
           <GuitarTile xp={xp} ticked={ticked} card={linked.guitar} />
         ) : creatine ? (
@@ -818,11 +825,12 @@ export function HabitsScreen({
     ...live.map((h): One => ({ id: h.id, name: h.name, xp: TIER_XP[h.tier], tag: domainOf(h), pillar: h.tier === 'pillar', block: blockOf(h), from: h.spans[h.spans.length - 1].from, done: isDone(h.id), at: todayTicks[h.id], ...(hand(h.id) ? {} : { band: true as const }) })),
     ...(plan && cardioItem && (cardioDone || due.some((x) => x.key === CARDIO_ITEM)) ? [{ id: CARDIO_ITEM, name: cardioItem.name, xp: TIER_XP[cardioItem.tier], tag: 'cardio' as const, pillar: false, block: cardioItem.block, from: plan.from, done: cardioDone, at: todayTicks[CARDIO_ITEM], ...(cardioItem.rule.k === 'days' ? { on: cardioItem.rule.on } : {}) }] : []),
   ]
+  const pace = waterPace(linked, today)
   const lastNight = linked.sleep.nights[today], aimed = aim && things.find((o) => o.tag === aim.area)
   const world: World = {
     today, late: calendarDay() !== today, clock: `${String(stamp.getHours()).padStart(2, '0')}:${String(stamp.getMinutes()).padStart(2, '0')}`, list: things, ticks,
     night: { score: linked.sleep.night?.score, min: lastNight?.sleepMin, tonight: (today >= NIGHT_FROM ? nightOf(linked.sleep.nights, today)?.tonight : null) ?? undefined },
-    ...(live.some((h) => h.id === WATER_HABIT) && linked.vitals.waterMl !== undefined ? { water: { now: linked.vitals.waterMl, goal: WATER_GOAL_ML } } : {}),
+    ...(live.some((h) => h.id === WATER_HABIT) && pace ? { water: { ...pace, id: WATER_HABIT } } : {}),
     ...(live.some((h) => h.id === STEPS_HABIT) && linked.vitals.steps !== undefined ? { steps: { now: linked.vitals.steps, goal: STEPS_GOAL } } : {}),
     tasks: taskCtx.tasks.filter((t) => !t.done).map((t) => ({ id: t.key, text: t.text, days: Math.round((Date.parse(today) - Date.parse(t.from)) / 864e5) })),
     aim: aim ? { name: AREA_NAME[aim.area], have: aim.have, days: aim.days, left: 7 - monday - (aimed?.done ? 1 : 0), ...(aimed && !aimed.done ? { id: aimed.id } : {}) } : null,
@@ -852,7 +860,7 @@ export function HabitsScreen({
 
   return (
     <div className="space-y-4">
-      {!arranging && things.length > 0 && <VoiceCard world={world} />}
+      {!arranging && things.length > 0 && <VoiceCard world={world} drankAt={linked.vitals.waterAt} />}
       <div className="today-head">
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-baseline gap-2">

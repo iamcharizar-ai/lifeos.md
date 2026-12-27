@@ -34,6 +34,8 @@ export interface GameLink {
   started: string[]
   /** day → millilitres of water logged in Google Health. Mirrors the game’s hydration reading for the Water tile */
   water: Record<string, number>
+  /** day → when that total last went up: the last drink, as near as the readings tell */
+  waterAt: Record<string, string>
   /** the latest weight the ledger holds. Read only here (the weekly weigh-in) */
   weigh: Weigh | null
   /** day → cardio done in Strong, and when: what ticks the plan's `cardio` item */
@@ -68,15 +70,15 @@ function load(): Stored[] {
 }
 
 /** day → water logged, oldest event first: a later reading replaces an earlier one, null takes it back (same rules as the game's bodyOf). */
-function waterOf(sorted: Stored[]): Record<string, number> {
-  const out: Record<string, number> = {}
+function waterOf(sorted: Stored[]): { water: Record<string, number>; waterAt: Record<string, string> } {
+  const out: Record<string, number> = {}, at: Record<string, string> = {}
   for (const e of sorted) {
     if (e.type !== BODY_EVENT) continue
     const v = e.payload?.waterMl
-    if (typeof v === 'number' && Number.isFinite(v)) out[e.day] = v
-    else if (v === null) delete out[e.day]
+    if (typeof v === 'number' && Number.isFinite(v)) { if (v > (out[e.day] ?? 0)) at[e.day] = e.at; out[e.day] = v }
+    else if (v === null) { delete out[e.day]; delete at[e.day] }
   }
-  return out
+  return { water: out, waterAt: at }
 }
 
 let events: Stored[] = load()
@@ -97,7 +99,7 @@ const rowsOn = (rows: Stored[]): GameLink['game'] => {
 const derive = (): GameLink => {
   const sorted = inOrder(events)
   const body = bodyOf(sorted)
-  return { weigh: lastWeigh(sorted), water: waterOf(sorted), exercise: exerciseOf(sorted), cardio: cardioDays(sorted), body, game: rowsOn(events), lists: listsOf(sorted), care: careOf(sorted), band: bandFrom({ habits: [], ticks: {}, today: '', body }), nights: sleepOf(sorted), started: [...new Set(sorted.filter((e) => e.type === DAY_START_EVENT).map((e) => e.day))] }
+  return { weigh: lastWeigh(sorted), ...waterOf(sorted), exercise: exerciseOf(sorted), cardio: cardioDays(sorted), body, game: rowsOn(events), lists: listsOf(sorted), care: careOf(sorted), band: bandFrom({ habits: [], ticks: {}, today: '', body }), nights: sleepOf(sorted), started: [...new Set(sorted.filter((e) => e.type === DAY_START_EVENT).map((e) => e.day))] }
 }
 let state: GameLink = derive()
 

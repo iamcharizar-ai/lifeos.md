@@ -2,8 +2,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { BUILT_IN, KINDS, fill, readLines, say } from '../src/lib/voice/lines.ts'
-import { dayBack, moodOf, nextUp, presence, react, speak, thoughtsOf, undone, type One, type World } from '../src/lib/voice/mind.ts'
+import { dayBack, moodOf, nextUp, presence, react, reactWater, speak, thoughtsOf, undone, type One, type World } from '../src/lib/voice/mind.ts'
+import { paceOf } from '../src/lib/waterPace.ts'
 const T = '2027-02-14' // a Sunday
+/** water: so much drunk by now, the last of it then; up at eight, finished by midnight */
+const wet = (clock: string, now: number, last?: string) => { const m = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3)); return { water: { ...paceOf({ now, goal: 4000, at: m(clock), wake: 480, finish: 1440, ...(last ? { last: m(last) } : {}) }), id: 'water' } } }
 const one = (id: string, tag: One['tag'], xp: number, block: One['block'], x: Partial<One> = {}): One => ({ id, name: id[0].toUpperCase() + id.slice(1), xp, tag, pillar: xp === 100, block, from: '2026-10-01', done: false, ...x })
 const LIST = (): One[] => [one('gym', 'fitness', 100, 'gym'), one('arbor', 'arbor', 100, 'day'), one('code', 'code', 100, 'day'), one('guitar', 'guitar', 100, 'evening'), one('heart', 'cardio', 30, 'gym'), one('read', 'routine', 30, 'evening'),
   one('brush', 'routine', 3, 'morning'), one('bed', 'routine', 1, 'waking'), one('water', 'routine', 30, undefined, { band: true }), one('skin', 'routine', 3, 'evening'), one('sleep', 'sleep', 100, undefined, { band: true })]
@@ -48,9 +51,18 @@ test('it sees a chain worth keeping, a weekday that is always skipped, evenings 
   const eve = thoughtsOf(W(days(brush), '18:00')).find((t) => t.key === 'evenings')!; assert.equal(eve.head, 'Mornings 100%. Evenings 0%.'); assert.equal(eve.target, 'guitar')
   assert.ok(keys(W(days({ ...brush, gym: [1, 2, 3, 4, 5], code: [2, 4] }))).includes('better'))
 })
+test('water: silent over a pillar while on time, first when a bottle comes due, then back in line, and it never asks for what no longer fits', () => {
+  const t = days({ ...brush, gym: to(20, 5), arbor: to(20), code: to(20), guitar: to(20) }), at = (c: string, now: number, last?: string, done: string[] = []) => W(t, c, done, wet(c, now, last)), th = (w: World) => thoughtsOf(w).find((x) => x.key.startsWith('water'))!
+  const on = at('14:30', 1500, '13:50'); assert.notEqual(speak(on, null, 0).key, 'water'); assert.equal(th(on).head, 'Water: on pace. Next by 15:50.')
+  const due = at('14:20', 1000, '11:50'); assert.equal(speak(due, null, 0).key, 'water:now'); assert.equal(speak(due, null, 0).target, 'water'); assert.match(speak(due, null, 0).head, /Drink one now/)
+  const long = at('16:00', 1000, '11:00'); assert.equal(th(long).key, 'water'); assert.ok(th(long).weight >= 200); assert.equal(th(long).head, 'Water: 1 L behind. Drink one now.')
+  assert.equal(th(at('22:30', 500, '12:00')).head, 'Water: 3.5 L left, 1 h 30 min to go.'); assert.ok(!thoughtsOf(at('20:00', 4000, '19:00')).some((x) => x.key.startsWith('water'))); assert.deepEqual(thoughtsOf(W(t, '00:40', [], { late: true, ...wet('14:00', 500) })).map((x) => x.key), ['night'])
+  assert.ok(BUILT_IN.done.includes(speak(at('19:00', 500, '10:00', ['gym', 'arbor']), null, 0).line), 'praise still comes first')
+  assert.match(reactWater(at('15:00', 1500, '15:00'), null)!.line, /^Next by 16:45\. /); assert.equal(reactWater(at('15:00', 1500, '15:00'), null)!.head, '1.5 L: on pace.'); assert.equal(reactWater(at('20:00', 4000, '20:00'), null)!.big, true); assert.equal(reactWater(W(t), null), null)
+})
 test('small things have their time: water, a task left lying, bed and tomorrow', () => {
-  const x = { water: { now: 900, goal: 4000 }, tasks: [{ id: 't:a', text: 'Post the form', days: 4 }], night: { tonight: '23:30' }, planned: false }
-  assert.ok(!keys(W(days(brush), '09:00', [], x)).includes('water')); const k = keys(W(days(brush), '21:30', [], x)); for (const y of ['water', 'task', 'bed', 'plan']) assert.ok(k.includes(y), y)
+  const x = { tasks: [{ id: 't:a', text: 'Post the form', days: 4 }], night: { tonight: '23:30' }, planned: false }
+  const k = keys(W(days(brush), '21:30', [], { ...x, ...wet('21:30', 2000, '15:00') })); for (const y of ['water', 'task', 'bed', 'plan']) assert.ok(k.includes(y), y)
   assert.ok(keys(W(days(brush), '14:00', [], { aim: { name: 'Gym', have: 1, days: 3, left: 2 } })).includes('aim')); assert.ok(!keys(W(days(brush), '14:00', [], { aim: { name: 'Gym', have: 0, days: 5, left: 2 } })).includes('aim'), 'an aim that cannot be met any more is left alone')
 })
 test('it answers what is ticked: a comeback, a chain, a part of the day, the body, all pillars, a perfect day, and one taken back', () => {
@@ -61,7 +73,7 @@ test('it answers what is ticked: a comeback, a chain, a part of the day, the bod
 test('whatever the life, there is something to say, whole, and a tap always moves on; the same moment says the same', () => {
   let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647, ids = LIST().map((o) => o.id)
   for (let i = 0; i < 400; i++) {
-    const p = rnd(), t = days(Object.fromEntries(ids.map((id) => [id, to(60).filter(() => rnd() < p * rnd())]))), w = W(t, `${String(Math.floor(rnd() * 24)).padStart(2, '0')}:15`, ids.filter(() => rnd() < 0.3), { night: rnd() < 0.5 ? { min: Math.floor(rnd() * 500), score: Math.floor(rnd() * 100), tonight: '23:40' } : null, planned: rnd() < 0.5, water: { now: rnd() * 4000, goal: 4000 } })
+    const p = rnd(), t = days(Object.fromEntries(ids.map((id) => [id, to(60).filter(() => rnd() < p * rnd())]))), w = W(t, `${String(Math.floor(rnd() * 24)).padStart(2, '0')}:15`, ids.filter(() => rnd() < 0.3), { night: rnd() < 0.5 ? { min: Math.floor(rnd() * 500), score: Math.floor(rnd() * 100), tonight: '23:40' } : null, planned: rnd() < 0.5, ...wet(`${String(Math.floor(rnd() * 24)).padStart(2, '0')}:15`, Math.floor(rnd() * 4000)) })
     let was = ''
     for (let n = 0; n < 14; n++) { const x = speak(w, null, n), y = `${x.head}|${x.line}`; assert.ok(x.head && x.line && !/[{}]|undefined|NaN/.test(y), `${x.key} ${n} ${w.clock} ${y}`); assert.notEqual(y, was); assert.deepEqual(speak(w, null, n), x); was = y }
     for (const o of w.list.filter((q) => q.done)) { const r = react(w, null, o.id)!; assert.ok(r.head && r.line && !/[{}]|undefined|NaN/.test(r.head + r.line), r.head) }

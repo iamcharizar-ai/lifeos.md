@@ -11,6 +11,7 @@ import bubbleL from '../assets/bubbles/bubble-l.png'
 import bubbleM from '../assets/bubbles/bubble-m.png'
 import bubbleS from '../assets/bubbles/bubble-s.png'
 import { progressOf, type VitalKind } from '../lib/vitalHabits'
+import { nextWord, paceNote, standing, type Pace } from '../lib/waterPace'
 
 const BUBBLES = { l: bubbleL, m: bubbleM, s: bubbleS } as const
 /** Where each bubble floats across the row (%), which size, how long a rise takes and when it starts. They are clipped to the water, so one shows once the level reaches it. */
@@ -33,13 +34,14 @@ const num = (n: number) => n.toLocaleString('en-IN')
 /** 3250 -> "3.25 L", 4000 -> "4 L" */
 const litres = (ml: number) => `${+(ml / 1000).toFixed(2)} L`
 
-export function VitalTile({ kind, name, emoji, reading, ticked, xp }: { kind: VitalKind; name: string; emoji: string; reading: number | undefined; ticked: boolean; xp: number }) {
+export function VitalTile({ kind, name, emoji, reading, ticked, xp, pace }: { kind: VitalKind; name: string; emoji: string; reading: number | undefined; ticked: boolean; xp: number; /** water only: whether it is on time */ pace?: Pace }) {
   const p = progressOf(kind, reading)
   const full = ticked || p.done
   const pct = full ? 100 : p.pct
   const fmt = kind === 'steps' ? num : litres
   const unit = kind === 'steps' ? ' steps' : ''
-  const sub = p.value === null ? (kind === 'water' ? 'Tap to log' : 'Waiting for Google Health') : full ? `Goal reached · ${fmt(p.value)}${unit}` : `${fmt(p.value)} of ${fmt(p.goal)}${unit}`
+  const said = pace && !full ? ` · ${pace.state === 'behind' ? standing(pace) : nextWord(pace)}` : ''
+  const sub = p.value === null ? (kind === 'water' ? `Tap to log${said}` : 'Waiting for Google Health') : full ? `Goal reached · ${fmt(p.value)}${unit}` : `${fmt(p.value)} of ${fmt(p.goal)}${unit}${said}`
   const [open, setOpen] = useState(false), taps = kind === 'water'
   const press = taps ? { onClick: () => setOpen(true), onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(true) } }, tabIndex: 0, role: 'button', 'aria-haspopup': 'dialog' as const, 'aria-label': `${name}: ${sub}, ${pct} percent. Log a drink` }
     : { role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct, 'aria-label': `${name}: ${sub}` }
@@ -67,7 +69,7 @@ export function VitalTile({ kind, name, emoji, reading, ticked, xp }: { kind: Vi
       <span className="vital-pct num shrink-0">{pct}%</span>
       <span className="vital-xp num shrink-0">{ticked ? `+${xp}` : xp}</span>
     </div>
-    {open && <WaterSheet drunk={reading ?? 0} onClose={() => setOpen(false)} />}
+    {open && <WaterSheet drunk={reading ?? 0} note={pace && !full ? paceNote(pace) : undefined} onClose={() => setOpen(false)} />}
     </>
   )
 }

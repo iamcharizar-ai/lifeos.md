@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { countLines, keepLines, readLines, useOwnLines } from '../lib/voice/lines'
-import { nextUp, react, speak, undone, type Reaction, type World } from '../lib/voice/mind'
+import { nextUp, react, reactWater, speak, undone, type Reaction, type World } from '../lib/voice/mind'
 
 /** A tick this fresh was made just now, here or in one of the other apps; an older one only came in with the sync. */
 const JUST = 120_000, TAKEN_BACK = 600_000
 const near = (at: string | undefined, ms: number): boolean => Boolean(at) && Math.abs(Date.now() - Date.parse(at!)) < ms
 
 /** The voice above the day (lib/voice/mind.ts): what it notices, what is next, and an answer to whatever was just ticked. */
-export function VoiceCard({ world }: { world: World }) {
+export function VoiceCard({ world, drankAt }: { world: World; /** the last drink */ drankAt?: string }) {
   const own = useOwnLines(), box = useRef<HTMLDivElement>(null), [inView, setInView] = useState(true)
   const [turn, setTurn] = useState(0), [said, setSaid] = useState<Reaction | null>(null)
   const was = useRef<{ day: string; done: Map<string, string | undefined> } | null>(null)
@@ -28,6 +28,16 @@ export function VoiceCard({ world }: { world: World }) {
     // only what is ticked can call for an answer
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sig, world.today])
+  const drunk = world.water?.now ?? 0, sips = useRef<{ day: string; drunk: number } | null>(null)
+  useEffect(() => {
+    const before = sips.current
+    sips.current = { day: world.today, drunk }
+    if (!before || before.day !== world.today || drunk <= before.drunk || !near(drankAt, JUST)) return
+    const answer = reactWater(world, own)
+    if (answer) setSaid(answer)
+    // only a drink can call for this one
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drunk, world.today])
   useEffect(() => {
     if (!said) return
     const t = window.setTimeout(() => setSaid(null), said.big ? 12_000 : 5_000)
