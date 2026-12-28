@@ -9,7 +9,7 @@
   --color-neo-yellow: #FFD800;
   --color-neo-pink: #FF90E8;
   --color-neo-blue: #3B82F6;
-  --color-neo-green: #34D399;
+  --color-neo-green: #a6e35a; /* Arbor's green */
   --color-neo-orange: #FF7B00;
   --color-neo-red: #FF3A3A;
   
@@ -587,7 +587,7 @@ body {
 .routine-in, .due-row { display: flex; align-items: center; min-width: 0; } .routine-in { flex: 1; } .due-row { width: 100%; padding: 4px 8px 4px 12px; background: #fff; border-style: dashed; } .due-row.is-done { background: var(--color-neo-green); }
 @property --part { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
 /* part way through: green from the left as far as it is ticked. Lighter than done, so the two never look alike */
-.neo-button.has-part { background: linear-gradient(90deg, #6ee7b7 var(--part), #fff var(--part)); transition: --part 0.35s ease-out, transform 0.15s ease-out, box-shadow 0.15s ease-out; } .has-part .routine-open small { color: #111; }
+.neo-button.has-part { background: linear-gradient(90deg, color-mix(in srgb, var(--color-neo-green) 55%, #fff) var(--part), #fff var(--part)); transition: --part 0.35s ease-out, transform 0.15s ease-out, box-shadow 0.15s ease-out; } .has-part .routine-open small { color: #111; }
 .routine-open { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; min-height: 48px; text-align: left; cursor: pointer; } .routine-open b { display: block; font-size: 16px; line-height: 1.25; } .routine-open small { display: block; overflow: hidden; font-size: 13.5px; font-weight: 600; line-height: 1.3; color: #4b5563; text-overflow: ellipsis; white-space: nowrap; } .is-done .routine-open b { text-decoration: line-through; } .is-done .routine-open small { color: #123c2c; } .routine-in .due-icon { font-size: 20px; }
 .routine-check { flex: none; display: grid; place-items: center; width: 46px; height: 48px; margin-left: 4px; cursor: pointer; } .routine-check span { display: grid; place-items: center; width: 28px; height: 28px; font-size: 18px; font-weight: 900; line-height: 1; background: #fff; border: 3px solid #111; border-radius: 7px; } .is-done .routine-check span { background: #111; color: #fff; }
 .sheet-two { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 10px; } .sheet-go.is-part { background: #fff; } .sheet-go.is-undo { background: #fff; font-size: 17px; }
@@ -632,7 +632,7 @@ body {
 .voice b { display: block; font-size: 17px; line-height: 1.2; overflow-wrap: anywhere; } .voice span { display: block; margin-top: 2px; font-size: 14px; font-weight: 600; line-height: 1.35; }
 .voice-say { display: block; width: 100%; min-height: 44px; padding: 9px 13px; text-align: left; }
 .voice-go { display: block; max-width: calc(100% - 28px); position: relative; min-height: 26px; margin: -3px 13px 9px; padding: 3px 11px; border-radius: 999px; background: #111; color: #fff; font-size: 12px; font-weight: 700; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.voice.is-morning { background: #ffb86b; } .voice.is-push { background: #ff5a4f; } .voice.is-good { background: #ffd400; } .voice.is-done { background: #34d399; }
+.voice.is-morning { background: #ffb86b; } .voice.is-push { background: #ff5a4f; } .voice.is-good { background: #ffd400; } .voice.is-done { background: var(--color-neo-green); }
 .voice.is-harsh { background: #17090c; color: #ffe9e9; box-shadow: 4px 4px 0 #c81e3a; } .voice.is-harsh b { color: #ff4d61; } .voice.is-harsh .voice-go { background: #ff4d61; color: #17090c; }
 .voice.is-night { background: #1d1b4b; color: #e8e6ff; box-shadow: 4px 4px 0 #6d63d8; }
 .voice-pop-at { position: fixed; z-index: 60; left: 0; right: 0; bottom: calc(100px + env(safe-area-inset-bottom)); display: flex; justify-content: center; padding: 0 16px; pointer-events: none; margin: 0 !important; }
