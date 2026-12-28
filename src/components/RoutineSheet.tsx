@@ -1,6 +1,6 @@
 // The steps of a routine, in the order they are done, each with its fine detail in sight. Tap them off one by one or all at once: what matters to the
 // schedule (a step that is not for every day) is remembered; an everyday step left out simply lapses.
-import { useState, type ReactNode } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 import { itemKey, listOf, ruleSaid, stageOf, toStage, putOff, doneBefore, type Item, type Plan, type Shown, type Step } from '../lib/routines/rules'
 import { setProgress, useProgress } from '../lib/routines/store'
 import type { Ticks } from '../lib/store'
@@ -18,6 +18,10 @@ export interface RoutineCtx {
   /** one key on or off, on these days */
   onKey: (key: string, on: boolean, days: string[]) => void
 }
+/** A row with several things in it, part way through: it is green from the left by the share ticked (index.css, `.has-part`). `none`: nothing to show. */
+export const partFill = (share: number | undefined): { className: string; style?: CSSProperties } => (share && share < 1 ? { className: ' has-part', style: { ['--part' as string]: `${Math.round(share * 100)}%` } } : { className: '' })
+/** The steps of this routine ticked today and not yet finished with. */
+export const useStepsDone = (today: string, owner: string, shown: readonly Shown[]): number => { const part = useProgress(today, owner); return shown.filter((s) => part.includes(s.id)).length }
 const LATER: [string, number][] = [['3 days', 3], ['1 week', 7], ['2 weeks', 14], ['1 month', 30], ['3 months', 91]]
 
 export function RoutineSheet({ owner, isItem = false, name, emoji, shown, how, turn, delay, done, ctx, onClose, onEdit }: { owner: string; isItem?: boolean; name: string; emoji: string; shown: Shown[]; how?: string; turn?: string; delay?: boolean; done: boolean; ctx: RoutineCtx; onClose: () => void; onEdit?: () => void }) {
@@ -84,7 +88,7 @@ function ListRow({ item, ctx, onEdit }: { item: Item & { done: boolean }; ctx: R
   const finish = () => { for (const x of left) ctx.onKey(x.key, true, [today]); ctx.onKey(key, true, [today]); setOpen(false) }
   let group: string | undefined
   return (
-    <Row emoji={item.emoji} name={item.name} sub={sub} done={item.done} due onOpen={() => setOpen(true)} onCheck={() => (item.done ? ctx.onKey(key, false, [today]) : setOpen(true))}>
+    <Row emoji={item.emoji} name={item.name} sub={sub} done={item.done} share={item.done ? 0 : (all.length - left.length) / Math.max(1, all.length)} due onOpen={() => setOpen(true)} onCheck={() => (item.done ? ctx.onKey(key, false, [today]) : setOpen(true))}>
       {open && <Sheet title={`${item.emoji} ${item.name}`} sub={item.done || !left.length ? 'All there' : `${left.length} left`} onClose={() => setOpen(false)} foot={item.done ? <button type="button" className="sheet-go is-undo" onClick={() => { ctx.onKey(key, false, [today]) }}>✓ Done · Undo</button> : <button type="button" className="sheet-go" onClick={finish}>{left.length === all.length ? 'Have it all' : left.length ? `Have the other ${left.length} too` : 'Done'}</button>}>
         {item.how && <p className="step-lead">{item.how}</p>}
         <ul className="steps is-list">{all.map((x) => { const head = x.step.group && x.step.group !== group ? x.step.group : null; group = x.step.group; return (
@@ -101,20 +105,21 @@ export function DueRow({ item, shown, ctx, onEdit }: { item: Item & { done: bool
   return item.list ? <ListRow item={item} ctx={ctx} onEdit={onEdit} /> : <OnceRow item={item} shown={shown} ctx={ctx} onEdit={onEdit} />
 }
 function OnceRow({ item, shown, ctx, onEdit }: { item: Item & { done: boolean; turn?: string; since: string | null }; shown: Shown[]; ctx: RoutineCtx; onEdit?: () => void }) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(false), ticked = useStepsDone(ctx.today, item.id, shown), going = item.done ? 0 : ticked
   const waited = item.since ? `Since ${new Date(item.since + 'T12:00:00').toLocaleDateString('en-IN', { weekday: 'long' })}` : null
-  const sub = [item.turn, shown.length ? `${shown.length} steps` : null, waited].filter(Boolean).join(' · ') || ruleSaid(item.rule, ctx.plan.marks[`r:${item.id}`])
+  const sub = [item.turn, going ? `${going} of ${shown.length} done` : shown.length ? `${shown.length} steps` : null, waited].filter(Boolean).join(' · ') || ruleSaid(item.rule, ctx.plan.marks[`r:${item.id}`])
   return (
-    <Row emoji={item.emoji} name={item.name} sub={sub} done={item.done} due onOpen={() => setOpen(true)} onCheck={() => (item.done ? ctx.onUndo(item.id, true, shown) : ctx.onFinish(item.id, true, shown, shown.map((s) => s.id)))}>
+    <Row emoji={item.emoji} name={item.name} sub={sub} done={item.done} share={going / Math.max(1, shown.length)} due onOpen={() => setOpen(true)} onCheck={() => (item.done ? ctx.onUndo(item.id, true, shown) : ctx.onFinish(item.id, true, shown, shown.map((s) => s.id)))}>
       {open && <RoutineSheet owner={item.id} isItem name={item.name} emoji={item.emoji} shown={shown} how={item.how} turn={item.turn} delay={item.delay} done={item.done} ctx={ctx} onClose={() => setOpen(false)} onEdit={onEdit && (() => { setOpen(false); onEdit() })} />}
     </Row>
   )
 }
 
 /** A row that opens on a tap and is ticked by its own box. */
-export function Row({ emoji, name, sub, done, due, xp, onOpen, onCheck, children }: { emoji: string; name: string; sub: string; done: boolean; due?: boolean; xp?: ReactNode; onOpen: () => void; onCheck: () => void; children?: ReactNode }) {
+export function Row({ emoji, name, sub, done, due, xp, share, onOpen, onCheck, children }: { emoji: string; name: string; sub: string; done: boolean; due?: boolean; /** how much of it is ticked, 0 to 1 */ share?: number; xp?: ReactNode; onOpen: () => void; onCheck: () => void; children?: ReactNode }) {
+  const fill = partFill(due && !done ? share : 0)
   return (
-    <div className={`${due ? 'due-row neo-button' : 'routine-in'} ${done ? 'is-done' : ''}`}>
+    <div className={`${due ? 'due-row neo-button' : 'routine-in'} ${done ? 'is-done' : ''}${fill.className}`} style={fill.style}>
       <button type="button" className="routine-open" onClick={onOpen} aria-haspopup="dialog"><span aria-hidden className="due-icon">{emoji}</span><span className="min-w-0 flex-1"><b>{name}</b><small>{sub}</small></span>{xp}</button>
       <button type="button" className="routine-check" role="checkbox" aria-checked={done} aria-label={`${name}: ${done ? 'done' : 'mark all done'}`} onClick={onCheck}><span aria-hidden>{done ? '✓' : ''}</span></button>
       {children}

@@ -31,7 +31,7 @@ import type { Weigh } from '../lib/weighDay'
 import { NewTask, PlanningRow, TaskRow, type TaskCtx } from '../components/TaskRows'
 import { creatineOf, creatineWord, type Load } from '../lib/creatine'
 import { CreatineSheet } from '../components/BodySheets'
-import { DueRow, Row, RoutineSheet, todayLine, type RoutineCtx } from '../components/RoutineSheet'
+import { DueRow, Row, RoutineSheet, todayLine, type RoutineCtx, partFill, useStepsDone } from '../components/RoutineSheet'
 import { LoadPlan, NewItem, StepsEditor, emptyPlan } from '../components/PlanEditor'
 import { AskCard, Counts } from '../components/PlanCards'
 import { BLOCKS, BLOCK_NAME, awaySaid, itemKey, itemsToday, nextDue, questions, ruleSaid, stepsToday, type Block, type DueItem, type Item, type Plan, type Question, type Shown } from '../lib/routines/rules'
@@ -339,6 +339,8 @@ function ChecklistRow({
   const run = useMemo(() => (pillar ? runOf(ticks, habit.id, today) : 0), [pillar, ticks, habit.id, today])
   const strongLinked = useStrongLinked()
   const [stepsOpen, setStepsOpen] = useState(false)
+  // part way through its steps: the whole bar is green that far (a pillar, a linked habit and creatine show their own)
+  const inside = routine && !link && !pillar && !load ? routine.shown : NO_STEPS, stepsDone = useStepsDone(today, habit.id, inside), going = ticked ? 0 : stepsDone, fill = partFill(inside.length ? going / inside.length : 0)
   const creatine = useMemo(() => (load ? creatineOf(habit.id, load, ticks, today) : null), [load, habit.id, ticks, today])
 
   return (
@@ -362,7 +364,8 @@ function ChecklistRow({
         ref={rowEl}
         className={`neo-button relative flex w-full items-center gap-1 py-1 pl-1 pr-3 text-left ${
           link ? `tile-${link} ${ticked ? 'is-done' : ''}` : pillar ? `tile-pillar ${ticked ? 'is-done' : ''}` : ticked ? 'neo-card-green' : 'bg-neo-white'
-        } ${open ? 'mb-0' : ''}`}
+        } ${open ? 'mb-0' : ''}${fill.className}`}
+        style={fill.style}
         data-tag={pillar ? domainOf(habit) : undefined}
       >
         {arranging ? (
@@ -403,7 +406,7 @@ function ChecklistRow({
             {stepsOpen && <CreatineSheet c={creatine} done={ticked} onToggle={() => actions.onToggle(habit.id)} onClose={() => setStepsOpen(false)} />}
           </Row>
         ) : routine && !pillar ? (
-          <Row emoji={habit.emoji} name={habit.name} sub={todayLine(routine.shown)} done={ticked} onOpen={() => { if (!arranging) setStepsOpen(true) }}
+          <Row emoji={habit.emoji} name={habit.name} sub={going ? `${going} of ${inside.length} done` : todayLine(routine.shown)} done={ticked} onOpen={() => { if (!arranging) setStepsOpen(true) }}
             onCheck={() => { if (arranging) return; if (ticked) routine.ctx.onUndo(habit.id, false, routine.shown); else routine.ctx.onFinish(habit.id, false, routine.shown, routine.shown.map((s) => s.id)) }}
             xp={<span ref={xpEl} className="num shrink-0 text-base font-bold text-neo-gray-dark">{ticked ? `+${xp}` : xp}</span>}>
             {stepsOpen && <RoutineSheet owner={habit.id} name={habit.name} emoji={habit.emoji} shown={routine.shown} done={ticked} ctx={routine.ctx} onClose={() => setStepsOpen(false)} onEdit={() => { setStepsOpen(false); onSteps() }} />}
@@ -678,6 +681,8 @@ function AddHabit({ onAdd }: { onAdd: HabitActions['onAdd'] }) {
   )
 }
 
+/** none: a stable list for a row with no steps */
+const NO_STEPS: Shown[] = []
 /** A tick stays on the checklist this long, so a mis-tap can be undone. After it, the habit leaves today's view. */
 const DONE_HIDE_MS = 10_000
 
